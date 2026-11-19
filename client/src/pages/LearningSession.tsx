@@ -4,9 +4,20 @@ import { useLocation, useParams, useSearch } from "wouter";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
-import { Send, CheckCircle, HelpCircle, MessageSquare, BookOpen, ChevronDown, BarChart2, X, PanelLeft } from "lucide-react";
+import { Send, CheckCircle, HelpCircle, MessageSquare, BookOpen, ChevronDown, BarChart2, X, PanelLeft, Mic, Volume2 } from "lucide-react";
 import { Streamdown } from "streamdown";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { useVoice, type VoiceErrorCode } from "@/hooks/useVoice";
+import { appendSpeech, toSpeechLang } from "@shared/speech";
+
+const VOICE_ERROR_MESSAGES: Record<VoiceErrorCode, string> = {
+  "not-allowed": "마이크 권한이 필요합니다. 브라우저 주소창의 마이크 설정에서 허용해 주세요.",
+  "no-mic": "사용할 수 있는 마이크를 찾지 못했습니다.",
+  network: "음성 인식 서비스에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.",
+  "idle-timeout": "오랫동안 음성이 없어 마이크를 껐습니다.",
+  "tts-blocked": "브라우저가 자동 읽기를 막았습니다. 질문 옆 스피커 버튼을 눌러 주세요.",
+  unknown: "음성 기능에 문제가 생겼습니다. 다시 시도해 주세요.",
+};
 
 type MessageType = "question" | "answer" | "feedback" | "user_question" | "ai_answer" | "system";
 
@@ -38,7 +49,7 @@ const QUESTION_TYPE_LABELS: Record<string, string> = {
   reflection: "성찰",
 };
 
-function MessageBubble({ msg, questionNumber }: { msg: Message & { questionTypeName?: string | null }; questionNumber?: number }) {
+function MessageBubble({ msg, questionNumber, onSpeak }: { msg: Message & { questionTypeName?: string | null }; questionNumber?: number; onSpeak?: () => void }) {
   const isAI = msg.role === "ai";
   const isQuestion = msg.messageType === "question";
   const isUserQuestion = msg.messageType === "user_question";
@@ -58,6 +69,17 @@ function MessageBubble({ msg, questionNumber }: { msg: Message & { questionTypeN
               </span>
               {isQuestion && questionTypeLabel && (
                 <span className="pm-badge pm-badge-indigo">{questionTypeLabel}</span>
+              )}
+              {onSpeak && (
+                <button
+                  type="button"
+                  onClick={onSpeak}
+                  title="다시 듣기"
+                  aria-label="이 메시지 다시 듣기"
+                  className="flex items-center justify-center w-6 h-6 rounded-md text-[#737373] hover:bg-[#F0EFED] hover:text-[#0F0F0F] transition-colors"
+                >
+                  <Volume2 size={13} />
+                </button>
               )}
             </>
           ) : (
@@ -142,6 +164,49 @@ export default function LearningSession() {
   );
   const completeModule = trpc.socratic.completeModule.useMutation();
 
+  // ── 음성 모드 ────────────────────────────────────────────────────────────
+  // 켜면 AI 메시지를 자동으로 읽어주고, 마이크 버튼으로 말한 내용이 입력창에 텍스트로 채워진다.
+  // (자동 재생 정책상 새로고침 후에는 사용자가 다시 켜야 하므로 저장하지 않는다)
+  const [voiceMode, setVoiceMode] = useState(false);
+  const [voiceDraft, setVoiceDraft] = useState(false); // 입력창 내용이 음성 인식 결과인지
+  const voiceBaseRef = useRef(""); // 마이크를 켜는 순간 입력창에 있던 텍스트
+  const lastSpokenIdRef = useRef<number | null>(null);
+
+  const voice = useVoice({
+    lang: toSpeechLang((doc as any)?.learningLanguage),
+    onTranscript: (text) => {
+      setInput(appendSpeech(voiceBaseRef.current, text));
+      setVoiceDraft(true);
+    },
+    onError: (code) => {
+      if (code === "idle-timeout") toast.info(VOICE_ERROR_MESSAGES[code]);
+      else toast.error(VOICE_ERROR_MESSAGES[code]);
+    },
+  });
+  const voiceAvailable = voice.sttSupported || voice.ttsSupported;
+
+  const handleToggleVoiceMode = () => {
+    if (voiceMode) {
+      setVoiceMode(false);
+      voice.cancelSpeech();
+      voice.stopListening(true);
+      return;
+    }
+    lastSpokenIdRef.current = null; // 켜는 순간 현재 질문부터 읽어준다
+    setVoiceMode(true);
+    if (!voice.sttSupported) toast.info("이 브라우저는 음성 입력을 지원하지 않아 읽어주기만 가능합니다. (Chrome, Edge, Safari 권장)");
+    else if (!voice.ttsSupported) toast.info("이 브라우저는 읽어주기를 지원하지 않아 음성 입력만 가능합니다.");
+  };
+
+  const handleToggleMic = () => {
+    if (voice.listening) {
+      voice.stopListening();
+      return;
+    }
+    voiceBaseRef.current = input;
+    voice.startListening();
+  };
+
   const numberedMessages = useMemo(() => {
     if (!messages) return [];
     let count = 0;
@@ -166,16 +231,30 @@ export default function LearningSession() {
   }, [session]);
 
   useEffect(() => {
-    if (!messages || messages.length === 0 || sending) return;
+    // 음성 모드에서는 모바일 키보드가 불쑥 올라오지 않도록 자동 포커스를 하지 않는다
+    if (!messages || messages.length === 0 || sending || voiceMode) return;
     const lastMsg = messages[messages.length - 1] as Message;
     if (lastMsg.role === "ai") {
       setTimeout(() => { textareaRef.current?.focus(); }, 150);
     }
-  }, [messages, sending]);
+  }, [messages, sending, voiceMode]);
+
+  // 음성 모드: 새 AI 메시지(질문/역질문 답변/토픽 완료 피드백)가 오면 자동으로 읽어준다
+  useEffect(() => {
+    if (!voiceMode || !messages || messages.length === 0) return;
+    const last = messages[messages.length - 1] as Message;
+    if (last.role !== "ai" || last.messageType === "system") return;
+    if (lastSpokenIdRef.current === last.id) return;
+    lastSpokenIdRef.current = last.id;
+    voice.speak(last.content);
+  }, [messages, voiceMode]);
 
   const handleSend = async () => {
     if (!input.trim() || sending) return;
     const content = input.trim();
+    voice.cancelSpeech();
+    voice.stopListening(true);
+    setVoiceDraft(false);
     setInput("");
     setSending(true);
     try {
@@ -439,7 +518,12 @@ export default function LearningSession() {
             ) : (
               <>
                 {numberedMessages.map((msg) => (
-                  <MessageBubble key={msg.id} msg={msg} questionNumber={msg._questionNumber} />
+                  <MessageBubble
+                    key={msg.id}
+                    msg={msg}
+                    questionNumber={msg._questionNumber}
+                    onSpeak={voiceMode && voice.ttsSupported && msg.role === "ai" && msg.messageType !== "system" ? () => voice.speak(msg.content) : undefined}
+                  />
                 ))}
                 {sending && (
                   <div className="flex justify-start mb-5">
@@ -489,6 +573,21 @@ export default function LearningSession() {
                 <span className="text-xs text-[#A3A3A3]">
                   {isUserQuestion ? "AI에게 궁금한 점을 질문하세요" : "AI의 질문에 답변하세요"}
                 </span>
+                {voiceAvailable && (
+                  <button
+                    type="button"
+                    onClick={handleToggleVoiceMode}
+                    aria-pressed={voiceMode}
+                    title={voiceMode ? "음성 모드 끄기" : "음성 모드 켜기 (질문을 읽어주고, 말로 답변할 수 있어요)"}
+                    className={`ml-auto flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
+                      voiceMode ? "text-white border-transparent" : "bg-white text-[#737373] border-[#E5E5E3] hover:border-[#D4D4D2]"
+                    }`}
+                    style={voiceMode ? { backgroundColor: "var(--pm-indigo)" } : {}}
+                  >
+                    <Volume2 size={12} className={voice.speaking ? "animate-pulse" : ""} />
+                    음성 {voiceMode ? "ON" : "OFF"}
+                  </button>
+                )}
               </div>
 
               {/* Textarea + Send */}
@@ -496,22 +595,63 @@ export default function LearningSession() {
                 <textarea
                   ref={textareaRef}
                   value={input}
-                  onChange={(e) => setInput(e.target.value)}
+                  onChange={(e) => {
+                    // 직접 타이핑을 시작하면 음성 인식을 멈춘다 (이미 인식된 텍스트는 그대로 유지)
+                    if (voice.listening) voice.stopListening(true);
+                    setInput(e.target.value);
+                  }}
                   onKeyDown={handleKeyDown}
-                  placeholder={isUserQuestion ? "AI에게 질문을 입력하세요..." : "답변을 입력하세요... (Enter 전송, Shift+Enter 줄바꿈)"}
+                  placeholder={
+                    voice.listening
+                      ? "듣고 있어요... 말씀해 주세요"
+                      : isUserQuestion ? "AI에게 질문을 입력하세요..." : "답변을 입력하세요... (Enter 전송, Shift+Enter 줄바꿈)"
+                  }
                   className="flex-1 border border-[#E5E5E3] rounded-xl px-4 py-3 text-sm resize-none focus:outline-none transition-colors min-h-[80px] max-h-[160px] bg-[#F8F7F5]"
-                  style={isUserQuestion ? { borderColor: "var(--pm-indigo)", boxShadow: "0 0 0 3px rgba(91,91,214,0.1)" } : { borderColor: "#E5E5E3" }}
+                  style={
+                    voice.listening
+                      ? { borderColor: "#EF4444", boxShadow: "0 0 0 3px rgba(239,68,68,0.12)" }
+                      : isUserQuestion ? { borderColor: "var(--pm-indigo)", boxShadow: "0 0 0 3px rgba(91,91,214,0.1)" } : { borderColor: "#E5E5E3" }
+                  }
                   disabled={sending}
                 />
-                <button
-                  onClick={handleSend}
-                  disabled={!input.trim() || sending}
-                  className="flex-shrink-0 w-11 h-11 mt-auto flex items-center justify-center rounded-xl text-white transition-all disabled:opacity-30 hover:opacity-90"
-                  style={{ backgroundColor: isUserQuestion ? "var(--pm-indigo)" : "#0F0F0F" }}
-                >
-                  <Send size={15} />
-                </button>
+                <div className="flex flex-col gap-2 mt-auto flex-shrink-0">
+                  {voiceMode && voice.sttSupported && (
+                    <button
+                      type="button"
+                      onClick={handleToggleMic}
+                      disabled={sending}
+                      aria-pressed={voice.listening}
+                      aria-label={voice.listening ? "음성 입력 멈추기" : "음성으로 답변하기"}
+                      title={voice.listening ? "음성 입력 멈추기" : "음성으로 답변하기"}
+                      className={`w-11 h-11 flex items-center justify-center rounded-xl border transition-all disabled:opacity-30 ${
+                        voice.listening ? "bg-red-500 border-red-500 text-white animate-pulse" : "bg-white border-[#E5E5E3] text-[#525252] hover:border-[#D4D4D2]"
+                      }`}
+                    >
+                      <Mic size={16} />
+                    </button>
+                  )}
+                  <button
+                    onClick={handleSend}
+                    disabled={!input.trim() || sending}
+                    className="w-11 h-11 flex items-center justify-center rounded-xl text-white transition-all disabled:opacity-30 hover:opacity-90"
+                    style={{ backgroundColor: isUserQuestion ? "var(--pm-indigo)" : "#0F0F0F" }}
+                  >
+                    <Send size={15} />
+                  </button>
+                </div>
               </div>
+              {voiceMode && (voice.listening || (voiceDraft && input.trim() !== "")) && (
+                <p className="mt-2 text-xs flex items-center gap-1.5" style={{ color: voice.listening ? "#EF4444" : "#737373" }}>
+                  {voice.listening ? (
+                    <>
+                      <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                      듣고 있어요. 말씀을 마치면 마이크 버튼을 눌러 멈추세요.
+                    </>
+                  ) : (
+                    "음성으로 인식된 내용입니다. 확인하고 필요하면 수정한 뒤 전송 버튼을 눌러 주세요."
+                  )}
+                </p>
+              )}
             </div>
           ) : (
             <div className="bg-white border-t border-[#E5E5E3] px-4 sm:px-7 py-4 sm:py-5" style={{ paddingBottom: "calc(1rem + env(safe-area-inset-bottom))" }}>
