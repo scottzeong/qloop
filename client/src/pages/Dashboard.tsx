@@ -5,6 +5,7 @@ import { useLocation } from "wouter";
 import { useRef, useState, useCallback } from "react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
+import AnalysisCoverageNotice from "@/components/AnalysisCoverageNotice";
 import {
   FileText,
   Upload,
@@ -646,6 +647,9 @@ export default function Dashboard() {
                             <div className="flex items-center gap-2 mb-0.5">
                               <p className="text-sm font-semibold text-[#0F0F0F]">{doc.title}</p>
                               <FileTypeBadge fileType={doc.fileType} />
+                              {doc.analysisStatus === "done" && (
+                                <AnalysisCoverageNotice structure={(doc as any).structure} compact />
+                              )}
                             </div>
                             <p className="text-xs text-[#A3A3A3]">
                               {doc.analysisStatus === "done"

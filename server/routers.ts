@@ -1,6 +1,15 @@
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { COOKIE_NAME, ONE_YEAR_MS, SESSION_TTL_MS } from "../shared/const";
+import {
+  DOC_ANALYSIS_CHAR_LIMIT,
+  GROUP_DOC_CHAR_LIMIT,
+  GROUP_COMBINED_CHAR_LIMIT,
+  computeDocumentCoverage,
+  computeGroupCoverage,
+  type AnalysisCoverage,
+} from "../shared/analysisCoverage";
+import { extractQuestionText, extractRecentQuestionTypes, isWeakAnswer } from "./learning/answerSignals";
 import { hashPassword, verifyPassword } from "./_core/password";
 import { sdk } from "./_core/sdk";
 import { nanoid } from "nanoid";
@@ -128,6 +137,8 @@ export interface DocumentStructure {
   comparisonTables?: ComparisonTable[];
   learningPath?: LearningPathStep[];
   documentType?: "textbook" | "research" | "manual" | "report" | "narrative" | "reference" | "other";
+  /** 분석에 반영된 글자 수 (전체 대비). 화면의 "분석 범위" 안내에 사용 */
+  analysisCoverage?: AnalysisCoverage;
 }
 
 // ─── MIME type helpers ────────────────────────────────────────────────────────
@@ -278,7 +289,7 @@ async function analyzeContentInParallel(
   docTitle: string,
   userId: number | null = null
 ): Promise<DocumentStructure & { detectedLanguage?: string }> {
-  const truncated = docText.length > 25000 ? docText.slice(0, 25000) + "\n...[truncated]" : docText;
+  const truncated = docText.length > DOC_ANALYSIS_CHAR_LIMIT ? docText.slice(0, DOC_ANALYSIS_CHAR_LIMIT) + "\n...[truncated]" : docText;
   const userMsg = `Document title: "${docTitle}"\n\nContent:\n${truncated}`;
 
   const [r1, r2, r3] = await Promise.all([
@@ -342,6 +353,7 @@ Return ONLY raw JSON (no markdown, no explanation):
     comparisonTables: [],
     learningPath: Array.isArray(p3.learningPath) ? (p3.learningPath as LearningPathStep[]) : [],
     detectedLanguage: detectLangFromText(truncated),
+    analysisCoverage: computeDocumentCoverage(docText.length),
   };
 }
 
@@ -873,17 +885,11 @@ async function generateNextMessage(
     .map((m) => `[${m.role === "ai" ? "AI 튜터" : "학습자"}]: ${m.content}`)
     .join("\n");
 
-  // 최근 사용된 질문 유형 추출 (반복 방지용) - messageType 필드에 questionType이 저장된 경우 활용
-  const recentQuestionTypes: string[] = [];
-  for (const m of [...conversationHistory].reverse()) {
-    if (m.role === "ai" && m.messageType === "question" && recentQuestionTypes.length < 3) {
-      // messageType 필드에 questionType이 포함된 경우 (형식: "question:definition")
-      const qtMatch = m.messageType.match(/^question:(.+)$/);
-      if (qtMatch) {
-        recentQuestionTypes.push(qtMatch[1]);
-      }
-    }
-  }
+  // 최근 사용된 질문 유형 추출 (반복 방지용)
+  // 이력의 AI 질문은 messageType이 "question:유형" 형식으로 변환되어 전달된다 (session.sendMessage 참고).
+  // 이전에는 변환된 값을 다시 === "question"으로 비교해 항상 빈 배열이었다.
+  // 티어별 허용 유형이 4~6개이므로 최근 2개만 제외해 선택지가 남도록 한다.
+  const recentQuestionTypes = extractRecentQuestionTypes(conversationHistory, 2);
   const recentTypesInstruction = recentQuestionTypes.length > 0
     ? `\nRECENTLY USED question types (DO NOT repeat these in next 2 turns): ${recentQuestionTypes.join(", ")}. You MUST choose a DIFFERENT type.`
     : "";
@@ -897,13 +903,11 @@ async function generateNextMessage(
   for (let i = 0; i < historyArr.length; i++) {
     const m = historyArr[i];
     if (m.role === "user" && m.messageType !== "user_question") {
-      const isWeak =
-        m.content.trim().length < 20 ||
-        /모르|잘 모르|어렵다|이해가 안|몰라|뭐지|잘 모르겠|어렵습니다/.test(m.content);
-      if (isWeak) {
+      if (isWeakAnswer(m.content)) {
         const prevAI = historyArr[i - 1];
         if (prevAI && prevAI.role === "ai" && prevAI.content.trim()) {
-          weakConcepts.push(prevAI.content.trim().slice(0, 60));
+          // AI 메시지는 "피드백\n\n질문" 형태 → 앞부분(피드백)이 아니라 질문 문장을 저장한다
+          weakConcepts.push(extractQuestionText(prevAI.content).slice(0, 60));
         }
       }
     }
@@ -927,10 +931,7 @@ async function generateNextMessage(
 
   // 학습자 답변 품질 평가: 오답/어려움 감지 시 한 단계 낮춰
   // 답변이 매우 짧거나(어려움 신호) 또는 일반적으로 잘 모르갪다는 표현이 있으면 쉬운 유형으로 하향
-  const isStruggling = !isUserQuestion && (
-    userMessage.trim().length < 20 ||
-    /모르|\uc798 모르|어렵다|이해가 안|몰라|뭐지|잘 모르겠|어렵습니다|이해가 안 됨|잘 모르겠습니다/.test(userMessage)
-  );
+  const isStruggling = !isUserQuestion && isWeakAnswer(userMessage);
   const effectiveTier = isStruggling && difficultyTier.tier !== "easy"
     ? getDifficultyTier(Math.max(0, answeredQuestions - 8)) // 한 단계 하향
     : difficultyTier;
@@ -1313,6 +1314,7 @@ export const appRouter = router({
         try {
           // 모든 문서의 텍스트 추출 (PDF 포함 모두 텍스트로 처리)
           const docTextEntries: { title: string; text: string }[] = [];
+          const docTextLengths: number[] = []; // 분석 범위 기록용: 문서별 전체 글자 수
           for (const doc of docs) {
             const actualKey = doc.storageUrl.replace(/^\/r2-storage\//, "").replace(/^\/manus-storage\//, "");
             const signedUrl = await storageGetSignedUrl(actualKey);
@@ -1330,15 +1332,16 @@ export const appRouter = router({
               text = await extractTextFromOfficeFile(signedUrl, mimeType);
             }
             if (text && text.trim().length > 50) {
-              const truncated = text.length > 30000 ? text.slice(0, 30000) + "\n...[truncated]" : text;
+              const truncated = text.length > GROUP_DOC_CHAR_LIMIT ? text.slice(0, GROUP_DOC_CHAR_LIMIT) + "\n...[truncated]" : text;
               docTextEntries.push({ title: doc.title, text: `[문서: ${doc.title}]\n${truncated}` });
+              docTextLengths.push(text.length);
             }
           }
 
           if (docTextEntries.length === 0) throw new TRPCError({ code: "BAD_REQUEST", message: "분석할 수 있는 문서 내용이 없습니다. 텍스트가 포함된 PDF 또는 문서를 업로드해주세요." });
 
           const combinedText = docTextEntries.map(e => e.text).join("\n\n" + "=".repeat(50) + "\n\n");
-          const maxLen = 60000;
+          const maxLen = GROUP_COMBINED_CHAR_LIMIT;
           const truncatedCombined = combinedText.length > maxLen ? combinedText.slice(0, maxLen) + "\n...[truncated]" : combinedText;
 
           const groupSystemPrompt = `You are an expert educational content synthesizer.
@@ -1477,6 +1480,7 @@ Return ONLY valid JSON matching the schema exactly.`;
               keyConceptCards: Array.isArray(parsed.keyConceptCards) ? parsed.keyConceptCards : [],
               timeline: [],
               comparisonTables: [],
+              analysisCoverage: computeGroupCoverage(docTextLengths),
             };
           } catch {
             throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "AI 통합 분석 결과를 파싱하지 못했습니다. 다시 시도해 주세요." });
@@ -2354,13 +2358,10 @@ Return ONLY valid JSON matching the schema exactly.`;
           if (m.role === "user" && m.messageType !== "user_question") {
             const prevAI = messages[i - 1];
             if (!prevAI || prevAI.role !== "ai") continue;
-            const questionSnippet = prevAI.content.trim().slice(0, 80);
-            const isWeak =
-              m.content.trim().length < 20 ||
-              /모르|잘 모르|어렵다|이해가 안|몰라|뭐지|잘 모르겠|어렵습니다/.test(m.content);
-            const isStrong =
-              !isWeak && m.content.trim().length >= 60 &&
-              !/모르|잘 모르|어렵다|이해가 안|몰라/.test(m.content);
+            // "피드백\n\n질문" 형태에서 질문 문장만 사용
+            const questionSnippet = extractQuestionText(prevAI.content).slice(0, 80);
+            const isWeak = isWeakAnswer(m.content);
+            const isStrong = !isWeak && m.content.trim().length >= 60;
             if (isWeak && !weakConcepts.includes(questionSnippet)) weakConcepts.push(questionSnippet);
             else if (isStrong && !strongConcepts.includes(questionSnippet)) strongConcepts.push(questionSnippet);
           }

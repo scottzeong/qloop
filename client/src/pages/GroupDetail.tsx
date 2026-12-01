@@ -6,6 +6,7 @@ import { useLocation, useParams } from "wouter";
 import React, { useState } from "react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
+import AnalysisCoverageNotice from "@/components/AnalysisCoverageNotice";
 import {
   Folder, ChevronRight,
   AlertCircle, CheckCircle2, Lock, GitBranch, Map, Route,
@@ -332,6 +333,11 @@ export default function GroupDetail() {
                         <p className="text-xs text-[#737373]">{gs.summary}</p>
                       </div>
                     )}
+
+                    {/* 분석 범위 안내 */}
+                    <div className="mb-4">
+                      <AnalysisCoverageNotice structure={gs} scope="group" />
+                    </div>
 
                     {/* ===== 구조 고정 후 ===== */}
                     {isLocked && selectedGroupStructure && (

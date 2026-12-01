@@ -4,6 +4,7 @@ import { useLocation, useParams } from "wouter";
 import { useState } from "react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
+import AnalysisCoverageNotice from "@/components/AnalysisCoverageNotice";
 import { Trash2, Lock, RotateCcw, CheckCircle2, AlertCircle, Search, X, Brain, ChevronDown, ChevronUp, BookOpen, BarChart2, GitBranch, Network, Lightbulb, MessageSquare, ArrowRight } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -1602,6 +1603,13 @@ export default function DocumentDetail() {
           </div>
         </div>
       </div>
+
+      {/* 분석 범위 안내: 긴 자료는 앞부분만 분석되므로 사용자가 알 수 있도록 표시 */}
+      {doc.analysisStatus === "done" && structure && !isAnalyzing && (
+        <div className="max-w-7xl mx-auto w-full px-6 pt-4">
+          <AnalysisCoverageNotice structure={structure} />
+        </div>
+      )}
 
       <AlertDialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
         <AlertDialogContent>
