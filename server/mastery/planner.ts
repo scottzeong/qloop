@@ -5,8 +5,10 @@
  * 우선순위
  *   0. 진단(diagnostic): 단원의 첫 질문 — 단원 전체의 기존 지식을 넓게 묻고, 답을 모든 목표의 L1 기준에 비춘다 (정책)
  *   1. 확인(confirm)   : 직전 답이 판정 보류 → 같은 칸, 다른 유형으로 1회
- *   2. 재질문(remediate): 직전 답이 실패, 시도 < 상한 → 같은 칸, 다른 유형 (같은 학습목표 연속 2회까지만)
- *   3. 스윕(sweep)     : 수평 진행 — 모든 목표의 L1 → (L1 통과한 목표의) L2 → (L3가 필요한 목표의) L3
+ *   2. 재질문(remediate): 직전 답이 실패, 시도 < 상한 → 같은 칸, 다른 각도 (시도 상한이 곧 연속 상한)
+ *   3. 심화(sweep)     : 수직 진행 — 학습목표 하나를 L1 → L2 → (필요하면) L3까지 이어서 깊게 묻고 다음 목표로.
+ *                        (2026-12-10 변경: 수평 스윕은 개념을 건너뛰며 단편적으로 느껴진다는 실사용 피드백 → 튜토리얼식 심화)
+ *                        한 칸이 gap이 되면 그 목표의 상위 수준은 막히므로 다음 목표로 넘어간다
  *   4. 통합(synthesis) : 스윕이 끝나면 여러 목표를 잇는 L3 질문 1개 (목표 2개 이상)
  *   5. 복습(review)    : gap 칸을 새로운 각도로 1회 더 (정책)
  *   6. 완료            : mastered | completed_with_gaps
@@ -78,18 +80,10 @@ export type Plan =
   | { action: "complete"; topicStatus: "mastered" | "completed_with_gaps" }
   | { action: "pause"; reason: "session_cap" };
 
-/** 같은 학습목표를 연속으로 묻는 최대 횟수 (스윕·재질문) */
-export const MAX_CONSECUTIVE_SAME_OBJECTIVE = 2;
 /** 통합 질문에 넣는 학습목표 수 */
 const SYNTHESIS_MAX_OBJECTIVES = 3;
 
 type Cell = { objectiveId: string; level: RubricLevel; position: number };
-
-function trailingSameObjective(history: HistoryItem[], objectiveId: string): number {
-  let n = 0;
-  for (let i = history.length - 1; i >= 0 && history[i].objectiveId === objectiveId; i--) n++;
-  return n;
-}
 
 /**
  * 수준에 맞는 유형 중 하나를 고른다.
@@ -169,6 +163,25 @@ function untouched(objectives: MasteryObjective[], states: Record<string, Object
   });
 }
 
+/** 심화 순서의 다음 칸: 구조 순서상 첫 목표 중 아직 묻을 수 있는 가장 낮은 수준 */
+export function nextDeepeningCell(
+  objectives: MasteryObjective[],
+  stateOf: (id: string) => ObjectiveState,
+  policy: MasteryPolicy
+): Cell | null {
+  for (let position = 0; position < objectives.length; position++) {
+    const o = objectives[position];
+    const st = stateOf(o.id);
+    for (const lv of requiredLevels(o.importance, policy)) {
+      const s = st.levels[lv].status;
+      if (s === "passed") continue;
+      if ((s === "untested" || s === "in_progress") && lowerLevelsPassed(st, lv)) return { objectiveId: o.id, level: lv, position };
+      break; // gap·skipped → 이 목표의 상위 수준은 막힘 → 다음 목표
+    }
+  }
+  return null;
+}
+
 export function planNext(input: PlannerInput): Plan {
   const policy = input.policy ?? DEFAULT_MASTERY_POLICY;
   const { objectives, history, lastOutcome } = input;
@@ -210,27 +223,14 @@ export function planNext(input: PlannerInput): Plan {
     // 2) 재질문
     if (lastOutcome?.result === "failed" && lastOutcome.objectiveId && byId.has(lastOutcome.objectiveId)) {
       const ls = stateOf(lastOutcome.objectiveId).levels[lastOutcome.level];
-      if (
-        ls.status === "in_progress" &&
-        ls.attempts < policy.maxAttempts &&
-        trailingSameObjective(history, lastOutcome.objectiveId) < MAX_CONSECUTIVE_SAME_OBJECTIVE
-      ) {
+      if (ls.status === "in_progress" && ls.attempts < policy.maxAttempts) {
         return ask({ objectiveId: lastOutcome.objectiveId, level: lastOutcome.level }, "remediate");
       }
     }
 
-    // 3) 스윕: 아직 통과하지 못한 칸 중 (수준, 구조 순서)가 가장 앞선 것. 같은 목표 연속 상한을 넘기면 다음 후보
-    const cells: Cell[] = [];
-    for (const lv of RUBRIC_LEVELS) {
-      objectives.forEach((o, position) => {
-        if (!requiredLevels(o.importance, policy).includes(lv)) return;
-        const st = stateOf(o.id);
-        const s = st.levels[lv].status;
-        if ((s === "untested" || s === "in_progress") && lowerLevelsPassed(st, lv)) cells.push({ objectiveId: o.id, level: lv, position });
-      });
-    }
-    if (cells.length > 0) {
-      const pick = cells.find((c) => trailingSameObjective(history, c.objectiveId) < MAX_CONSECUTIVE_SAME_OBJECTIVE) ?? cells[0];
+    // 3) 심화: 구조 순서대로 학습목표를 하나씩, 그 목표의 다음 미통과 수준(하위 수준 통과)을 묻는다
+    const pick = nextDeepeningCell(objectives, stateOf, policy);
+    if (pick) {
       const st = stateOf(pick.objectiveId).levels[pick.level];
       return ask(pick, st.attempts > 0 ? "remediate" : "sweep");
     }
@@ -262,8 +262,9 @@ export function planNext(input: PlannerInput): Plan {
         });
       }
       if (review.length > 0) {
-        const pick = review.find((c) => trailingSameObjective(history, c.objectiveId) < MAX_CONSECUTIVE_SAME_OBJECTIVE) ?? review[0];
-        return ask(pick, "review");
+        // 직전 질문과 다른 목표를 먼저 (같은 목표만 남았으면 그대로)
+        const last = history[history.length - 1]?.objectiveId;
+        return ask(review.find((c) => c.objectiveId !== last) ?? review[0], "review");
       }
     }
 

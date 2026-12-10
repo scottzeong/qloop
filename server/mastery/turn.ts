@@ -8,7 +8,7 @@
 import { RUBRIC_LEVELS, type Checkpoint, type RubricLevel } from "../../shared/objectives";
 import { mergeUnitSources, type UnitSource } from "../../shared/learningUnits";
 import { evaluateAnswer, type DimensionScores, type EvalCheckpoint, type JsonInvoke } from "./evaluate";
-import { generateQuestion, type QuestionTypeGuide } from "./generate";
+import { generateQuestion, type LastExchange, type QuestionTypeGuide } from "./generate";
 import { planNext, type HistoryItem, type LastOutcome, type Plan, type PlanMode } from "./planner";
 import {
   applyAnswer,
@@ -141,17 +141,24 @@ async function askPlanned(
   ctx: TurnContext,
   objectives: UnitObjective[],
   plan: Extract<Plan, { action: "ask" }>,
-  records: MasteryQuestionRecord[]
+  records: MasteryQuestionRecord[],
+  thread: { lastExchange?: LastExchange; established?: string[] } = {}
 ): Promise<{ question: string; questionId: number }> {
   const involved = involvedObjectives(objectives, plan);
   const checkpoints =
     plan.objectiveId === null
       ? synthesisCheckpoints(objectives, plan.targetCheckpointIds)
       : (involved[0]?.rubric[plan.level] ?? []).filter((c) => plan.targetCheckpointIds.includes(c.id));
+  // 이 학습목표에서 한 질문 전체(수준 무관)를 넘겨 같은 질문을 다른 수준에서 되풀이하지 않게 한다
   const previousQuestions = records
-    .filter((r) => r.objectiveId === plan.objectiveId && r.level === plan.level)
+    .filter((r) => r.objectiveId === plan.objectiveId)
     .map((r) => r.questionText)
-    .slice(-3);
+    .slice(-5);
+  const lastRecord = records[records.length - 1];
+  const previousObjectiveTitle =
+    plan.objectiveId && lastRecord?.objectiveId && lastRecord.objectiveId !== plan.objectiveId
+      ? objectives.find((o) => o.id === lastRecord.objectiveId)?.title
+      : undefined;
   const generated = await generateQuestion(
     deps.generateInvoke,
     {
@@ -168,6 +175,10 @@ async function askPlanned(
       learnerLevelInstruction: ctx.learnerLevelInstruction,
       recentConversation: ctx.recentConversation,
       previousQuestions,
+      lastExchange: thread.lastExchange,
+      // 지금 묻는 목표는 제외 (연결 대상은 이미 다룬 다른 개념)
+      established: thread.established?.filter((e) => !involved.some((o) => e.startsWith(`${o.title} (`))),
+      previousObjectiveTitle,
     },
     { deadline: ctx.startedAt + GENERATE_RETRY_BUDGET_MS, now: deps.now }
   );
@@ -180,6 +191,17 @@ async function askPlanned(
     questionText: generated.question,
   });
   return { question: generated.question, questionId };
+}
+
+/** 학습자가 이미 통과한 수준이 있는 학습목표: "제목 (기초 이해·심화 추론)" */
+export function establishedConcepts(objectives: UnitObjective[], mastery: UnitMastery): string[] {
+  const out: string[] = [];
+  for (const o of objectives) {
+    const st = mastery.states[o.id] ?? initialObjectiveState();
+    const passed = RUBRIC_LEVELS.filter((lv) => st.levels[lv].status === "passed");
+    if (passed.length > 0) out.push(`${o.title} (${passed.map((lv) => LEVEL_LABEL[lv]).join("·")})`);
+  }
+  return out;
 }
 
 export function completionMessage(topicStatus: "mastered" | "completed_with_gaps", objectives: UnitObjective[], mastery: UnitMastery): string {
@@ -213,7 +235,8 @@ async function proceed(
   objectives: UnitObjective[],
   mastery: UnitMastery,
   records: MasteryQuestionRecord[],
-  lastOutcome: LastOutcome
+  lastOutcome: LastOutcome,
+  lastExchange?: LastExchange
 ): Promise<Omit<TurnResult, "feedback" | "outcome">> {
   const plan = planNext({
     objectives,
@@ -239,7 +262,7 @@ async function proceed(
   await deps.saveMastery(mastery);
   const progress = computeProgress(objectives, mastery.states, mastery.synthesis);
   if (plan.action === "pause") return { next: { kind: "pause", message: pauseMessage(progress) }, progress };
-  const asked = await askPlanned(deps, ctx, objectives, plan, records);
+  const asked = await askPlanned(deps, ctx, objectives, plan, records, { lastExchange, established: establishedConcepts(objectives, mastery) });
   return { next: { kind: "question", ...asked, plan }, progress };
 }
 
@@ -346,6 +369,17 @@ export async function answerMasteryTurn(deps: MasteryTurnDeps, ctx: TurnContext,
   // 평가된 질문에 결과를 반영한 이력으로 다음 계획 (통합 질문의 실패는 재질문하지 않음)
   const updatedRecords = records.map((r) => (r.id === pending.id ? { ...r, outcome } : r));
   const lastOutcome: LastOutcome = { objectiveId: pending.objectiveId, level: pending.level, result: outcome };
-  const rest = await proceed(deps, ctx, objectives, next, updatedRecords, lastOutcome);
+  const results = evaluated.output?.evaluation.results ?? [];
+  const cpText = new Map(checkpoints.map((c) => [c.id, c.text]));
+  const lastExchange: LastExchange = {
+    question: pending.questionText,
+    answer,
+    missed: results
+      .filter((x) => (x.status === "missed" || x.status === "partial") && (isMulti || target.has(x.id)))
+      .map((x) => cpText.get(x.id))
+      .filter((t): t is string => !!t),
+    misconceptions: (evaluated.output?.evaluation.misconceptions ?? []).map((m) => m.text).filter((t): t is string => !!t),
+  };
+  const rest = await proceed(deps, ctx, objectives, next, updatedRecords, lastOutcome, lastExchange);
   return { feedback: evaluated.output?.shortFeedback ?? "", outcome, ...rest };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildQuestionPrompt, fallbackQuestion, generateQuestion, parseGeneratedQuestion, type QuestionContext } from "./generate";
+import { buildQuestionPrompt, fallbackQuestion, firstQuestionOnly, generateQuestion, parseGeneratedQuestion, type QuestionContext } from "./generate";
 
 const ctx: QuestionContext = {
   unitTitle: "희소성과 선택",
@@ -19,12 +19,28 @@ describe("buildQuestionPrompt", () => {
     const { system, user } = buildQuestionPrompt(ctx);
     expect(system).toContain("L2 deeper reasoning");
     expect(system).toContain("from a DIFFERENT angle");
-    expect(system).toContain('Question type "justification": Ask the learner to give a reason or evidence');
+    expect(system).toContain('Question type "justification": Ask WHY a specific claim holds');
+    expect(system).toContain("Oxford or Cambridge supervision");
     expect(system).toContain("Do NOT reveal the checkpoints");
     expect(system).toContain("LEARNER LEVEL: Student");
     expect(user).toContain("HIDDEN CHECKPOINTS");
     expect(user).toContain("- L2-1: 희소성이 절대량이 아니라");
     expect(user).toContain("- 희소성은 왜 상대적인 개념일까요?");
+  });
+  it("builds on the last exchange, hidden diagnosis, established concepts and a bridge to the new idea", () => {
+    const { system, user } = buildQuestionPrompt({
+      ...ctx,
+      mode: "sweep",
+      lastExchange: { question: "희소성은 왜 생길까요?", answer: "물건이 적으면 희소해요", missed: ["욕구와의 관계"], misconceptions: ["희소성을 절대량으로 봄"] },
+      established: ["기회비용의 이해 (기초 이해)"],
+      previousObjectiveTitle: "기회비용의 이해",
+    });
+    expect(user).toContain("Learner answered: <<<물건이 적으면 희소해요>>>");
+    expect(user).toContain("not yet shown or incomplete: 욕구와의 관계");
+    expect(user).toContain("never state it): 희소성을 절대량으로 봄");
+    expect(user).toContain("- 기회비용의 이해 (기초 이해)");
+    expect(system).toContain('moves on from "기회비용의 이해"');
+    expect(buildQuestionPrompt(ctx).user).not.toContain("LAST EXCHANGE");
   });
   it("prefers the DB guide for the question type when present", () => {
     const { system } = buildQuestionPrompt({ ...ctx, typeGuide: { name: "justification", purpose: "근거 요구", promptInstruction: "주장 하나를 골라 근거를 묻는다" } });
@@ -39,6 +55,15 @@ describe("parseGeneratedQuestion", () => {
   });
   it("falls back to the planned targets when the model omits them", () => {
     expect(parseGeneratedQuestion({ question: "희소성이 왜 상대적일까요?" }, ["L2-1", "L2-2"]).targetCheckpointIds).toEqual(["L2-1", "L2-2"]);
+  });
+  it("keeps only the first question of a bundle when it is long enough", () => {
+    expect(firstQuestionOnly("빵을 한 개 더 구우면 추가로 얻는 이익은 무엇일까요? 그리고 어려운 이유는요?")).toBe("빵을 한 개 더 구우면 추가로 얻는 이익은 무엇일까요?");
+    expect(firstQuestionOnly("상상해 볼까요? 빵집 주인이 고민해요. 무엇일까요?")).toBeNull();
+  });
+  it("rejects rote definition questions above L1 but allows a precise one at L1", () => {
+    expect(parseGeneratedQuestion({ question: "희소성이란 무엇인가요?" }, ["L2-1"], { level: "L2" }).ok).toBe(false);
+    expect(parseGeneratedQuestion({ question: "희소성이란 무엇인가요?" }, ["L1-1"], { level: "L1" }).ok).toBe(true);
+    expect(parseGeneratedQuestion({ question: "사막의 물과 바닷가의 물 중 어느 쪽이 더 희소할까요, 그 이유는요?" }, ["L2-1"], { level: "L2" }).ok).toBe(true);
   });
   it("rejects document references, multiple questions and empty output", () => {
     expect(parseGeneratedQuestion({ question: "자료에 따르면 희소성은 무엇인가요?" }, ["L2-1"]).ok).toBe(false);

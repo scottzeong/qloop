@@ -724,10 +724,10 @@ function driveGroupInBackground(userId: number, groupName: string, groupId: numb
 
 // ─── 학습목표(LO)·루브릭 생성 (설계서 3.1 / 3.1.1 / 1c) ───────────────────────
 
-const RUBRIC_GUIDE = `Cognitive levels for the rubric:
-- L1 (basic understanding): define or explain the idea in one's own words
-- L2 (deeper reasoning): give reasons/evidence, explain relationships, compare
-- L3 (application/synthesis): apply to a NEW situation, predict, find counterexamples, combine ideas
+const RUBRIC_GUIDE = `Cognitive levels for the rubric (used by a professor-level tutor in an Oxford/Cambridge-style tutorial — checkpoints should capture understanding, not recall of wording):
+- L1 (basic understanding): state the idea precisely in one's own words and tell it apart from nearby ideas
+- L2 (deeper reasoning): explain WHY/how it works (mechanism, conditions), relate it to or contrast it with other ideas of the unit
+- L3 (application/synthesis): apply to a NEW situation, predict consequences, test its limits or counterexamples, combine ideas
 Each checkpoint must describe something OBSERVABLE in a learner's answer (e.g. "explains X with a reason", not "understands X").
 Ground every checkpoint in the SOURCE TEXT: the concepts, facts and principles must come from the source.
 For L3 you MAY describe a new situation that is not in the source, as long as the principle being applied comes from the source.`;
@@ -1160,6 +1160,20 @@ async function runSocraticEvaluation(opts: {
  * doc.structure JSON에서 특정 topicId/topicTitle에 해당하는 내용을 추출.
  * 토픽 설명 + 소주제 목록 + 관련 핵심 개념 카드를 조합해 반환.
  */
+/** 토픽 제목의 핵심 단어 (번호·짧은 말 제외, 끝의 조사 제거) */
+function topicKeywords(title: string): string[] {
+  return Array.from(
+    new Set(
+      title
+        .toLowerCase()
+        .replace(/[0-9.()\[\]·,:\-–—]/g, " ")
+        .split(/\s+/)
+        .map((w) => w.replace(/(과|와|의|및)$/, ""))
+        .filter((w) => w.length >= 2 && !["and", "the"].includes(w))
+    )
+  );
+}
+
 function extractTopicContext(
   structure: unknown,
   topicId: string | null | undefined,
@@ -1308,24 +1322,20 @@ function extractTopicContext(
     }
   }
 
-  // 2. 핵심 개념 카드에서 관련 항목 추출 (최대 8개)
+  // 2. 핵심 개념 카드에서 이 토픽과 관련된 항목만 (최대 6개)
+  // 예전에는 관련 카드가 없으면 문서 전체 상위 5개를 넣어, 질문이 다른 토픽의 개념(희소성·기회비용…)으로 흩어졌다.
   const cards = Array.isArray(s.keyConceptCards) ? s.keyConceptCards : [];
-  const relevantCards = cards
+  const topicWords = topicKeywords(
+    [topicTitle ?? "", matchedTopic && typeof matchedTopic.title === "string" ? matchedTopic.title : ""].join(" ")
+  );
+  const finalCards = cards
     .filter((card): card is Record<string, unknown> => !!card && typeof card === "object")
     .filter((card) => {
-      if (!topicTitle) return true;
-      const term = typeof card.term === "string" ? card.term : "";
-      const def = typeof card.definition === "string" ? card.definition : "";
-      // 토픽 제목 키워드가 포함된 카드만 선택 (폴백: 전체 상위 8개)
-      return term.toLowerCase().includes(topicTitle.toLowerCase().slice(0, 10)) ||
-             def.toLowerCase().includes(topicTitle.toLowerCase().slice(0, 10));
+      if (topicWords.length === 0) return false;
+      const term = (typeof card.term === "string" ? card.term : "").toLowerCase().replace(/\s+/g, "");
+      return term.length >= 2 && topicWords.some((w) => term.includes(w) || w.includes(term));
     })
-    .slice(0, 8);
-
-  // 관련 카드가 없으면 전체 카드 상위 5개 사용
-  const finalCards = relevantCards.length > 0 ? relevantCards : cards.slice(0, 5).filter(
-    (card): card is Record<string, unknown> => !!card && typeof card === "object"
-  );
+    .slice(0, 6);
 
   if (finalCards.length > 0) {
     const cardText = finalCards.map((card) => {
@@ -1462,7 +1472,7 @@ async function generateNextMessage(
     ? `\nIMPORTANT: The source document may be in a foreign language. You MUST write ALL feedback and questions in ${langName2}. The learner will respond in ${langName2}.`
     : `\nIMPORTANT: Always write ALL feedback and questions in Korean (한국어). The learner will respond in Korean.`;
   const topicContextInstruction = topicContext
-    ? `\n\nTOPIC CONTENT (from document analysis — this is ALL the material the learner must cover):\n${topicContext}\n\nCONTENT COVERAGE RULE: You MUST systematically cover every major section, concept, and subtopic listed above. Do NOT stay on the same concept for more than 2 consecutive questions. Look at the conversation history and identify which concepts have NOT been discussed yet — prioritize those for the next question. Your goal is that by the end of the session, the learner has been asked about every major concept in the material.`
+    ? `\n\nTOPIC CONTENT (from document analysis — this is ALL the material the learner must cover):\n${topicContext}\n\nDEPTH RULE (tutorial style): Stay within THIS topic. Take one idea of the topic at a time and deepen it — first the learner states it precisely, then explains why/how it works and how it relates to the topic's other ideas, then applies it to a new case or tests its limits — before moving to the next idea of the topic. Build each question on what the learner just said. Do NOT bring in concepts from other topics of the document unless the learner raises them.`
     : "";
   const learnerLevelInstruction = LEARNER_LEVEL_INSTRUCTIONS[learnerLevel] ?? "";
   const baseRules = `CRITICAL RULES:
@@ -1497,10 +1507,12 @@ ${baseRules}${openQloopInstruction}${libraryContextInstruction}`,
       messages: [
         {
           role: "system" as const,
-          content: `You are an expert educational tutor using the Socratic method.
+          content: `You are a professor-level expert in this subject giving a one-to-one tutorial in the style of an Oxford or Cambridge supervision. You do not quiz recall: through precise questions you lead the learner to construct the concepts and their connections themselves.
 The learner has answered your question. Follow these strict rules:
 
-1. FEEDBACK: Keep it SHORT — maximum 1 sentence. Do NOT repeat or paraphrase what the learner said. Do NOT start with confirmation phrases like "네,", "맞습니다", "좋습니다", "그렇군요", "말씀하신 것처럼", "Yes,", "That's right", "Good point". Instead, briefly note whether the answer is on track or needs refinement — then move directly to the next question.
+1. FEEDBACK: 1-2 short sentences responding to the SUBSTANCE: name precisely (in content terms) what the learner has got hold of, and if something is missing, vague or wrong, point to WHERE their reasoning needs work — without giving the answer. Never generic praise ("잘 설명하셨습니다"). Do NOT start with confirmation phrases like "네,", "맞습니다", "좋습니다", "그렇군요", "말씀하신 것처럼", "Yes,", "That's right", "Good point".
+
+1b. HOW TO ASK: Pick up a specific word, claim or example from the learner's answer and press on it (what exactly do they mean, why, does it always hold, what follows). If the answer contains a misconception, do not correct it — give a concrete case where their claim leads to trouble so they revise it themselves. A one-sentence concrete scenario followed by one sharp question works best. Never ask "X란 무엇인가요?"-style quiz questions after the first few turns, and never bundle several sub-questions.
 
 2. NEXT QUESTION: Choose ONE question type from the ALLOWED LIST for the current difficulty tier.
    ${effectiveTier.instruction}

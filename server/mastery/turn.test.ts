@@ -73,15 +73,33 @@ describe("startMasteryTurn", () => {
 });
 
 describe("answerMasteryTurn", () => {
-  it("evaluates the pending question, passes the cell and moves the sweep on", async () => {
+  it("evaluates the pending question, passes the cell and deepens the same objective", async () => {
     const { deps, evaluations, saved } = makeDeps();
     await startMasteryTurn(deps, ctx);
     const r = await answerMasteryTurn(deps, ctx, GOOD);
     expect(r).toMatchObject({ outcome: "passed", feedback: "방향이 맞아요." });
-    expect(r.next).toMatchObject({ kind: "question", plan: { objectiveId: "12", level: "L1" } });
+    expect(r.next).toMatchObject({ kind: "question", plan: { objectiveId: "11", level: "L2" } }); // 같은 목표를 한 단계 더 깊게
     expect(evaluations[0]).toMatchObject({ questionId: 1, outcome: "passed", passed: true, coverage: 1 });
     expect(saved()?.states["11"].levels.L1.status).toBe("passed");
     expect(r.progress.passed).toBe(1);
+  });
+
+  it("passes the learner's last answer and the hidden diagnosis to the next question", async () => {
+    const { deps } = makeDeps({
+      evaluate: async () => ({
+        results: [{ id: "L1-1", status: "partial", evidence: "적으면 희소" }],
+        misconceptions: [{ checkpointId: "L1-1", text: "희소성을 절대량으로 봄" }],
+        confidence: 0.9,
+        shortFeedback: "핵심에 다가가고 있어요.",
+      }),
+    });
+    await startMasteryTurn(deps, ctx);
+    await answerMasteryTurn(deps, ctx, "물건이 적으면 희소해요");
+    const calls = (deps.generateInvoke as ReturnType<typeof vi.fn>).mock.calls;
+    const user = calls[calls.length - 1][1] as string;
+    expect(user).toContain("Learner answered: <<<물건이 적으면 희소해요>>>");
+    expect(user).toContain("not yet shown or incomplete: L1-1 기준");
+    expect(user).toContain("희소성을 절대량으로 봄");
   });
 
   it("keeps the state and asks a confirm question when evaluation fails", async () => {

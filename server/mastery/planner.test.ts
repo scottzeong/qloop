@@ -51,27 +51,33 @@ const asked = (p: Plan) => {
   return p;
 };
 
-describe("planNext — 스윕 순서", () => {
-  it("asks every objective's L1 before any L2 (horizontal sweep)", () => {
+describe("planNext — 심화 순서 (목표 하나를 L1→L2→L3까지 이어서)", () => {
+  it("deepens one objective through its levels before moving to the next", () => {
     expect(asked(planNext(input())).objectiveId).toBe("a");
     const p = asked(planNext(input({ states: { a: passedState("L1") } })));
-    expect([p.objectiveId, p.level, p.mode]).toEqual(["b", "L1", "sweep"]);
+    expect([p.objectiveId, p.level, p.mode]).toEqual(["a", "L2", "sweep"]);
+    const q = asked(planNext(input({ states: { a: passedState("L1", "L2") } })));
+    expect([q.objectiveId, q.level]).toEqual(["a", "L3"]);
+    const r2 = asked(planNext(input({ states: { a: passedState("L1", "L2", "L3") } })));
+    expect([r2.objectiveId, r2.level]).toEqual(["b", "L1"]);
   });
 
-  it("moves to L2 only for objectives that passed L1, and supporting objectives stop at L2", () => {
+  it("supporting objectives stop at L2", () => {
     const states = { a: passedState("L1", "L2", "L3"), b: passedState("L1", "L2", "L3"), c: passedState("L1", "L2") };
     expect(planNext(input({ states, synthesis: { status: "answered" } }))).toEqual({ action: "complete", topicStatus: "mastered" });
-    const p = asked(planNext(input({ states: { a: passedState("L1"), b: passedState("L1"), c: passedState("L1") } })));
-    expect([p.objectiveId, p.level]).toEqual(["a", "L2"]);
+    const p = asked(planNext(input({ states: { a: passedState("L1", "L2", "L3"), b: passedState("L1", "L2", "L3"), c: passedState("L1") } })));
+    expect([p.objectiveId, p.level]).toEqual(["c", "L2"]);
   });
 
-  it("never asks L2 of an objective whose L1 is a gap", () => {
-    const b = initialObjectiveState();
-    b.levels.L1 = { ...b.levels.L1, status: "gap", attempts: 3 };
-    const states = { a: passedState("L1"), b, c: passedState("L1") };
-    const p = asked(planNext(input({ states })));
-    expect(p.objectiveId).not.toBe("b");
-    expect(p.level).toBe("L2");
+  it("moves on to the next objective when a level becomes a gap (its higher levels are blocked)", () => {
+    const a = initialObjectiveState();
+    a.levels.L1 = { ...a.levels.L1, status: "gap", attempts: 3 };
+    const p = asked(planNext(input({ states: { a } })));
+    expect([p.objectiveId, p.level]).toEqual(["b", "L1"]);
+    const a2 = passedState("L1");
+    a2.levels.L2 = { ...a2.levels.L2, status: "gap", attempts: 3 };
+    const q = asked(planNext(input({ states: { a: a2 } })));
+    expect([q.objectiveId, q.level]).toEqual(["b", "L1"]);
   });
 
   it("is deterministic", () => {
@@ -93,7 +99,7 @@ describe("planNext — 재질문·확인·연속 제한", () => {
     expect([p.objectiveId, p.level, p.mode, p.questionType]).toEqual(["a", "L1", "remediate", "clarification"]);
   });
 
-  it("does not ask the same objective more than twice in a row", () => {
+  it("keeps pressing the same cell until the attempt limit, then moves on", () => {
     const history: HistoryItem[] = [
       { objectiveId: "a", level: "L1", questionType: "definition", mode: "sweep" },
       { objectiveId: "a", level: "L1", questionType: "clarification", mode: "remediate" },
@@ -101,7 +107,11 @@ describe("planNext — 재질문·확인·연속 제한", () => {
     const a = failedA();
     a.levels.L1.attempts = 2;
     const p = asked(planNext(input({ states: { a }, history, lastOutcome: { objectiveId: "a", level: "L1", result: "failed" } })));
-    expect(p.objectiveId).toBe("b");
+    expect([p.objectiveId, p.level, p.mode]).toEqual(["a", "L1", "remediate"]);
+    const gapA = failedA();
+    gapA.levels.L1 = { ...gapA.levels.L1, status: "gap", attempts: 3 };
+    const q = asked(planNext(input({ states: { a: gapA }, history, lastOutcome: { objectiveId: "a", level: "L1", result: "failed" } })));
+    expect(q.objectiveId).toBe("b");
   });
 
   it("asks a confirm question on the same cell after an inconclusive answer", () => {
@@ -278,7 +288,7 @@ describe("resume", () => {
     const r = simulate(objectives, expert, { states, synthesis: { status: "untested" } });
     expect(r.plan).toMatchObject({ topicStatus: "mastered" });
     const cells = r.history.filter((h) => h.objectiveId).map((h) => `${h.objectiveId}:${h.level}`);
-    expect(cells).toEqual(["b:L2", "a:L3", "b:L3"]);
+    expect(cells).toEqual(["a:L3", "b:L2", "b:L3"]);
   });
 });
 
