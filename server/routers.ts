@@ -1722,6 +1722,7 @@ Return ONLY valid JSON matching the schema exactly.`;
           analysisStep: (doc as any).analysisStep as string | null,
           analysisError: (doc as any).analysisError as string | null,
           contextaStatus: (doc as any).contextaStatus as string | null,
+          contextaStep: (doc as any).contextaStep as string | null,
         };
       }),
 

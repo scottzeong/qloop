@@ -1,10 +1,11 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
 import { useLocation, useParams } from "wouter";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
 import AnalysisCoverageNotice from "@/components/AnalysisCoverageNotice";
+import { hasAnalysisStatusChanged } from "@shared/analysisStatus";
 import { Trash2, Lock, RotateCcw, CheckCircle2, AlertCircle, Search, X, Brain, ChevronDown, ChevronUp, BookOpen, BarChart2, GitBranch, Network, Lightbulb, MessageSquare, ArrowRight } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -902,24 +903,15 @@ function BulletList({ items }: { items: unknown[] }) {
   );
 }
 
+// 자료 분석(CONTEXTA) 결과 패널 — 학습 구조 선택은 별도 섹션에서 한다 (두 분석은 서로 독립)
 function ContextaResultPanel({
   analysis,
-  structureAnalysisDone,
-  isStructureAnalyzing,
-  structure,
   onRerunContexta,
-  onSetStructure,
-  isSettingStructure,
-  structureLocked,
+  isRerunning,
 }: {
   analysis: Record<string, unknown>;
-  structureAnalysisDone: boolean;
-  isStructureAnalyzing: boolean;
-  structure: DocumentStructure | null;
   onRerunContexta: () => void;
-  onSetStructure: (type: "tree" | "conceptMap" | "learningPath") => void;
-  isSettingStructure: boolean;
-  structureLocked: boolean;
+  isRerunning: boolean;
 }) {
   const ca = analysis.contentAnalysis as Record<string, unknown> | null;
   const sa = analysis.structureAnalysis as Record<string, unknown> | null;
@@ -937,13 +929,6 @@ function ContextaResultPanel({
     { key: "critical",      label: "비판적 사고", icon: <MessageSquare size={14} />, data: ct },
   ];
   const [activeTab, setActiveTab] = useState("content");
-  const [activeStructTab, setActiveStructTab] = useState<"tree" | "conceptMap" | "learningPath" | null>(null);
-
-  const structTabs = [
-    { key: "tree" as const,         label: "목차 트리",  available: !!(structure?.chapters?.length) },
-    { key: "conceptMap" as const,   label: "개념 맵",    available: !!(structure?.conceptMap?.length) },
-    { key: "learningPath" as const, label: "학습 경로",  available: !!(structure?.learningPath?.length) },
-  ];
 
   return (
     <div className="space-y-4 mb-10">
@@ -955,15 +940,16 @@ function ContextaResultPanel({
           <div>
             <h2 className="font-bold text-lg leading-tight">자료 분석 결과</h2>
             <p className="text-[11px] text-black/40 mt-0.5 leading-snug">
-              6개의 자료분석으로 자료의 내용을 파악하고 3개의 학습구조분석 중 하나를 선택해 학습하세요
+              6개의 자료분석으로 자료의 내용을 깊이 파악하세요 (학습 진행에는 영향을 주지 않습니다)
             </p>
           </div>
         </div>
         <button
           onClick={onRerunContexta}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#E5E5E3] bg-white hover:bg-[#F8F7F5] text-[#525252] transition-colors flex-shrink-0"
+          disabled={isRerunning}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#E5E5E3] bg-white hover:bg-[#F8F7F5] text-[#525252] transition-colors flex-shrink-0 disabled:opacity-50"
         >
-          <RotateCcw size={11} /> 재분석
+          <RotateCcw size={11} /> 자료 재분석
         </button>
       </div>
 
@@ -993,57 +979,18 @@ function ContextaResultPanel({
             {tabs.map(tab => (
               <button
                 key={tab.key}
-                onClick={() => { setActiveTab(tab.key); setActiveStructTab(null); }}
+                onClick={() => setActiveTab(tab.key)}
                 className={`flex items-center gap-1.5 px-3.5 py-3 text-xs font-semibold whitespace-nowrap transition-colors border-b-2 -mb-px ${
-                  activeTab === tab.key && !activeStructTab
+                  activeTab === tab.key
                     ? "border-[#5B5BD6] text-[#5B5BD6] bg-white"
                     : "border-transparent text-black/45 hover:text-black/70 hover:bg-white/50"
                 } ${!tab.data ? "opacity-30 cursor-not-allowed pointer-events-none" : ""}`}
                 disabled={!tab.data}
               >
-                <span className={activeTab === tab.key && !activeStructTab ? "text-[#5B5BD6]" : "text-black/35"}>{tab.icon}</span>
+                <span className={activeTab === tab.key ? "text-[#5B5BD6]" : "text-black/35"}>{tab.icon}</span>
                 {tab.label}
               </button>
             ))}
-          </div>
-
-          {/* ════ 구분 배지 (레이블 겸 구분선) ════ */}
-          <div className="flex items-center flex-shrink-0 bg-black/[0.03] border-x-2 border-black/10 px-2.5">
-            <div className="bg-black text-white text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded whitespace-nowrap">
-              학습구조
-            </div>
-          </div>
-
-          {/* ════ 학습구조 탭 그룹 ════ */}
-          <div className="flex bg-[#111]/[0.03]">
-            {isStructureAnalyzing ? (
-              <div className="flex items-center gap-2 px-5 text-xs text-black/40 whitespace-nowrap">
-                <div className="w-3 h-3 border-2 border-black/30 border-t-transparent animate-spin rounded-full" />
-                분석중…
-              </div>
-            ) : structureAnalysisDone ? (
-              structTabs.map(stab => (
-                <button
-                  key={stab.key}
-                  onClick={() => { setActiveStructTab(stab.key); setActiveTab(""); }}
-                  disabled={!stab.available}
-                  className={`flex items-center gap-1.5 px-4 py-3 text-xs font-semibold whitespace-nowrap transition-all border-b-2 -mb-px ${
-                    activeStructTab === stab.key
-                      ? "border-black text-black bg-black/[0.07]"
-                      : "border-transparent text-black/50 hover:text-black hover:bg-black/[0.05]"
-                  } ${!stab.available ? "opacity-25 cursor-not-allowed pointer-events-none" : ""}`}
-                >
-                  {stab.label}
-                  {structureLocked && stab.key === (structure as any)?._selectedStructure && (
-                    <Lock size={8} className="text-black/40 ml-0.5" />
-                  )}
-                </button>
-              ))
-            ) : (
-              <div className="flex items-center gap-1.5 px-5 text-xs text-black/25 whitespace-nowrap">
-                대기중
-              </div>
-            )}
           </div>
 
         </div>
@@ -1234,63 +1181,6 @@ function ContextaResultPanel({
             </div>
           )}
 
-          {/* 학습구조 탭 콘텐츠 */}
-          {activeStructTab && structureAnalysisDone && structure && (
-            <div className="space-y-4">
-              {/* 확정 버튼 / 확정 완료 표시 */}
-              {structureLocked ? (
-                <div className="flex items-center gap-2 pb-2 border-b border-[#E5E5E3]">
-                  <CheckCircle2 size={14} className="text-green-600" />
-                  <span className="text-xs font-semibold text-green-600">학습 구조 확정됨</span>
-                </div>
-              ) : (
-                <div className="flex items-center justify-between pb-2 border-b border-[#E5E5E3]">
-                  <span className="text-xs text-black/40 font-medium">미리보기 후 원하는 구조로 학습을 시작하세요</span>
-                  <button
-                    onClick={() => onSetStructure(activeStructTab)}
-                    disabled={isSettingStructure}
-                    className="flex items-center gap-2 bg-black text-white text-xs font-bold uppercase tracking-widest px-4 py-2 hover:bg-black/80 transition-colors disabled:opacity-50 rounded-lg"
-                  >
-                    {isSettingStructure
-                      ? <><span className="w-3 h-3 border border-white border-t-transparent animate-spin rounded-full" /> 확정 중…</>
-                      : <>이 구조로 학습하기 <ArrowRight size={11} /></>}
-                  </button>
-                </div>
-              )}
-              {/* 구조 미리보기 */}
-              <div className="max-h-[420px] overflow-y-auto">
-                {activeStructTab === "tree" && (
-                  <TreeView structure={structure} onSelectTopic={() => {}} topicProgress={{}} previewOnly={true} />
-                )}
-                {activeStructTab === "conceptMap" && (
-                  <ConceptMapView
-                    nodes={structure.conceptMap ?? []}
-                    structure={structure}
-                    onSelectTopic={() => {}}
-                    onStartFromNode={() => {}}
-                    topicProgress={{}}
-                    previewOnly={true}
-                  />
-                )}
-                {activeStructTab === "learningPath" && (
-                  <LearningPathView
-                    steps={structure.learningPath ?? []}
-                    onStartStep={() => {}}
-                    topicProgress={{}}
-                    previewOnly={true}
-                  />
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* 학습구조 탭 클릭했으나 데이터 없음 */}
-          {activeStructTab && structureAnalysisDone && !structure && (
-            <div className="flex items-center justify-center h-40 text-xs text-black/40">
-              학습 구조 데이터를 불러올 수 없습니다
-            </div>
-          )}
-
         </div>
       </div>
     </div>
@@ -1342,20 +1232,19 @@ export default function DocumentDetail() {
   // 분석 중일 때 경량 상태 엔드포인트만 2초 폴링 (전체 문서 JSON 반복 수신 방지)
   const isCurrentlyAnalyzing =
     doc?.analysisStatus === "analyzing" || (doc as any)?.contextaStatus === "analyzing";
-  trpc.document.getAnalysisStatus.useQuery(
+  const { data: polledStatus } = trpc.document.getAnalysisStatus.useQuery(
     { documentId: docId },
     {
       enabled: isAuthenticated && !!docId && isCurrentlyAnalyzing,
       refetchInterval: 2000,
-      onSuccess: (status) => {
-        // 분석 완료 또는 오류 시 전체 문서 1회 재조회
-        const done =
-          (status.analysisStatus !== "analyzing" && status.analysisStatus !== "pending") ||
-          (status.contextaStatus !== null && status.contextaStatus !== "analyzing");
-        if (done) refetch();
-      },
-    } as any
+    }
   );
+  // React Query v5에서는 useQuery의 onSuccess가 제거되어 호출되지 않는다.
+  // (예전 코드는 `as any`로 타입 오류가 가려져, 분석이 끝나도 화면이 "분석 중"에 멈췄다)
+  // 폴링한 상태가 화면의 문서와 달라지면(완료·오류·진행 단계 변경) 문서 전체를 다시 불러온다.
+  useEffect(() => {
+    if (hasAnalysisStatusChanged(polledStatus, doc as any)) refetch();
+  }, [polledStatus, doc, refetch]);
 
   // 구조 선택 state: null=미선택, 'tree'|'conceptMap'|'learningPath'=미리보기 중
   const [previewStructure, setPreviewStructure] = useState<"tree" | "conceptMap" | "learningPath" | null>(null);
@@ -1424,7 +1313,10 @@ export default function DocumentDetail() {
   const contextaStep = (doc as any)?.contextaStep as string | null | undefined;
   const contextaAnalysis = (doc as any)?.contextaAnalysis as Record<string, unknown> | null;
   const contextaDone = contextaStatus === "done";
-  const isContextaAnalyzing = contextaStatus === "analyzing" || contextaRunMutation.isPending || (contextaStarted && !contextaDone);
+  // 서버가 종료 상태(완료·오류·건너뜀)를 알리면 스피너를 끈다.
+  // (예전에는 `contextaStarted && !contextaDone`이라 오류로 끝나도 스피너가 영원히 돌고 오류 안내가 가려졌다)
+  const contextaFinished = contextaStatus === "done" || contextaStatus === "error" || contextaStatus === "skipped";
+  const isContextaAnalyzing = contextaStatus === "analyzing" || contextaRunMutation.isPending || (contextaStarted && !contextaFinished);
   const showContextaStart = !contextaStarted && (!contextaStatus || contextaStatus === "pending");
 
   // 학습 시작 전 평가 선택 모달 표시
@@ -1577,7 +1469,7 @@ export default function DocumentDetail() {
                 disabled={reanalyzeMutation.isPending}
                 className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border border-[#E5E5E3] bg-white hover:bg-[#F8F7F5] text-[#525252] transition-colors disabled:opacity-50"
               >
-                <RotateCcw size={11} /> 재분석
+                <RotateCcw size={11} /> 학습구조 재분석
               </button>
             )}
             {/* ⑦ 원문 보기 버튼 */}
@@ -1706,114 +1598,29 @@ export default function DocumentDetail() {
 
       <main className="flex-1 max-w-7xl mx-auto px-8 py-10 w-full">
 
-        {/* ══ STAGE 1: 자료 분석 (CONTEXTA) ══════════════════════════════════ */}
+        {/* ══ 학습 구조 분석 (QLOOP) — 업로드 시 자동 실행, 자료 분석(CONTEXTA)과 독립 ══ */}
 
-        {/* 자료 분석 시작 전 */}
-        {showContextaStart && !isContextaAnalyzing && (
-          <div className="border border-black p-12 text-center space-y-5 mb-8">
+        {/* 학습 구조 분석 전 (그룹에 올린 문서 등 자동 분석이 실행되지 않은 경우) */}
+        {doc.analysisStatus === "pending" && !isAnalyzing && (
+          <div className="border border-black p-8 text-center space-y-4 mb-8">
             <div className="flex items-center justify-center gap-2">
-              <Brain className="w-7 h-7 text-[#5B5BD6]" />
-              <p className="font-bold text-xl">자료 분석</p>
+              <GitBranch className="w-6 h-6 text-black" />
+              <p className="font-bold text-xl">학습 구조 분석</p>
             </div>
             <p className="text-sm text-black/50 max-w-lg mx-auto leading-relaxed">
-              AI가 문서를 자료분석(6단계)과 학습구조분석을 동시에 진행합니다.<br />
-              내용 · 구조 · 논리 · 개념 · 이해 · 비판적 사고 + 목차 트리 · 개념 맵 · 학습 경로
+              자료에서 목차 트리 · 개념 맵 · 학습 경로를 추출합니다.<br />
+              분석이 끝나면 바로 학습 구조를 선택해 학습을 시작할 수 있습니다.
             </p>
             <button
-              onClick={() => {
-                contextaRunMutation.mutate({ documentId: docId });
-                analyzeMutation.mutate({ documentId: docId });
-              }}
-              disabled={contextaRunMutation.isPending}
-              className="bg-[#5B5BD6] text-white font-bold uppercase tracking-widest px-8 py-3 hover:bg-[#4747B5] transition-colors text-sm disabled:opacity-50"
+              onClick={() => analyzeMutation.mutate({ documentId: docId })}
+              disabled={analyzeMutation.isPending}
+              className="bg-black text-white font-bold uppercase tracking-widest px-8 py-3 hover:bg-black/80 transition-colors text-sm disabled:opacity-50"
             >
-              자료 분석 시작
+              학습 구조 분석 시작
             </button>
           </div>
         )}
 
-        {/* 자료 분석 진행 중 — 6단계 진행바 */}
-        {isContextaAnalyzing && (() => {
-          const ctxSteps = [
-            { key: "content",       label: "내용 분석",   icon: BookOpen },
-            { key: "structure",     label: "구조 분석",   icon: BarChart2 },
-            { key: "logic",         label: "논리 분석",   icon: GitBranch },
-            { key: "concept",       label: "개념 요약",   icon: Network },
-            { key: "understanding", label: "이해 요약",   icon: Lightbulb },
-            { key: "critical",      label: "비판적 사고", icon: MessageSquare },
-          ];
-          const currentIdx = ctxSteps.findIndex(s => s.key === contextaStep);
-          const activeIdx = currentIdx >= 0 ? currentIdx : 0;
-          return (
-            <div className="border border-[#5B5BD6] p-10 text-center space-y-8 mb-8">
-              <div className="flex items-center justify-center gap-2">
-                <div className="w-5 h-5 border-2 border-[#5B5BD6] border-t-transparent animate-spin" />
-                <p className="font-bold text-lg">자료를 분석하고 있습니다</p>
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-2 max-w-3xl mx-auto">
-                {ctxSteps.map((s, i) => {
-                  const Icon = s.icon;
-                  const done = i < activeIdx;
-                  const active = i === activeIdx;
-                  return (
-                    <div key={s.key} className="flex items-center">
-                      <div className="flex flex-col items-center gap-1.5">
-                        <div className={`w-9 h-9 rounded-full border-2 flex items-center justify-center transition-all ${
-                          done ? "bg-[#5B5BD6] border-[#5B5BD6] text-white" :
-                          active ? "bg-[#5B5BD6]/10 border-[#5B5BD6] text-[#5B5BD6] animate-pulse" :
-                          "bg-white border-gray-200 text-gray-300"
-                        }`}>
-                          {done ? <CheckCircle2 size={15} /> : <Icon size={15} />}
-                        </div>
-                        <span className={`text-xs font-semibold whitespace-nowrap ${
-                          active ? "text-[#5B5BD6]" : done ? "text-black/70" : "text-gray-300"
-                        }`}>{s.label}</span>
-                      </div>
-                      {i < ctxSteps.length - 1 && (
-                        <div className={`w-8 h-0.5 mx-1 mb-5 ${i < activeIdx ? "bg-[#5B5BD6]" : "bg-gray-200"}`} />
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-              <p className="text-xs text-black/40">6개 분석 + 학습구조 병렬 진행 중 · 약 15~25초 소요</p>
-            </div>
-          );
-        })()}
-
-        {/* 자료 분석 오류 */}
-        {contextaStatus === "error" && !isContextaAnalyzing && (
-          <div className="border border-red-600 p-6 space-y-4 mb-8">
-            <div className="flex items-center gap-3">
-              <AlertCircle className="w-5 h-5 text-red-600" />
-              <p className="font-bold text-red-600">자료 분석 중 오류가 발생했습니다.</p>
-            </div>
-            <button
-              onClick={() => contextaRunMutation.mutate({ documentId: docId })}
-              disabled={contextaRunMutation.isPending}
-              className="flex items-center gap-2 bg-red-600 text-white text-xs font-bold uppercase tracking-widest px-4 py-2 hover:bg-red-700 transition-colors"
-            >
-              <RotateCcw className="w-3.5 h-3.5" /> 자료 분석 재시도
-            </button>
-          </div>
-        )}
-
-        {/* 자료 분석 결과 패널 */}
-        {contextaDone && contextaAnalysis && (
-          <ContextaResultPanel
-            analysis={contextaAnalysis}
-            structureAnalysisDone={doc.analysisStatus === "done"}
-            isStructureAnalyzing={isAnalyzing}
-            structure={structure}
-            onRerunContexta={() => { contextaRunMutation.mutate({ documentId: docId }); analyzeMutation.mutate({ documentId: docId }); }}
-            onSetStructure={(type) => setStructureMutation.mutate({ documentId: docId, structure: type })}
-            isSettingStructure={setStructureMutation.isPending}
-            structureLocked={(doc as any).structureLocked === 1}
-          />
-        )}
-
-        {/* ══ STAGE 2: 학습 구조 분석 (QLOOP) — contextaDone 이후에만 표시 ══ */}
-        {(contextaDone || contextaStatus === "skipped") && <>
 
         {/* 분석 중 - 단계별 진행 표시 */}
         {isAnalyzing && (() => {
@@ -2059,7 +1866,112 @@ export default function DocumentDetail() {
           </div>
         )}
 
-        </>}
+
+        {/* ── 구분: 자료 분석(선택) ── */}
+        <div className="flex items-center gap-3 mt-12 mb-6">
+          <div className="h-px flex-1 bg-[#E5E5E3]" />
+          <span className="text-[11px] font-bold uppercase tracking-widest text-black/40">자료 심층 분석 · 선택</span>
+          <div className="h-px flex-1 bg-[#E5E5E3]" />
+        </div>
+
+        {/* ══ 자료 분석 (CONTEXTA, 선택) — 학습 구조와 독립적으로 실행 ══════════ */}
+
+        {/* 자료 분석 시작 전 */}
+        {showContextaStart && !isContextaAnalyzing && (
+          <div className="border border-black p-8 text-center space-y-4 mb-8">
+            <div className="flex items-center justify-center gap-2">
+              <Brain className="w-7 h-7 text-[#5B5BD6]" />
+              <p className="font-bold text-xl">자료 분석</p>
+            </div>
+            <p className="text-sm text-black/50 max-w-lg mx-auto leading-relaxed">
+              AI가 자료의 내용 · 구조 · 논리 · 개념 · 이해 · 비판적 사고를 6단계로 분석합니다.<br />
+              학습 진행에는 필요하지 않으며, 자료를 깊이 이해하고 싶을 때 실행하세요.
+            </p>
+            <button
+              onClick={() => contextaRunMutation.mutate({ documentId: docId })}
+              disabled={contextaRunMutation.isPending}
+              className="bg-[#5B5BD6] text-white font-bold uppercase tracking-widest px-8 py-3 hover:bg-[#4747B5] transition-colors text-sm disabled:opacity-50"
+            >
+              자료 분석 시작
+            </button>
+          </div>
+        )}
+
+        {/* 자료 분석 진행 중 — 6단계 진행바 */}
+        {isContextaAnalyzing && (() => {
+          const ctxSteps = [
+            { key: "content",       label: "내용 분석",   icon: BookOpen },
+            { key: "structure",     label: "구조 분석",   icon: BarChart2 },
+            { key: "logic",         label: "논리 분석",   icon: GitBranch },
+            { key: "concept",       label: "개념 요약",   icon: Network },
+            { key: "understanding", label: "이해 요약",   icon: Lightbulb },
+            { key: "critical",      label: "비판적 사고", icon: MessageSquare },
+          ];
+          const currentIdx = ctxSteps.findIndex(s => s.key === contextaStep);
+          const activeIdx = currentIdx >= 0 ? currentIdx : 0;
+          return (
+            <div className="border border-[#5B5BD6] p-10 text-center space-y-8 mb-8">
+              <div className="flex items-center justify-center gap-2">
+                <div className="w-5 h-5 border-2 border-[#5B5BD6] border-t-transparent animate-spin" />
+                <p className="font-bold text-lg">자료를 분석하고 있습니다</p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2 max-w-3xl mx-auto">
+                {ctxSteps.map((s, i) => {
+                  const Icon = s.icon;
+                  const done = i < activeIdx;
+                  const active = i === activeIdx;
+                  return (
+                    <div key={s.key} className="flex items-center">
+                      <div className="flex flex-col items-center gap-1.5">
+                        <div className={`w-9 h-9 rounded-full border-2 flex items-center justify-center transition-all ${
+                          done ? "bg-[#5B5BD6] border-[#5B5BD6] text-white" :
+                          active ? "bg-[#5B5BD6]/10 border-[#5B5BD6] text-[#5B5BD6] animate-pulse" :
+                          "bg-white border-gray-200 text-gray-300"
+                        }`}>
+                          {done ? <CheckCircle2 size={15} /> : <Icon size={15} />}
+                        </div>
+                        <span className={`text-xs font-semibold whitespace-nowrap ${
+                          active ? "text-[#5B5BD6]" : done ? "text-black/70" : "text-gray-300"
+                        }`}>{s.label}</span>
+                      </div>
+                      {i < ctxSteps.length - 1 && (
+                        <div className={`w-8 h-0.5 mx-1 mb-5 ${i < activeIdx ? "bg-[#5B5BD6]" : "bg-gray-200"}`} />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="text-xs text-black/40">6개 분석 병렬 진행 중 · 약 15~25초 소요</p>
+            </div>
+          );
+        })()}
+
+        {/* 자료 분석 오류 */}
+        {contextaStatus === "error" && !isContextaAnalyzing && (
+          <div className="border border-red-600 p-6 space-y-4 mb-8">
+            <div className="flex items-center gap-3">
+              <AlertCircle className="w-5 h-5 text-red-600" />
+              <p className="font-bold text-red-600">자료 분석 중 오류가 발생했습니다.</p>
+            </div>
+            <button
+              onClick={() => contextaRunMutation.mutate({ documentId: docId })}
+              disabled={contextaRunMutation.isPending}
+              className="flex items-center gap-2 bg-red-600 text-white text-xs font-bold uppercase tracking-widest px-4 py-2 hover:bg-red-700 transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> 자료 분석 재시도
+            </button>
+          </div>
+        )}
+
+        {/* 자료 분석 결과 패널 */}
+        {contextaDone && contextaAnalysis && (
+          <ContextaResultPanel
+            analysis={contextaAnalysis}
+            onRerunContexta={() => contextaRunMutation.mutate({ documentId: docId })}
+            isRerunning={contextaRunMutation.isPending}
+          />
+        )}
+
       </main>
 
       {/* 평가 선택 모달 */}
