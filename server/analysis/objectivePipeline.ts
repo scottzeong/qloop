@@ -25,7 +25,7 @@ export type UnitStatus = "idle" | "pending" | "drafted" | "approved" | "fallback
 export type FallbackReason = "no_source" | "quality" | "ai_error";
 
 /** 생성 규칙 버전. 규칙이 바뀌면 이전 버전으로 대체(fallback)된 단위를 다시 생성한다 */
-export const OBJECTIVE_GENERATOR_VERSION = 2;
+export const OBJECTIVE_GENERATOR_VERSION = 3;
 
 export type UnitState = {
   title: string;

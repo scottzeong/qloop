@@ -41,7 +41,7 @@ describe("validateObjectives", () => {
     const r = validateObjectives({ objectives: [bad] }, { sourceKeys: keys, sourceChars: 5000 });
     expect(r.ok).toBe(false);
     const text = r.issues.join("\n");
-    expect(text).toContain("3~6개");
+    expect(text).toContain("2~6개");
     expect(text).toContain("핵심(core)");
     expect(text).toContain("근거 원문");
   });

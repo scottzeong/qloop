@@ -734,7 +734,7 @@ async function runObjectiveGenerate(unit: LearningUnit, sourceText: string, ctx:
   const system = `You are an instructional designer. Write learning objectives and an assessment rubric for ONE learning unit so a tutor can judge whether a learner has FULLY mastered it.
 ${RUBRIC_GUIDE}
 Rules:
-- ${ctx.range.min}-${ctx.range.max} objectives covering the unit's important content in the source. At least one must be "core" (central to the unit); others may be "supporting".
+- Usually ${ctx.range.min}-${ctx.range.max} objectives (never fewer than 2; fewer for a narrow topic) covering what the source says about THIS unit. The source sections may also contain neighboring topics — ignore content that does not belong to this unit. At least one must be "core" (central to the unit); others may be "supporting".
 - "statement": one sentence of the form "The learner can <observable action> ..." written in ${langName}.
 - For each level L1, L2, L3: 1-3 checkpoints. Put the most essential checkpoint FIRST and mark it "critical": true.
 - "sources": the section keys the objective is based on, written exactly like "S1" (no brackets). Use every section key at least once across objectives.

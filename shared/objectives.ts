@@ -26,10 +26,17 @@ export type ObjectiveDraft = {
 export const MAX_CHECKPOINTS_PER_LEVEL = 4;
 const MIN_CHECKPOINT_CHARS = 8;
 
-/** 근거 원문 분량에 맞는 학습목표 개수 범위 (짧은 단위에 목표를 억지로 늘리지 않도록) */
+/** 근거 원문 분량에 맞는 학습목표 개수 권장 범위 (프롬프트 안내용) */
 export function objectiveCountRange(sourceChars: number): { min: number; max: number } {
   return sourceChars < 1500 ? { min: 2, max: 4 } : { min: 3, max: 6 };
 }
+
+/**
+ * 검사에서 강제하는 개수 범위.
+ * 근거 원문 조각에는 이웃 주제가 함께 들어 있는 경우가 많아(조각 하나에 주제 여러 개) 분량만으로 최소 개수를
+ * 강제하면 좁은 주제가 부당하게 반려된다 (첫 실측: "기회비용" 단위가 2개 → 3회 반려) → 2~6개만 강제한다.
+ */
+export const OBJECTIVE_COUNT_LIMITS = { min: 2, max: 6 } as const;
 
 type AnyNode = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -66,7 +73,7 @@ export function validateObjectives(
 ): GateResult {
   const issues: string[] = [];
   const list = arr((raw as AnyNode | null)?.objectives);
-  const range = objectiveCountRange(ctx.sourceChars);
+  const range = OBJECTIVE_COUNT_LIMITS;
   if (list.length < range.min || list.length > range.max) {
     issues.push(`학습목표는 ${range.min}~${range.max}개여야 합니다 (현재 ${list.length}개).`);
   }
