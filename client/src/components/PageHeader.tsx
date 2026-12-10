@@ -194,7 +194,7 @@ export default function PageHeader({
   return (
     <>
       <header
-        className={`bg-[var(--paper)]/92 backdrop-blur-md border-b border-[var(--line)] z-50 ${
+        className={`bg-[var(--surface)]/95 backdrop-blur-md border-b border-[var(--line)] shadow-[0_1px_0_rgba(40,30,10,0.02),0_4px_16px_-12px_rgba(40,30,10,0.18)] z-50 ${
           sticky ? "sticky top-0" : ""
         }`}
       >
@@ -241,13 +241,12 @@ export default function PageHeader({
                   <button
                     key={item.path}
                     onClick={() => navigate(item.path)}
-                    className={`relative flex items-center gap-1.5 px-3 h-16 text-[13px] font-medium transition-colors ${
-                      isActive(item.path) ? "text-[var(--ink)]" : "text-[var(--subtle)] hover:text-[var(--ink)]"
+                    className={`flex items-center gap-1.5 px-3 h-9 rounded-lg text-[13px] font-medium transition-colors ${
+                      isActive(item.path) ? "bg-[var(--navy-light)] text-[var(--navy)]" : "text-[var(--subtle)] hover:text-[var(--ink)] hover:bg-[var(--wash)]"
                     }`}
                   >
                     {item.icon}
                     {item.label}
-                    {isActive(item.path) && <span className="absolute left-3 right-3 bottom-0 h-[2px] bg-[var(--navy)] rounded-full" />}
                   </button>
                 ))}
               </nav>
@@ -256,9 +255,9 @@ export default function PageHeader({
             {/* 세부 페이지: 페이지별 동작 */}
             {actions && <div className="flex items-center gap-1.5">{actions}</div>}
 
-            <div className="flex items-center gap-1 pl-3 ml-2 border-l border-[var(--line)]">
-              <span className="hidden sm:flex items-center gap-2 pr-1">
-                <span className="w-7 h-7 rounded-full bg-[var(--navy-light)] text-[var(--navy)] text-xs font-semibold flex items-center justify-center q-serif">
+            <div className="flex items-center gap-1 pl-2 ml-1">
+              <span className="hidden sm:flex items-center gap-2 pl-1 pr-3 py-1 mr-1 rounded-full border border-[var(--line)] bg-[var(--paper)]">
+                <span className="w-6 h-6 rounded-full bg-[var(--navy)] text-white text-[11px] font-semibold flex items-center justify-center">
                   {(user?.name ?? "?").slice(0, 1)}
                 </span>
                 <span className="text-[13px] font-medium text-[var(--ink-soft)] max-w-[8rem] truncate">{user?.name}</span>

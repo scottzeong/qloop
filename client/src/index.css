@@ -68,13 +68,13 @@
   /* ── Reading Room: 종이 바탕 + 먹색 글자 + 남색 강조 (2026-12 디자인 개편) ── */
   --paper: #F7F4EC;        /* 페이지 바탕 */
   --paper-deep: #EFEAE0;   /* 구역 바탕 (사이드바·헤더 띠) */
-  --surface: #FFFDF8;      /* 카드 */
+  --surface: #FFFFFF;      /* 카드 (바탕과 구분되는 흰 면) */
   --ink: #1D1B17;          /* 본문·제목 */
   --ink-2: #33302A;        /* 진한 보조 (어두운 면) */
   --ink-soft: #4F4A42;     /* 보조 글자 */
   --subtle: #6F695E;       /* 설명 글자 */
   --faint: #9C9588;        /* 흐린 글자·아이콘 */
-  --line: #E6DFD1;         /* 기본 선 */
+  --line: #E8E2D6;         /* 기본 선 */
   --line-strong: #D6CDBB;  /* 강조 선 */
   --wash: #F1ECE1;         /* 옅은 채움 */
   --wash-2: #F6F2E9;       /* 마우스 올림 */
@@ -96,15 +96,20 @@
   --pm-indigo-dark: var(--navy-dark);
   --swiss-red: var(--navy);
 
-  --radius: 0.5rem;
+  --radius: 0.625rem;
+
+  /* 그림자 (종이 위에 놓인 카드) */
+  --shadow-card: 0 1px 2px rgba(40, 30, 10, 0.04), 0 2px 8px -2px rgba(40, 30, 10, 0.06);
+  --shadow-card-hover: 0 2px 4px rgba(40, 30, 10, 0.04), 0 12px 28px -10px rgba(40, 30, 10, 0.16);
+  --shadow-pop: 0 12px 40px -12px rgba(40, 30, 10, 0.28);
   --background: var(--paper);
   --foreground: var(--ink);
   --card: var(--surface);
   --card-foreground: var(--ink);
   --popover: var(--surface);
   --popover-foreground: var(--ink);
-  --primary: var(--ink);
-  --primary-foreground: #FFFDF8;
+  --primary: var(--navy);
+  --primary-foreground: #FFFFFF;
   --secondary: var(--wash);
   --secondary-foreground: var(--ink);
   --muted: var(--wash);
@@ -118,8 +123,8 @@
   --ring: var(--navy);
   --sidebar: var(--surface);
   --sidebar-foreground: var(--ink);
-  --sidebar-primary: var(--ink);
-  --sidebar-primary-foreground: #FFFDF8;
+  --sidebar-primary: var(--navy);
+  --sidebar-primary-foreground: #FFFFFF;
   --sidebar-accent: var(--wash);
   --sidebar-accent-foreground: var(--ink);
   --sidebar-border: var(--line);
@@ -182,6 +187,7 @@
   }
 }
 
+@layer components {
 /* ─── Reading Room 유틸리티 ──────────────────────────────────────────────── */
 
 /* 명조 제목 */
@@ -223,14 +229,94 @@
 .pm-card {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: 0.875rem;
-  box-shadow: 0 1px 0 rgba(60, 45, 20, 0.03), 0 1px 3px rgba(60, 45, 20, 0.04);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-card);
   transition: box-shadow 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
 }
-.pm-card:hover {
-  box-shadow: 0 6px 18px -6px rgba(60, 45, 20, 0.14);
-  border-color: var(--line-strong);
+
+/* 패널: 머리말(제목·동작)과 본문이 한 상자 안에 있는 카드 */
+.q-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
 }
+.q-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.95rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+}
+.q-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.q-panel-title .q-count {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--subtle);
+  background: var(--wash);
+  border-radius: 9999px;
+  padding: 0.05rem 0.5rem;
+}
+.q-panel-body { padding: 1.25rem; }
+/* 패널 안 목록 행 */
+.q-row {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  padding: 0.875rem 1.25rem;
+  transition: background-color 0.15s ease;
+}
+.q-row + .q-row { border-top: 1px solid var(--line); }
+.q-row-link { cursor: pointer; }
+.q-row-link:hover { background: var(--wash-2); }
+/* 아이콘 타일 */
+.q-tile {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 0.625rem;
+  background: var(--navy-light);
+  color: var(--navy);
+}
+.q-tile-sm { width: 1.75rem; height: 1.75rem; border-radius: 0.5rem; }
+.q-tile-neutral { background: var(--wash); color: var(--ink-soft); }
+.q-tile-success { background: var(--success-light); color: var(--success); }
+.q-tile-warning { background: var(--warning-light); color: var(--warning); }
+.q-tile-danger { background: var(--danger-light); color: var(--danger); }
+/* 지표 카드 */
+.q-stat {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-card);
+  padding: 1rem 1.125rem;
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+}
+.q-stat-value { font-size: 1.5rem; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.q-stat-label { font-size: 0.75rem; color: var(--subtle); margin-top: 0.125rem; }
+/* 둥근 탭(세그먼트) */
+.q-segment { display: inline-flex; gap: 0.25rem; padding: 0.25rem; background: var(--wash); border: 1px solid var(--line); border-radius: 0.75rem; }
+.q-segment > button { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.375rem 0.875rem; border-radius: 0.5rem; font-size: 0.8rem; font-weight: 600; color: var(--subtle); transition: all 0.15s ease; }
+.q-segment > button:hover { color: var(--ink); }
+.q-segment > button[data-active="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(40, 30, 10, 0.08), 0 0 0 1px var(--line); }
+/* 빈 상태 */
+.q-empty { padding: 2.5rem 1.25rem; text-align: center; color: var(--subtle); font-size: 0.875rem; }
+.q-empty-icon { width: 2.75rem; height: 2.75rem; margin: 0 auto 0.75rem; border-radius: 9999px; background: var(--wash); color: var(--faint); display: flex; align-items: center; justify-content: center; }
 
 /* 구분선 */
 .pm-divider { height: 1px; background-color: var(--line); }
@@ -274,9 +360,9 @@
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
   cursor: pointer;
 }
-.pm-btn-primary { background: var(--ink); color: #FFFDF8; }
-.pm-btn-primary:hover { background: var(--ink-2); }
-.pm-btn-primary:active { background: #4A453D; }
+.pm-btn-primary { background: var(--navy); color: #FFFFFF; box-shadow: 0 1px 2px rgba(21, 42, 71, 0.2); }
+.pm-btn-primary:hover { background: var(--navy-dark); }
+.pm-btn-primary:active { background: #0F2036; }
 .pm-btn-accent { background: var(--navy); color: #FFFFFF; }
 .pm-btn-accent:hover { background: var(--navy-dark); }
 .pm-btn-ghost { background: var(--surface); color: var(--ink-soft); border: 1px solid var(--line-strong); }
@@ -296,6 +382,8 @@
 }
 .pm-input:focus { border-color: var(--navy); box-shadow: 0 0 0 3px rgba(31, 58, 95, 0.12); }
 .pm-input::placeholder { color: var(--faint); }
+
+}
 
 /* 하위 호환: Swiss 유틸리티 */
 .swiss-red { color: var(--navy); }

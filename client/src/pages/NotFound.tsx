@@ -26,7 +26,7 @@ export default function NotFound() {
           <button
             type="button"
             onClick={() => setLocation("/")}
-            className="inline-flex items-center gap-2 bg-[var(--ink)] text-[#FFFDF8] px-5 py-3 rounded-lg text-sm font-semibold hover:bg-[var(--ink-2)] transition-colors"
+            className="inline-flex items-center gap-2 bg-[var(--navy)] text-white px-5 py-3 rounded-lg text-sm font-semibold hover:bg-[var(--navy-dark)] transition-colors"
           >
             <ArrowLeft size={15} />
             Go Home

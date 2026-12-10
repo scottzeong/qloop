@@ -3,7 +3,8 @@ import { trpc } from "@/lib/trpc";
 import { useLocation } from "wouter";
 import { getLoginUrl } from "@/const";
 import PageHeader from "@/components/PageHeader";
-import { Flame, Trophy, Target, BookOpen, TrendingUp, Award } from "lucide-react";
+import { Flame, Trophy, Target, BookOpen, TrendingUp, Award, ChevronRight } from "lucide-react";
+import StatCard from "@/components/StatCard";
 
 // ─── 84일 히트맵 (GitHub-style) ──────────────────────────────────────────────
 
@@ -110,7 +111,7 @@ export default function MyPage() {
         <p className="text-sm text-[var(--subtle)]">로그인이 필요합니다</p>
         <a
           href={getLoginUrl()}
-          className="bg-[var(--ink)] text-white px-6 py-2.5 rounded-lg text-sm font-semibold hover:bg-[var(--ink-2)] transition-colors"
+          className="bg-[var(--navy)] text-white px-6 py-2.5 rounded-lg text-sm font-semibold hover:bg-[var(--navy-dark)] transition-colors"
         >
           로그인
         </a>
@@ -129,7 +130,6 @@ export default function MyPage() {
     );
   }
 
-  const streakColor = stats.currentStreak >= 3 ? "var(--warning)" : "var(--navy)";
 
   return (
     <div className="min-h-[100dvh] bg-[var(--paper)] flex flex-col">
@@ -137,75 +137,45 @@ export default function MyPage() {
 
       <main className="flex-1 max-w-3xl mx-auto px-4 sm:px-8 pt-10 pb-16 w-full">
 
-        <header className="mb-10">
-          <h1 className="q-page-title">{user?.name ?? "학습자"}</h1>
-          <p className="text-sm text-[var(--subtle)] mt-2">학습 성취 기록</p>
+        <header className="mb-6 flex items-center gap-4">
+          <span className="w-14 h-14 rounded-2xl bg-[var(--navy)] text-white text-xl font-bold flex items-center justify-center shadow-[0_8px_20px_-8px_rgba(31,58,95,0.6)]">
+            {(user?.name ?? "?").slice(0, 1)}
+          </span>
+          <div>
+            <h1 className="q-page-title">{user?.name ?? "학습자"}</h1>
+            <p className="text-sm text-[var(--subtle)] mt-0.5">학습 성취 기록</p>
+          </div>
         </header>
 
         {/* 핵심 수치 */}
-        <dl className="grid grid-cols-2 sm:grid-cols-4 bg-card border border-[var(--line)] rounded-2xl overflow-hidden mb-8">
-          {[
-            {
-              icon: <Flame size={16} style={{ color: streakColor }} />,
-              value: stats.currentStreak,
-              label: "연속 학습",
-              unit: "일",
-              accent: streakColor,
-            },
-            {
-              icon: <Trophy size={16} className="text-[var(--navy)]" />,
-              value: stats.completedSessions,
-              label: "완료 세션",
-              unit: "회",
-              accent: "var(--navy)",
-            },
-            {
-              icon: <Target size={16} className="text-[var(--subtle)]" />,
-              value: stats.totalAnswered,
-              label: "총 답변",
-              unit: "개",
-              accent: "var(--ink)",
-            },
-            {
-              icon: <Award size={16} className="text-[var(--subtle)]" />,
-              value: stats.longestStreak,
-              label: "최장 연속",
-              unit: "일",
-              accent: "var(--ink)",
-            },
-          ].map(({ icon, value, label, unit, accent }, k) => (
-            <div key={label} className={`p-5 flex flex-col gap-3 ${k % 2 === 1 ? "border-l border-[var(--line)]" : ""} ${k >= 2 ? "border-t sm:border-t-0 border-[var(--line)]" : ""} ${k === 2 ? "sm:border-l" : ""}`}>
-              {icon}
-              <div>
-                <dd className="q-serif text-[1.75rem] font-semibold leading-none" style={{ color: accent }}>
-                  {value}<span className="text-sm font-normal text-[var(--faint)] ml-1 font-sans">{unit}</span>
-                </dd>
-                <dt className="text-xs text-[var(--subtle)] mt-1.5">{label}</dt>
-              </div>
-            </div>
-          ))}
+        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-6">
+          <StatCard icon={<Flame size={17} />} value={stats.currentStreak} unit="일" label="연속 학습" tone="warning" />
+          <StatCard icon={<Trophy size={17} />} value={stats.completedSessions} unit="회" label="완료 세션" />
+          <StatCard icon={<Target size={17} />} value={stats.totalAnswered} unit="개" label="총 답변" tone="neutral" />
+          <StatCard icon={<Award size={17} />} value={stats.longestStreak} unit="일" label="최장 연속" tone="success" />
         </dl>
 
         {/* 활동 히트맵 */}
-        <section className="bg-card border border-[var(--line)] rounded-2xl p-6 mb-6">
-          <div className="flex items-center gap-2 mb-5">
-            <TrendingUp size={15} className="text-[var(--navy)]" />
-            <h2 className="text-lg font-semibold">최근 12주 학습 활동</h2>
+        <section className="q-panel mb-6">
+          <div className="q-panel-head">
+            <h2 className="q-panel-title"><span className="q-tile q-tile-sm"><TrendingUp size={14} /></span>최근 12주 학습 활동</h2>
           </div>
+          <div className="q-panel-body">
           {stats.dailyActivity.length > 0 ? (
             <ActivityHeatmap data={stats.dailyActivity} />
           ) : (
             <p className="text-sm text-[var(--faint)]">아직 학습 기록이 없습니다.</p>
           )}
+          </div>
         </section>
 
         {/* 토픽 숙련도 */}
-        <section className="bg-card border border-[var(--line)] rounded-2xl p-6 mb-6">
-          <div className="flex items-center gap-2 mb-5">
-            <BookOpen size={15} className="text-[var(--navy)]" />
-            <h2 className="text-lg font-semibold">토픽 숙련도</h2>
-            <span className="ml-auto text-[11px] text-[var(--faint)]">기준: 24문답 = 100%</span>
+        <section className="q-panel mb-6">
+          <div className="q-panel-head">
+            <h2 className="q-panel-title"><span className="q-tile q-tile-sm q-tile-success"><BookOpen size={14} /></span>토픽 숙련도</h2>
+            <span className="text-[11px] text-[var(--faint)]">기준: 24문답 = 100%</span>
           </div>
+          <div className="q-panel-body">
           {stats.topicMastery.length > 0 ? (
             <div className="space-y-3">
               {stats.topicMastery.map((t, i) => (
@@ -215,15 +185,17 @@ export default function MyPage() {
           ) : (
             <p className="text-sm text-[var(--faint)]">완료된 세션이 없습니다.</p>
           )}
+          </div>
         </section>
 
         {/* QLOOP Profile 바로가기 */}
         <button
           onClick={() => navigate("/profile/socratic")}
-          className="w-full py-3.5 border border-[var(--line-strong)] bg-[var(--surface)] text-sm font-medium text-[var(--ink-soft)] hover:border-[var(--faint)] hover:text-[var(--ink)] transition-colors rounded-xl flex items-center justify-center gap-2"
+          className="group w-full q-panel px-5 py-4 text-left flex items-center gap-3.5 hover:border-[var(--navy-mid)] transition-colors"
         >
-          <Award size={14} />
-          QLoop 프로파일 상세 보기 (소크라테스 평가)
+          <span className="q-tile"><Award size={16} /></span>
+          <span className="flex-1 text-sm font-semibold text-[var(--ink)] group-hover:text-[var(--navy)] transition-colors">QLoop 프로파일 상세 보기 (소크라테스 평가)</span>
+          <ChevronRight size={16} className="text-[var(--faint)] group-hover:text-[var(--navy)] transition-colors" />
         </button>
       </main>
     </div>

@@ -2,7 +2,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
 import { useLocation } from "wouter";
 import PageHeader from "@/components/PageHeader";
-import { Brain, Target, TrendingUp, Award, ChevronDown, ChevronUp } from "lucide-react";
+import { Brain, Target, TrendingUp, Award, ChevronDown, ChevronUp, MessageSquare, Gauge, GraduationCap, BarChart3 } from "lucide-react";
 import { useState } from "react";
 
 const DIMENSION_LABELS: Record<string, string> = {
@@ -26,9 +26,9 @@ function ScoreBar({ score, max = 100, color }: { score: number; max?: number; co
   const pct = Math.min(100, Math.round((score / max) * 100));
   return (
     <div className="flex items-center gap-3">
-      <div className="flex-1 bg-[var(--wash)] h-1.5 rounded-full overflow-hidden">
+      <div className="flex-1 bg-[var(--wash)] h-2 rounded-full overflow-hidden">
         <div
-          className="h-1.5 rounded-full transition-all duration-700"
+          className="h-2 rounded-full transition-all duration-700"
           style={{ width: `${pct}%`, backgroundColor: color ?? "var(--pm-indigo)" }}
         />
       </div>
@@ -108,14 +108,14 @@ export default function SocraticProfile() {
       <PageHeader title="QLoop 프로파일" />
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16">
-        <header className="mb-8">
+        <header className="mb-6">
           <h1 className="q-page-title">QLoop 프로파일</h1>
         </header>
 
         {/* No data notice */}
         {!hasData && (
-          <div className="pm-card px-5 py-4 mb-6 flex items-center gap-3">
-            <Brain size={16} className="text-[var(--faint)] flex-shrink-0" />
+          <div className="q-panel px-5 py-4 mb-6 flex items-center gap-3">
+            <span className="q-tile q-tile-neutral"><Brain size={16} /></span>
             <span className="text-xs text-[var(--subtle)]">아직 평가 데이터가 없습니다. 학습 세션을 진행하면 실제 데이터로 업데이트됩니다.</span>
             <button
               onClick={() => navigate("/dashboard")}
@@ -127,46 +127,52 @@ export default function SocraticProfile() {
         )}
 
         {/* Overview cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 mb-8">
-          <div className="pm-card p-6">
-            <p className="pm-label mb-2">총 평가 횟수</p>
-            <div className="q-serif text-4xl font-semibold">{totalEvals}</div>
-            <p className="text-xs text-[var(--faint)] mt-1">답변 평가 완료</p>
-          </div>
-          <div className="pm-card p-6">
-            <p className="pm-label mb-2">평균 점수</p>
-            <div className="q-serif text-4xl font-semibold" style={hasData ? { color: "var(--pm-indigo)" } : {}}>
-              {hasData ? Math.round(avgScore) : "—"}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 mb-6">
+          <div className="q-stat">
+            <span className="q-tile q-tile-neutral"><MessageSquare size={17} /></span>
+            <div>
+              <div className="q-stat-value">{totalEvals}</div>
+              <p className="q-stat-label">총 평가 횟수 · 답변 평가 완료</p>
             </div>
-            <p className="text-xs text-[var(--faint)] mt-1">/ 100점</p>
           </div>
-          <div className="pm-card p-6">
-            <p className="pm-label mb-2">학습 수준</p>
-            {hasData ? (
-              <div className={`inline-block mt-2 px-3 py-1.5 rounded-lg text-sm font-bold ${levelCfg.bg} ${levelCfg.text}`}>
-                {dominantLevel}
+          <div className="q-stat">
+            <span className="q-tile"><Gauge size={17} /></span>
+            <div>
+              <div className="q-stat-value" style={hasData ? { color: "var(--navy)" } : {}}>
+                {hasData ? Math.round(avgScore) : "—"}<span className="ml-0.5 text-sm font-medium text-[var(--subtle)]">/ 100점</span>
               </div>
-            ) : (
-              <div className="text-3xl font-bold text-[var(--line-strong)] mt-2">—</div>
-            )}
+              <p className="q-stat-label">평균 점수</p>
+            </div>
+          </div>
+          <div className="q-stat">
+            <span className="q-tile q-tile-success"><GraduationCap size={17} /></span>
+            <div>
+              {hasData ? (
+                <div className={`inline-block px-2.5 py-1 rounded-lg text-sm font-bold ${levelCfg.bg} ${levelCfg.text}`}>
+                  {dominantLevel}
+                </div>
+              ) : (
+                <div className="q-stat-value text-[var(--line-strong)]">—</div>
+              )}
+              <p className="q-stat-label">학습 수준</p>
+            </div>
           </div>
         </div>
 
         {/* Scores grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 mb-6">
           {/* Dimension scores */}
-          <div className="pm-card p-6">
-            <div className="flex items-center gap-2 mb-5">
-              <Target size={14} className="text-[var(--faint)]" />
-              <p className="pm-label">평가 요소별 점수</p>
+          <div className="q-panel">
+            <div className="q-panel-head">
+              <h2 className="q-panel-title"><span className="q-tile q-tile-sm"><Target size={14} /></span>평가 요소별 점수</h2>
             </div>
-            <div className="space-y-4">
+            <div className="q-panel-body space-y-4">
               {Object.entries(dimStats).length > 0 ? (
                 Object.entries(dimStats).map(([dim, score]) => (
                   <div key={dim}>
                     <div className="flex justify-between mb-1.5">
                       <span className="text-xs text-[var(--ink-soft)]">{DIMENSION_LABELS[dim] ?? dim}</span>
-                      <span className="text-xs text-[var(--faint)]">{Math.round(score)}</span>
+                      
                     </div>
                     <ScoreBar score={Math.round(score)} />
                   </div>
@@ -178,12 +184,11 @@ export default function SocraticProfile() {
           </div>
 
           {/* Question type stats */}
-          <div className="pm-card p-6">
-            <div className="flex items-center gap-2 mb-5">
-              <TrendingUp size={14} className="text-[var(--faint)]" />
-              <p className="pm-label">질문 유형별 성취도</p>
+          <div className="q-panel">
+            <div className="q-panel-head">
+              <h2 className="q-panel-title"><span className="q-tile q-tile-sm q-tile-neutral"><TrendingUp size={14} /></span>질문 유형별 성취도</h2>
             </div>
-            <div className="space-y-4">
+            <div className="q-panel-body space-y-4">
               {Object.entries(typeStats).length > 0 ? (
                 Object.entries(typeStats).map(([type, s]) => (
                   <div key={type}>
@@ -203,17 +208,16 @@ export default function SocraticProfile() {
 
         {/* Strengths & Weaknesses */}
         {(strengths.length > 0 || weaknesses.length > 0) && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 mb-6">
             {strengths.length > 0 && (
-              <div className="pm-card p-5 border-t-4" style={{ borderTopColor: "var(--success)" }}>
-                <div className="flex items-center gap-2 mb-4">
-                  <Award size={14} className="text-[var(--success)]" />
-                  <p className="pm-label text-[var(--success)]">강점</p>
+              <div className="q-panel">
+                <div className="q-panel-head">
+                  <h2 className="q-panel-title"><span className="q-tile q-tile-sm q-tile-success"><Award size={14} /></span>강점</h2>
                 </div>
-                <ul className="space-y-2">
+                <ul className="q-panel-body space-y-2.5">
                   {strengths.slice(0, 5).map((s, i) => (
-                    <li key={i} className="flex items-start gap-2 text-xs text-[var(--ink-soft)]">
-                      <div className="w-1.5 h-1.5 rounded-full bg-[var(--success)] mt-1.5 flex-shrink-0" />
+                    <li key={i} className="flex items-start gap-2.5 text-[13px] leading-relaxed text-[var(--ink-soft)]">
+                      <div className="w-1.5 h-1.5 rounded-full bg-[var(--success)] mt-2 flex-shrink-0" />
                       <span>{s}</span>
                     </li>
                   ))}
@@ -221,15 +225,14 @@ export default function SocraticProfile() {
               </div>
             )}
             {weaknesses.length > 0 && (
-              <div className="pm-card p-5 border-t-4 border-t-[var(--warning)]">
-                <div className="flex items-center gap-2 mb-4">
-                  <Target size={14} className="text-[var(--warning)]" />
-                  <p className="pm-label text-[var(--warning)]">개선 영역</p>
+              <div className="q-panel">
+                <div className="q-panel-head">
+                  <h2 className="q-panel-title"><span className="q-tile q-tile-sm q-tile-warning"><Target size={14} /></span>개선 영역</h2>
                 </div>
-                <ul className="space-y-2">
+                <ul className="q-panel-body space-y-2.5">
                   {weaknesses.slice(0, 5).map((w, i) => (
-                    <li key={i} className="flex items-start gap-2 text-xs text-[var(--ink-soft)]">
-                      <div className="w-1.5 h-1.5 rounded-full bg-[var(--warning)] mt-1.5 flex-shrink-0" />
+                    <li key={i} className="flex items-start gap-2.5 text-[13px] leading-relaxed text-[var(--ink-soft)]">
+                      <div className="w-1.5 h-1.5 rounded-full bg-[var(--warning)] mt-2 flex-shrink-0" />
                       <span>{w}</span>
                     </li>
                   ))}
@@ -241,11 +244,11 @@ export default function SocraticProfile() {
 
         {/* QLoop 모델별 통계 */}
         {modelStats && (
-          <div className="pm-card p-6 mb-8">
-            <div className="flex items-center gap-2 mb-6">
-              <TrendingUp size={14} className="text-[var(--faint)]" />
-              <p className="pm-label">QLoop 모델별 학습 통계</p>
+          <div className="q-panel mb-6">
+            <div className="q-panel-head">
+              <h2 className="q-panel-title"><span className="q-tile q-tile-sm"><BarChart3 size={14} /></span>QLoop 모델별 학습 통계</h2>
             </div>
+            <div className="q-panel-body">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
               {[
                 { key: "core" as const, label: "Core QLoop", color: "var(--ink)", borderColor: "var(--ink)" },
@@ -254,8 +257,8 @@ export default function SocraticProfile() {
               ].map(({ key, label, color, borderColor }) => {
                 const stat = modelStats[key];
                 return (
-                  <div key={key} className="pm-card p-4 border-t-4" style={{ borderTopColor: borderColor }}>
-                    <p className="text-xs font-semibold mb-3" style={{ color }}>{label}</p>
+                  <div key={key} className="rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold mb-3" style={{ color }}><span className="w-2 h-2 rounded-full" style={{ backgroundColor: borderColor }} />{label}</p>
                     <div className="flex items-end gap-1.5 mb-3">
                       <div className="text-3xl font-bold">{stat.count}</div>
                       <div className="text-xs text-[var(--faint)] mb-1">세션</div>
@@ -295,15 +298,15 @@ export default function SocraticProfile() {
                 </div>
               </div>
             )}
+            </div>
           </div>
         )}
 
         {/* 질문유형별 평가 이력 */}
         {Object.keys(evalsByType).length > 0 && (
-          <div className="pm-card overflow-hidden">
-            <div className="flex items-center gap-2 px-6 py-5 border-b border-[var(--line)]">
-              <Brain size={14} className="text-[var(--faint)]" />
-              <p className="pm-label">질문 유형별 평가 이력</p>
+          <div className="q-panel">
+            <div className="q-panel-head justify-start">
+              <h2 className="q-panel-title"><span className="q-tile q-tile-sm q-tile-neutral"><Brain size={14} /></span>질문 유형별 평가 이력</h2>
             </div>
             <div className="divide-y divide-[var(--wash)]">
               {Object.entries(evalsByType).map(([typeName, evs]) => {

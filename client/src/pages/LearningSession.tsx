@@ -83,13 +83,15 @@ function MessageBubble({ msg, questionNumber, onSpeak }: { msg: Message & { ques
     return (
       <div className="mb-8">
         <div className="flex items-center gap-2 mb-2">
+          <span className="q-tile q-tile-sm text-[11px] font-bold">Q</span>
           <span className="q-eyebrow text-[var(--navy)]">Neural Tutor 질문{questionNumber ? ` #${questionNumber}` : ""}</span>
           {questionTypeLabel && (
             <span className="text-[11px] text-[var(--subtle)] px-2 py-0.5 rounded-full border border-[var(--line)] bg-[var(--surface)]">{questionTypeLabel}</span>
           )}
           {speakBtn}
         </div>
-        <div className="bg-card border border-[var(--line)] rounded-2xl px-6 py-5 shadow-[0_1px_0_rgba(29,27,23,0.03)]">
+        <div className="relative bg-card border border-[var(--line)] rounded-2xl pl-7 pr-6 py-5 shadow-[var(--shadow-card)] overflow-hidden">
+          <span className="absolute left-0 top-0 bottom-0 w-1 bg-[var(--navy)]" />
           <div className="q-serif text-[17px] leading-[1.85] text-[var(--ink)] prose-swiss">
             <Streamdown>{msg.content}</Streamdown>
           </div>
@@ -621,7 +623,7 @@ export default function LearningSession() {
           top-0 left-0 z-40 md:z-auto
           h-[100dvh] md:h-[calc(100vh-108px)]
           w-72 md:w-64 flex-shrink-0
-          bg-[var(--paper-deep)] md:bg-transparent border-r border-[var(--line)] p-6
+          bg-[var(--paper-deep)] md:bg-[var(--paper-deep)]/50 border-r border-[var(--line)] p-5
           overflow-y-auto
           transition-transform duration-200 ease-in-out
         `}>
@@ -635,30 +637,26 @@ export default function LearningSession() {
             </button>
           </div>
 
-          <dl className="grid grid-cols-3 gap-2 mb-6">
+          <dl className="grid grid-cols-3 gap-2 mb-5">
             {[
               { label: "총 질문", value: session.totalQuestions ?? 0, accent: false },
               { label: "답변 완료", value: session.answeredQuestions ?? 0, accent: false },
               { label: "완료 토픽", value: completedTopics.length, accent: true },
             ].map(({ label, value, accent }) => (
-              <div key={label}>
-                <dd className={`q-serif text-xl font-semibold ${accent ? "text-[var(--navy)]" : "text-[var(--ink)]"}`}>{value}</dd>
-                <dt className="text-[11px] text-[var(--subtle)] mt-0.5">{label}</dt>
+              <div key={label} className="rounded-xl bg-[var(--surface)] border border-[var(--line)] shadow-[var(--shadow-card)] px-2.5 py-2.5 text-center">
+                <dd className={`text-xl font-bold tabular-nums ${accent ? "text-[var(--navy)]" : "text-[var(--ink)]"}`}>{value}</dd>
+                <dt className="text-[10.5px] text-[var(--subtle)] mt-0.5 whitespace-nowrap">{label}</dt>
               </div>
             ))}
           </dl>
 
-          <div className="h-px bg-[var(--line)] mb-5" />
-
           {/* Current topic */}
-          <div className="mb-5">
+          <div className="rounded-xl bg-[var(--surface)] border border-[var(--line)] shadow-[var(--shadow-card)] p-4">
             <p className="q-eyebrow mb-2">현재 토픽</p>
-            <p className="q-serif text-base font-semibold leading-snug text-[var(--ink)]">{session.startTopicTitle}</p>
-          </div>
-
-          {/* Status */}
+            <p className="text-[15px] font-semibold leading-snug text-[var(--ink)] mb-3">{session.startTopicTitle}</p>
           <div className="flex items-center gap-1.5 sm:gap-2">
             <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${isCompleted ? "bg-[var(--success-light)] text-[var(--success)]" : isPaused ? "bg-[var(--wash)] text-[var(--subtle)]" : "bg-[var(--navy-light)] text-[var(--navy)]"}`}>{isCompleted ? "완료" : isPaused ? "일시중지" : "진행 중"}</span>
+          </div>
           </div>
 
           {/* Summary */}

@@ -301,7 +301,7 @@ export default function AIConnection() {
               <Button
                 onClick={handleSave}
                 disabled={saveMutation.isPending}
-                className="w-full bg-[var(--ink)] text-white rounded-lg text-xs font-semibold h-9 hover:bg-[var(--ink-2)]"
+                className="w-full bg-[var(--navy)] text-white rounded-lg text-xs font-semibold h-9 hover:bg-[var(--navy-dark)]"
               >
                 {saveMutation.isPending ? (
                   <Loader2 size={14} className="animate-spin mr-2" />

@@ -128,7 +128,7 @@ export default function Login() {
               <button
                 type="submit"
                 disabled={isPending}
-                className="w-full bg-[var(--ink)] text-[#FFFDF8] py-3 rounded-lg text-sm font-semibold hover:bg-[var(--ink-2)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed mt-3"
+                className="w-full bg-[var(--navy)] text-white py-3 rounded-lg text-sm font-semibold hover:bg-[var(--navy-dark)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed mt-3"
               >
                 {isPending
                   ? "처리 중..."

@@ -9,7 +9,7 @@ import ObjectivesProgress from "@/components/ObjectivesProgress";
 import { hasAnalysisStatusChanged } from "@shared/analysisStatus";
 import { MAX_UPLOAD_LABEL } from "@shared/uploadLimits";
 import { useAnalysisDriver } from "@/hooks/useAnalysisDriver";
-import { Trash2, Lock, RotateCcw, CheckCircle2, AlertCircle, Search, X, Brain, ChevronDown, ChevronUp, BookOpen, BarChart2, GitBranch, Network, Lightbulb, MessageSquare, ArrowRight, ChevronRight } from "lucide-react";
+import { Trash2, Lock, RotateCcw, CheckCircle2, AlertCircle, Search, X, Brain, ChevronDown, ChevronUp, BookOpen, BarChart2, GitBranch, Network, Lightbulb, MessageSquare, ArrowRight, ChevronRight, FileText } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   AlertDialog,
@@ -183,16 +183,26 @@ function TreeView({
       {structure.chapters.map((ch) => {
         const chDone = ch.topics.filter((t) => topicProgress[t.id] === "completed").length;
         return (
-          <section key={ch.id} className="bg-card border border-[var(--line)] rounded-2xl overflow-hidden">
-            <header className="px-5 pt-5 pb-4 flex items-end gap-4 border-b border-[var(--line)]">
+          <section key={ch.id} className="q-panel">
+            <header className="px-5 py-4 flex items-center gap-4 border-b border-[var(--line)] bg-[var(--wash-2)]">
+              <span className="flex-shrink-0 w-11 h-11 rounded-xl bg-[var(--navy)] text-white flex flex-col items-center justify-center leading-none shadow-[0_4px_12px_-4px_rgba(31,58,95,0.5)]">
+                  <span className="text-[8.5px] font-semibold tracking-[0.12em] opacity-70">CH.</span>
+                  <span className="text-[15px] font-bold mt-0.5 tabular-nums">{String(ch.order).padStart(2, "0")}</span>
+                </span>
               <div className="min-w-0">
-                <p className="q-eyebrow mb-1">CH.{String(ch.order).padStart(2, "0")}</p>
-                <h3 className="text-lg font-semibold text-[var(--ink)] leading-snug">{ch.title}</h3>
+                <h3 className="text-[17px] font-semibold text-[var(--ink)] leading-snug">{ch.title}</h3>
               </div>
-              <span className="ml-auto flex-shrink-0 text-xs text-[var(--subtle)] tabular-nums">
-                {chDone > 0 && !previewOnly ? `${chDone}/` : ""}
-                {ch.topics.length}개 토픽
-              </span>
+              <div className="ml-auto flex-shrink-0 flex flex-col items-end gap-1.5">
+                <span className="text-xs text-[var(--subtle)] tabular-nums">
+                  {chDone > 0 && !previewOnly ? `${chDone}/` : ""}
+                  {ch.topics.length}개 토픽
+                </span>
+                {!previewOnly && ch.topics.length > 0 && (
+                  <span className="w-20 h-1 rounded-full bg-[var(--line)] overflow-hidden">
+                    <span className="block h-full bg-[var(--success)] rounded-full" style={{ width: `${(chDone / ch.topics.length) * 100}%` }} />
+                  </span>
+                )}
+              </div>
             </header>
             <div className="divide-y divide-[var(--line)]">
               {ch.topics.map((t) => (
@@ -540,7 +550,7 @@ function ConceptCardsView({
             key={f}
             onClick={() => setFilter(f)}
             className={`text-xs font-medium px-3 py-1.5 rounded-full border transition-colors ${
-              filter === f ? "bg-[var(--ink)] text-white border-[var(--ink)]" : "border-[var(--line-strong)] text-[var(--ink-soft)] hover:border-[var(--ink-soft)]"
+              filter === f ? "bg-[var(--navy)] text-white border-[var(--navy)]" : "border-[var(--line-strong)] text-[var(--ink-soft)] hover:border-[var(--ink-soft)]"
             }`}
           >
             {f === "all" ? `전체 (${cards.length})` : `${importanceLabel[f]} (${cards.filter((c) => c.importance === f).length})`}
@@ -1253,7 +1263,7 @@ function OpenQloopToggle({ documentId }: { documentId: number }) {
       title={enabled ? "Open QLoop 비활성화: 인터넷 검색 기반 확장 학습 모드 끄기" : "Open QLoop 활성화: 인터넷 검색 기반 확장 학습 모드 켜기"}
       className={`text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors ${
         enabled
-          ? "bg-[var(--ink)] text-white border-[var(--line-strong)] hover:bg-[var(--ink-2)]"
+          ? "bg-[var(--navy)] text-white border-[var(--line-strong)] hover:bg-[var(--navy-dark)]"
           : "border-[var(--line-strong)] text-[var(--faint)] hover:border-[var(--ink-soft)] hover:text-[var(--ink)]"
       }`}
     >
@@ -1603,7 +1613,7 @@ export default function DocumentDetail() {
                 if (resumeSessionId) navigate(`/sessions/${resumeSessionId}`);
                 setShowResumeDialog(false);
               }}
-              className="bg-[var(--ink)] text-white hover:bg-[var(--ink-2)]"
+              className="bg-[var(--navy)] text-white hover:bg-[var(--navy-dark)]"
             >
               이어서 학습하기
             </AlertDialogAction>
@@ -1631,7 +1641,7 @@ export default function DocumentDetail() {
                   <a
                     href={viewUrlData.url}
                     download
-                    className="px-4 py-2 bg-[var(--ink)] text-white text-xs font-semibold hover:bg-[var(--ink-2)]"
+                    className="px-4 py-2 bg-[var(--navy)] text-white text-xs font-semibold hover:bg-[var(--navy-dark)]"
                   >
                     파일 다운로드
                   </a>
@@ -1662,7 +1672,7 @@ export default function DocumentDetail() {
 
         {/* 학습 구조 분석 전 (그룹에 올린 문서 등 자동 분석이 실행되지 않은 경우) */}
         {doc.analysisStatus === "pending" && !isAnalyzing && (
-          <div className="bg-card border border-[var(--line)] rounded-2xl p-10 text-center space-y-4 mb-8">
+          <div className="q-panel p-10 text-center space-y-4 mb-8">
             <div className="flex flex-col items-center gap-3">
               <span className="w-12 h-12 rounded-full border border-[var(--line-strong)] flex items-center justify-center"><GitBranch className="w-5 h-5 text-[var(--navy)]" /></span>
               <h2 className="text-xl font-semibold">학습 구조 분석</h2>
@@ -1674,7 +1684,7 @@ export default function DocumentDetail() {
             <button
               onClick={() => analyzeMutation.mutate({ documentId: docId })}
               disabled={analyzeMutation.isPending}
-              className="bg-[var(--ink)] text-[#FFFDF8] font-semibold px-7 py-3 rounded-lg hover:bg-[var(--ink-2)] transition-colors text-sm disabled:opacity-50"
+              className="bg-[var(--navy)] text-white font-semibold px-7 py-3 rounded-lg hover:bg-[var(--navy-dark)] transition-colors text-sm disabled:opacity-50"
             >
               학습 구조 분석 시작
             </button>
@@ -1695,7 +1705,7 @@ export default function DocumentDetail() {
           const currentIdx = steps.findIndex(s => s.key === step);
           const activeIdx = currentIdx >= 0 ? currentIdx : 1;
           return (
-            <div className="bg-card border border-[var(--line)] rounded-2xl px-8 py-14 text-center space-y-7">
+            <div className="q-panel px-8 py-14 text-center space-y-7">
               <div className="w-9 h-9 border-2 border-[var(--navy)] border-t-transparent rounded-full animate-spin mx-auto" />
               <h2 className="text-xl font-semibold">AI가 문서를 분석하고 있습니다</h2>
               <div className="flex items-center justify-center gap-0 max-w-2xl mx-auto">
@@ -1752,7 +1762,7 @@ export default function DocumentDetail() {
             <button
               onClick={() => analyzeMutation.mutate({ documentId: docId })}
               disabled={analyzeMutation.isPending}
-              className="flex items-center gap-2 bg-[var(--ink)] text-[#FFFDF8] text-sm font-semibold px-5 py-2.5 rounded-lg hover:bg-[var(--ink-2)] transition-colors disabled:opacity-50"
+              className="flex items-center gap-2 bg-[var(--navy)] text-white text-sm font-semibold px-5 py-2.5 rounded-lg hover:bg-[var(--navy-dark)] transition-colors disabled:opacity-50"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               분석 재시도
@@ -1798,7 +1808,7 @@ export default function DocumentDetail() {
           ];
 
           return (
-            <div className="bg-card border border-[var(--line)] rounded-2xl overflow-hidden">
+            <div className="q-panel">
               <div className="px-7 pt-6 pb-5 border-b border-[var(--line)]">
                 <h2 className="text-xl font-semibold">학습 구조 선택</h2>
                 <p className="text-sm text-[var(--subtle)] mt-1">각 구조를 클릭해 미리본 후, 원하는 구조를 최종 확정하세요.</p>
@@ -1893,20 +1903,20 @@ export default function DocumentDetail() {
           <div className="space-y-6">
             {/* 학습 기준(학습목표·루브릭) 생성 진행 — 설계서 1c */}
             <ObjectivesProgress ownerType="document" ownerId={docId} locked />
-            <div className="grid grid-cols-1 lg:grid-cols-12 bg-card border border-[var(--line)] rounded-2xl overflow-hidden">
-              <div className="lg:col-span-8 p-7">
-                <p className="q-eyebrow mb-3">문서 요약</p>
+            <div className="grid grid-cols-1 lg:grid-cols-12 q-panel">
+              <div className="lg:col-span-8 p-6 sm:p-7">
+                <p className="q-panel-title mb-3"><span className="q-tile q-tile-sm"><FileText size={14} /></span>문서 요약</p>
                 <p className="q-serif text-[16px] leading-[1.9] text-[var(--ink-soft)]">{structure.summary}</p>
               </div>
-              <dl className="lg:col-span-4 grid grid-cols-2 border-t lg:border-t-0 lg:border-l border-[var(--line)] bg-[var(--wash-2)]">
+              <dl className="lg:col-span-4 grid grid-cols-2 gap-2.5 p-4 border-t lg:border-t-0 lg:border-l border-[var(--line)] bg-[var(--paper)]">
                 {[
                   { v: structure.chapters.length, l: "챕터", accent: true },
                   { v: structure.keyConceptCards?.length ?? 0, l: "개념 카드" },
                   { v: structure.timeline?.length ?? 0, l: "타임라인" },
                   { v: structure.learningPath?.length ?? 0, l: "학습 단계" },
                 ].map((x, k) => (
-                  <div key={x.l} className={`p-5 ${k % 2 === 0 ? "border-r border-[var(--line)]" : ""} ${k < 2 ? "border-b border-[var(--line)]" : ""}`}>
-                    <dd className={`q-serif text-2xl font-semibold ${x.accent ? "text-[var(--navy)]" : "text-[var(--ink)]"}`}>{x.v}</dd>
+                  <div key={x.l} className="rounded-xl bg-[var(--surface)] border border-[var(--line)] px-4 py-3">
+                    <dd className={`text-2xl font-bold tabular-nums ${x.accent ? "text-[var(--navy)]" : "text-[var(--ink)]"}`}>{x.v}</dd>
                     <dt className="text-xs text-[var(--subtle)] mt-0.5">{x.l}</dt>
                   </div>
                 ))}
@@ -1932,7 +1942,7 @@ export default function DocumentDetail() {
 
         {/* 자료 분석 시작 전 */}
         {showContextaStart && !isContextaAnalyzing && (
-          <div className="bg-card border border-[var(--line)] rounded-2xl p-10 text-center space-y-4 mb-8">
+          <div className="q-panel p-10 text-center space-y-4 mb-8">
             <div className="flex flex-col items-center gap-3">
               <span className="w-12 h-12 rounded-full border border-[var(--line-strong)] flex items-center justify-center"><Brain className="w-5 h-5 text-[var(--navy)]" /></span>
               <h2 className="text-xl font-semibold">자료 분석</h2>
@@ -2041,7 +2051,7 @@ export default function DocumentDetail() {
                 <div className="flex items-center justify-between">
                   <p className="text-xs text-[var(--faint)] font-semibold">학습 구조 미리보기</p>
                   {(doc as any)?.selectedStructure && (
-                    <span className="text-xs font-bold px-2 py-0.5 bg-[var(--ink)] text-white">
+                    <span className="pm-badge pm-badge-indigo">
                       {(doc as any).selectedStructure === 'tree' ? '목차 트리' : (doc as any).selectedStructure === 'conceptMap' ? '개념 맵' : '학습 경로'}
                     </span>
                   )}
@@ -2094,7 +2104,7 @@ export default function DocumentDetail() {
                 <button
                   onClick={() => setQloopModel("core")}
                   className={`w-full rounded-lg border-2 p-3 text-left transition-colors ${
-                    qloopModel === "core" ? "border-[var(--line-strong)] bg-[var(--ink)] text-white" : "border-[var(--line-strong)] hover:border-[var(--ink-soft)]"
+                    qloopModel === "core" ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line-strong)] hover:border-[var(--navy)]"
                   }`}
                 >
                   <div className="flex items-start gap-2">
@@ -2152,7 +2162,7 @@ export default function DocumentDetail() {
                 <button
                   onClick={() => { setEvalEnabled(false); setSelectedPolicyId(null); }}
                   className={`rounded-lg border-2 p-4 text-left transition-colors ${
-                    evalEnabled === false ? "border-[var(--line-strong)] bg-[var(--ink)] text-white" : "border-[var(--line-strong)] hover:border-[var(--ink-soft)]"
+                    evalEnabled === false ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line-strong)] hover:border-[var(--navy)]"
                   }`}
                 >
                   <div className="text-sm font-bold mb-1">평가 없이 학습</div>

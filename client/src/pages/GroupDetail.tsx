@@ -364,7 +364,7 @@ export default function GroupDetail() {
                   <div>
                     {/* 요약 */}
                     {gs.summary && (
-                      <div className="bg-card border border-[var(--line)] rounded-2xl px-7 py-6 mb-5">
+                      <div className="q-panel px-7 py-6 mb-5">
                         <p className="q-serif text-[15px] leading-[1.9] text-[var(--ink-soft)]">{gs.summary}</p>
                       </div>
                     )}
@@ -397,10 +397,13 @@ export default function GroupDetail() {
                         {selectedGroupStructure === "tree" && gs.chapters && (
                           <div className="space-y-5">
                             {gs.chapters.map((ch: any, i: number) => (
-                              <section key={ch.id || i} className="bg-card border border-[var(--line)] rounded-2xl overflow-hidden">
-                                <header className="px-6 pt-5 pb-4 border-b border-[var(--line)]">
-                                  <p className="q-eyebrow mb-1">CH.{String(i + 1).padStart(2, "0")}</p>
-                                  <h3 className="text-lg font-semibold">{ch.title}</h3>
+                              <section key={ch.id || i} className="q-panel">
+                                <header className="px-5 py-4 flex items-center gap-4 border-b border-[var(--line)] bg-[var(--wash-2)]">
+                                  <span className="flex-shrink-0 w-11 h-11 rounded-xl bg-[var(--navy)] text-white flex flex-col items-center justify-center leading-none shadow-[0_4px_12px_-4px_rgba(31,58,95,0.5)]">
+                  <span className="text-[8.5px] font-semibold tracking-[0.12em] opacity-70">CH.</span>
+                  <span className="text-[15px] font-bold mt-0.5 tabular-nums">{String(i + 1).padStart(2, "0")}</span>
+                </span>
+                                  <h3 className="text-[17px] font-semibold min-w-0">{ch.title}</h3>
                                 </header>
                                 <div className="divide-y divide-[var(--line)]">
                                   {(ch.topics ?? []).map((t: any, j: number) => {
@@ -432,7 +435,7 @@ export default function GroupDetail() {
                             {gs.conceptMap.map((c: any, i: number) => {
                               const cid = c.id || `concept_${i}`;
                               return (
-                                <div key={cid} className="bg-card border border-[var(--line)] rounded-xl p-4 flex items-start justify-between gap-3">
+                                <div key={cid} className="bg-card border border-[var(--line)] rounded-xl p-4 flex items-start justify-between gap-3 shadow-[var(--shadow-card)]">
                                   <div className="flex-1 min-w-0">
                                     <span className="font-semibold text-sm block truncate">{c.label || c.concept}</span>
                                     {(c.connections || c.relatedConcepts) && (
@@ -455,7 +458,7 @@ export default function GroupDetail() {
                             {gs.learningPath.map((step: any, i: number) => {
                               const sid = step.topicIds?.[0] || step.topics?.[0]?.id || step.id || `step_${step.step ?? i + 1}`;
                               return (
-                                <div key={step.id || step.step || i} className="bg-card border border-[var(--line)] rounded-xl overflow-hidden">
+                                <div key={step.id || step.step || i} className="bg-card border border-[var(--line)] rounded-xl overflow-hidden shadow-[var(--shadow-card)]">
                                   <div className="flex items-center gap-4 px-5 py-4 hover:bg-[var(--wash-2)] transition-colors">
                                     <div className="q-serif w-8 text-xl font-semibold text-[var(--navy)] text-center flex-shrink-0">
                                       {step.step ?? step.order ?? i + 1}
@@ -528,7 +531,7 @@ export default function GroupDetail() {
 
                         {/* 미리보기 */}
                         {groupPreviewStructure && (
-                          <div className="bg-card border border-[var(--line)] rounded-2xl overflow-hidden mt-4">
+                          <div className="q-panel mt-4">
                             <div className="px-6 py-4 border-b border-[var(--line)] flex items-center justify-between gap-3">
                               <span className="q-serif text-base font-semibold">미리보기 — {STRUCTURE_LABELS[groupPreviewStructure]}</span>
                               {(groupDetail as any).selectedStructure !== groupPreviewStructure && (

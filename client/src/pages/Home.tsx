@@ -51,7 +51,7 @@ export default function Home() {
             <div className="flex flex-wrap items-center gap-4">
               <a
                 href={getLoginUrl()}
-                className="inline-flex items-center gap-2 bg-[var(--ink)] text-[#FFFDF8] px-6 py-3.5 rounded-lg font-semibold text-[15px] hover:bg-[var(--ink-2)] transition-colors shadow-[0_8px_24px_-12px_rgba(29,27,23,0.6)]"
+                className="inline-flex items-center gap-2 bg-[var(--navy)] text-white px-6 py-3.5 rounded-lg font-semibold text-[15px] hover:bg-[var(--navy-dark)] transition-colors shadow-[0_8px_24px_-12px_rgba(29,27,23,0.6)]"
               >
                 무료로 시작하기
                 <ArrowRight size={16} />
