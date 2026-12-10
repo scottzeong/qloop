@@ -8,6 +8,16 @@ import { useObjectivesDriver } from "@/hooks/useAnalysisDriver";
 import { Send, CheckCircle, HelpCircle, MessageSquare, BookOpen, ChevronDown, BarChart2, X, PanelLeft, Mic, Volume2 } from "lucide-react";
 import { Streamdown } from "streamdown";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useVoice, type VoiceErrorCode } from "@/hooks/useVoice";
 import { appendSpeech, toSpeechLang } from "@shared/speech";
 
@@ -331,6 +341,75 @@ export default function LearningSession() {
     }
   };
 
+  // ── 나중에 이어하기 / 이어하기 / 처음부터 다시 (설계서 3.11.3, 2d) ─────────────────
+  const pauseSession = trpc.session.pause.useMutation();
+  const resumeSession = trpc.session.resume.useMutation();
+  const restartUnit = trpc.session.restartUnit.useMutation();
+  const [showEndConfirm, setShowEndConfirm] = useState(false);
+  const [showRestartConfirm, setShowRestartConfirm] = useState(false);
+  const [lifecycleBusy, setLifecycleBusy] = useState(false);
+  const backPath = () => ((session as any)?.groupId ? `/groups/${(session as any).groupId}` : `/documents/${session?.documentId}`);
+
+  const handlePauseLater = async () => {
+    if (lifecycleBusy) return;
+    setLifecycleBusy(true);
+    try {
+      voice.cancelSpeech();
+      await pauseSession.mutateAsync({ sessionId });
+      toast.success("진행 상태를 저장했어요. 같은 주제를 다시 시작하면 이어서 학습합니다.");
+      navigate(backPath());
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "일시중지 실패");
+    } finally {
+      setLifecycleBusy(false);
+    }
+  };
+
+  const handleResume = async () => {
+    if (lifecycleBusy) return;
+    setLifecycleBusy(true);
+    try {
+      const r = await resumeSession.mutateAsync({ sessionId, learnerLevel });
+      if (r.newSession) {
+        toast.info("이전 세션의 질문 수 상한에 도달해 새 세션에서 이어서 학습합니다.");
+        navigate(`/sessions/${r.sessionId}?level=${learnerLevel}`);
+      } else {
+        await refetchSession();
+        await refetchMessages();
+      }
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "이어하기 실패");
+    } finally {
+      setLifecycleBusy(false);
+    }
+  };
+
+  const handleRestart = async () => {
+    if (lifecycleBusy) return;
+    setShowRestartConfirm(false);
+    setLifecycleBusy(true);
+    try {
+      voice.cancelSpeech();
+      const r = await restartUnit.mutateAsync({ sessionId, learnerLevel });
+      toast.success("처음부터 다시 시작합니다.");
+      navigate(`/sessions/${r.sessionId}?level=${learnerLevel}`);
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "처음부터 다시 시작하지 못했습니다.");
+    } finally {
+      setLifecycleBusy(false);
+    }
+  };
+
+  /** 세션 종료: 숙달 세션에 남은 칸이 있으면 먼저 확인 */
+  const handleEndClick = () => {
+    const prog = (masteryInfo as any)?.progress as { total: number; passed: number } | undefined;
+    if (isMasterySession && prog && prog.total - prog.passed > 0 && (masteryInfo as any)?.topicStatus === "in_progress") {
+      setShowEndConfirm(true);
+      return;
+    }
+    handleComplete();
+  };
+
   const handleComplete = async () => {
     if (completing) return;
     setCompleting(true);
@@ -373,7 +452,11 @@ export default function LearningSession() {
   const progressLabel =
     isMasterySession && masteryProgress && masteryProgress.total > 0 ? `${masteryProgress.passed}/${masteryProgress.total}칸` : `${progress}%`;
   const isCompleted = session?.status === "completed";
-  const isPaused = isMasterySession && session?.status === "paused";
+  const isPaused = session?.status === "paused";
+  const remainingCells = (() => {
+    const prog = (masteryInfo as any)?.progress as { total: number; passed: number } | undefined;
+    return prog ? Math.max(0, prog.total - prog.passed) : 0;
+  })();
 
   const modelConfig = {
     core: { label: "Core QLoop", color: "#0F0F0F", borderClass: "border-[#0F0F0F]" },
@@ -491,9 +574,29 @@ export default function LearningSession() {
               </div>
             )}
 
+            {isMasterySession && !isPreparing && (
+              <button
+                onClick={() => setShowRestartConfirm(true)}
+                disabled={lifecycleBusy}
+                title="이 단원의 통과 기록을 지우고 처음부터 다시 학습합니다 (지난 답변 기록은 남습니다)"
+                className="hidden sm:block px-3 py-1 text-xs font-semibold rounded-lg border border-[#E5E5E3] bg-white hover:bg-[#F8F7F5] transition-colors disabled:opacity-50"
+              >
+                처음부터 다시
+              </button>
+            )}
+            {!isCompleted && !isPaused && (
+              <button
+                onClick={handlePauseLater}
+                disabled={lifecycleBusy || sending}
+                title="지금까지의 진행 상태를 저장하고 나중에 이어서 학습합니다"
+                className="px-3 py-1 text-xs font-semibold rounded-lg border border-[#E5E5E3] bg-white hover:bg-[#F8F7F5] transition-colors disabled:opacity-50"
+              >
+                나중에 이어하기
+              </button>
+            )}
             {!isCompleted && (
               <button
-                onClick={handleComplete}
+                onClick={handleEndClick}
                 disabled={completing}
                 className="px-3 py-1 text-xs font-semibold rounded-lg border border-[#E5E5E3] bg-white hover:bg-[#F8F7F5] transition-colors disabled:opacity-50"
               >
@@ -642,14 +745,23 @@ export default function LearningSession() {
               <div className="flex items-center gap-4">
                 <div>
                   <p className="text-sm font-semibold">이번 세션은 일시중지되었습니다.</p>
-                  <p className="text-xs text-[#A3A3A3]">같은 주제로 다시 학습을 시작하면 통과한 칸은 건너뛰고 이어서 진행합니다.</p>
+                  <p className="text-xs text-[#A3A3A3]">
+                    {isMasterySession ? "이어서 학습하면 통과한 칸은 건너뛰고 남은 부분부터 진행합니다." : "이어서 학습하면 마지막 질문부터 계속합니다."}
+                  </p>
                 </div>
                 <button
-                  onClick={() => navigate((session as any).groupId ? `/groups/${(session as any).groupId}` : `/documents/${session.documentId}`)}
-                  className="ml-auto px-5 py-2.5 text-xs font-semibold rounded-lg text-white transition-colors hover:opacity-90"
+                  onClick={() => navigate(backPath())}
+                  className="ml-auto px-4 py-2.5 text-xs font-semibold rounded-lg border border-[#E5E5E3] bg-white hover:bg-[#F8F7F5] transition-colors"
+                >
+                  {(session as any).groupId ? "그룹으로" : "자료로"}
+                </button>
+                <button
+                  onClick={handleResume}
+                  disabled={lifecycleBusy}
+                  className="px-5 py-2.5 text-xs font-semibold rounded-lg text-white transition-colors hover:opacity-90 disabled:opacity-50"
                   style={{ backgroundColor: "var(--pm-indigo)" }}
                 >
-                  {(session as any).groupId ? "그룹으로 돌아가기" : "자료로 돌아가기"}
+                  {lifecycleBusy ? "여는 중..." : "이어서 학습하기"}
                 </button>
               </div>
             </div>
@@ -781,6 +893,61 @@ export default function LearningSession() {
           )}
         </div>
       </div>
+      {/* 세션 종료 확인: 남은 칸이 있으면 나중에 이어하기 권장 (설계서 3.11.3) */}
+      <AlertDialog open={showEndConfirm} onOpenChange={setShowEndConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>아직 {remainingCells}칸이 남았어요</AlertDialogTitle>
+            <AlertDialogDescription>
+              지금 종료해도 통과한 칸은 저장되지만, 이 단원은 "학습 중"으로 남습니다.
+              <br />
+              나중에 이어서 학습하기를 권장합니다.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>취소</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setShowEndConfirm(false);
+                handleComplete();
+              }}
+              className="bg-white text-[#0F0F0F] border border-[#E5E5E3] hover:bg-[#F8F7F5]"
+            >
+              그래도 종료
+            </AlertDialogAction>
+            <AlertDialogAction
+              onClick={() => {
+                setShowEndConfirm(false);
+                handlePauseLater();
+              }}
+              className="bg-black text-white hover:bg-black/80"
+            >
+              나중에 이어하기
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* 처음부터 다시 확인 */}
+      <AlertDialog open={showRestartConfirm} onOpenChange={setShowRestartConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>이 단원을 처음부터 다시 학습할까요?</AlertDialogTitle>
+            <AlertDialogDescription>
+              지금까지 통과한 칸이 모두 초기화되고 첫 질문부터 다시 시작합니다.
+              <br />
+              지난 답변과 평가 기록은 지워지지 않습니다.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>취소</AlertDialogCancel>
+            <AlertDialogAction onClick={handleRestart} className="bg-black text-white hover:bg-black/80">
+              처음부터 다시
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* ① 세션 완료 복습 리포트 모달 */}
       <Dialog open={showReport} onOpenChange={setShowReport}>
         <DialogContent className="max-w-lg w-full p-0 gap-0 overflow-hidden">

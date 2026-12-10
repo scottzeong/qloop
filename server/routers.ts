@@ -44,8 +44,9 @@ import {
 import { createObjectiveJobStore } from "./analysis/objectiveStore";
 import { getMasteryInfo, listSessionMasteryQuestions, makeMasteryDeps, masteryEnabled } from "./mastery/runtime";
 import { answerMasteryTurn, startMasteryTurn, type TurnContext, type TurnResult } from "./mastery/turn";
-import { loadUnitObjectives, type MasteryOwner } from "./mastery/store";
+import { getUnitMastery, loadUnitObjectives, reconcileMastery, resetMastery, saveUnitMastery, type MasteryOwner } from "./mastery/store";
 import { mergeUnitSources } from "../shared/learningUnits";
+import { canContinueSameSession as canContinueSessionRule } from "./mastery/lifecycle";
 import type { LearningUnit } from "../shared/learningUnits";
 import type { ObjectiveDraft } from "../shared/objectives";
 import { documentChunks as documentChunksTable } from "../drizzle/schema";
@@ -1741,6 +1742,80 @@ async function createMasteryFirstQuestion(opts: {
   });
 }
 
+/**
+ * 같은 세션을 그대로 이어갈 수 있는지 (설계서 3.11.3).
+ * 숙달 세션은 답하지 않은 질문이 남아 있거나 아직 첫 질문 전(준비 중)일 때만 — 질문 수 상한으로 멈췄거나
+ * 단원이 끝난 세션은 같은 세션에서 더 물을 수 없으므로 새 세션으로 이어간다.
+ * 기존 방식 세션은 첫 질문이 있으면 이어간다 (첫 질문 생성에 실패해 멈춘 세션은 제외).
+ */
+async function canContinueSameSession(session: any): Promise<boolean> {
+  const needsPending = session.status !== "completed" && session.masteryMode === 1 && (session.totalQuestions ?? 0) > 0;
+  const hasPendingQuestion = needsPending ? (await listSessionMasteryQuestions(session.id)).some((r) => r.outcome === null) : false;
+  return canContinueSessionRule({ ...session, hasPendingQuestion });
+}
+
+/**
+ * 같은 단원을 새 세션으로 이어서(또는 처음부터) 학습한다. 이전 세션은 닫고, 새 세션의 첫 질문까지 만든다.
+ * reset=true면 단원의 숙달 상태를 초기화한다 (과거 평가 기록은 보존).
+ */
+async function continueInNewSession(opts: {
+  userId: number;
+  session: any;
+  learnerLevel: "student" | "college" | "general";
+  reset: boolean;
+}): Promise<number> {
+  const { userId, session } = opts;
+  const owner = masteryOwnerOf(session);
+  if (opts.reset && session.masteryUnitId) {
+    const { version, objectives } = await loadUnitObjectives(owner, session.masteryUnitId);
+    if (objectives.length > 0) {
+      const current = reconcileMastery(await getUnitMastery(userId, owner, session.masteryUnitId), version, objectives.map((o) => o.id));
+      await saveUnitMastery(userId, owner, session.masteryUnitId, resetMastery(current));
+    }
+  }
+  if (session.status !== "completed") {
+    await updateLearningSession(session.id, {
+      status: "completed",
+      completedAt: new Date(),
+      ...(session.summary ? {} : { summary: opts.reset ? "처음부터 다시 학습하기 위해 종료한 세션입니다." : "새 세션에서 이어서 학습하기 위해 종료한 세션입니다." }),
+    });
+  }
+  const newId = await createLearningSession({
+    userId,
+    documentId: session.documentId,
+    groupId: session.groupId ?? null,
+    startTopicId: session.startTopicId,
+    startTopicTitle: session.startTopicTitle,
+    status: "active",
+    currentTopicId: session.startTopicId,
+    totalQuestions: 0,
+    answeredQuestions: 0,
+    openQloopMode: session.openQloopMode ?? 0,
+    evaluationEnabled: session.evaluationEnabled ?? 0,
+    evaluationPolicyId: session.evaluationPolicyId ?? null,
+    selectedStructure: session.selectedStructure ?? null,
+    libraryContextIds: null,
+    masteryMode: session.masteryUnitId && masteryEnabled() ? 1 : 0,
+    masteryUnitId: session.masteryUnitId ?? null,
+  } as any);
+  if (await claimFirstQuestion(newId)) {
+    try {
+      await createMasteryFirstQuestion({
+        userId,
+        session: { ...session, id: newId },
+        unitId: session.masteryUnitId ?? "",
+        learnerLevel: opts.learnerLevel,
+        useMastery: !!session.masteryUnitId && masteryEnabled(),
+      });
+    } catch (e) {
+      console.error("[MASTERY] 이어가는 세션의 첫 질문 생성 실패:", e);
+      await updateLearningSession(newId, { totalQuestions: 0, status: "paused" });
+      throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "첫 질문 생성에 실패했습니다. 잠시 후 다시 시도해 주세요." });
+    }
+  }
+  return newId;
+}
+
 /** 숙달 세션의 메시지 처리 (답변 → 평가·판정·다음 질문 / 역질문 → 답한 뒤 대기 중인 질문으로 복귀) */
 async function handleMasteryMessage(opts: {
   userId: number;
@@ -2066,7 +2141,7 @@ export const appRouter = router({
               const tid = s.startTopicId;
               if (s.status === "completed") {
                 progressMap[tid] = "completed";
-              } else if (s.status === "active" && progressMap[tid] !== "completed") {
+              } else if ((s.status === "active" || s.status === "paused") && progressMap[tid] !== "completed") {
                 progressMap[tid] = "active";
               }
             }
@@ -2521,9 +2596,18 @@ export const appRouter = router({
 
         // ── ⑤ 세션 재개: 같은 토픽의 active 세션이 있으면 재사용 ────────────────
         const existingSessions = await getSessionsByDocumentId(input.documentId, ctx.user.id);
-        const resumableSession = existingSessions.find(
-          (s) => s.status === "active" && s.startTopicId === input.topicId
-        );
+        // 진행 중(active) 또는 나중에 이어하기(paused)로 멈춘 같은 주제의 세션 중 같은 세션에서 이어갈 수 있는 것 (설계서 3.11.3)
+        let resumableSession: (typeof existingSessions)[number] | undefined;
+        for (const s of existingSessions) {
+          if (s.startTopicId !== input.topicId || (s.status !== "active" && s.status !== "paused")) continue;
+          if (await canContinueSameSession(s)) {
+            resumableSession = s;
+            break;
+          }
+        }
+        if (resumableSession && resumableSession.status === "paused") {
+          await updateLearningSession(resumableSession.id, { status: "active" });
+        }
         // 이 학습 단위의 학습목표(학습 기준) 생성 요청 — 백그라운드, 세션 시작을 막지 않음 (설계서 1c)
         const ensured = await queueObjectivesForSession(
           ctx.user.id,
@@ -2970,6 +3054,43 @@ export const appRouter = router({
         return getSessionMessages(input.sessionId);
       }),
 
+    // 나중에 이어하기: 세션을 일시중지 (상태는 그대로 보존, 같은 주제를 다시 시작하거나 이어하기로 재개)
+    pause: protectedProcedure
+      .input(z.object({ sessionId: z.number() }))
+      .mutation(async ({ ctx, input }) => {
+        const session = await getLearningSessionById(input.sessionId);
+        if (!session || session.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "세션을 찾을 수 없습니다." });
+        if (session.status === "active") await updateLearningSession(session.id, { status: "paused" });
+        return { success: true };
+      }),
+
+    // 이어하기: 같은 세션을 이어갈 수 있으면 다시 열고, 아니면(질문 수 상한·단원 완료) 새 세션으로 이어간다
+    resume: protectedProcedure
+      .input(z.object({ sessionId: z.number(), learnerLevel: z.enum(["student", "college", "general"]).default("general") }))
+      .mutation(async ({ ctx, input }) => {
+        const session = await getLearningSessionById(input.sessionId);
+        if (!session || session.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "세션을 찾을 수 없습니다." });
+        if (await canContinueSameSession(session)) {
+          if (session.status !== "active") await updateLearningSession(session.id, { status: "active" });
+          return { sessionId: session.id, newSession: false };
+        }
+        const newId = await continueInNewSession({ userId: ctx.user.id, session, learnerLevel: input.learnerLevel, reset: false });
+        return { sessionId: newId, newSession: true };
+      }),
+
+    // 처음부터 다시: 단원의 숙달 상태를 초기화하고 새 세션으로 시작 (과거 평가 기록은 보존)
+    restartUnit: protectedProcedure
+      .input(z.object({ sessionId: z.number(), learnerLevel: z.enum(["student", "college", "general"]).default("general") }))
+      .mutation(async ({ ctx, input }) => {
+        const session = await getLearningSessionById(input.sessionId);
+        if (!session || session.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "세션을 찾을 수 없습니다." });
+        if ((session as any).masteryMode !== 1 || !(session as any).masteryUnitId) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "학습 기준으로 진행하는 세션만 처음부터 다시 할 수 있습니다." });
+        }
+        const newId = await continueInNewSession({ userId: ctx.user.id, session, learnerLevel: input.learnerLevel, reset: true });
+        return { sessionId: newId };
+      }),
+
     // 숙달 세션: 학습목표 준비를 확인하고, 준비되면 첫 질문을 만든다 (학습 화면이 몇 초마다 호출)
     prepareMastery: protectedProcedure
       .input(
@@ -3054,7 +3175,7 @@ export const appRouter = router({
             const tid = s.startTopicId;
             if (s.status === "completed") {
               progressMap[tid] = "completed";
-            } else if (s.status === "active" && progressMap[tid] !== "completed") {
+            } else if ((s.status === "active" || s.status === "paused") && progressMap[tid] !== "completed") {
               progressMap[tid] = "active";
             }
           }
