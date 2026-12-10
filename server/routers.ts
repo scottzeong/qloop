@@ -33,8 +33,8 @@ import {
 } from "./analysis/groupPipeline";
 import { attachGroupTopicSources, buildGroupOutline, sanitizeGroupLearningPath } from "../shared/groupOutline";
 import {
+  ensureObjectiveUnit,
   runObjectiveStep,
-  startObjectiveGeneration,
   summarizeUnits,
   type GenerateContext,
   type ObjectiveDeps,
@@ -723,7 +723,8 @@ const RUBRIC_GUIDE = `Cognitive levels for the rubric:
 - L2 (deeper reasoning): give reasons/evidence, explain relationships, compare
 - L3 (application/synthesis): apply to a NEW situation, predict, find counterexamples, combine ideas
 Each checkpoint must describe something OBSERVABLE in a learner's answer (e.g. "explains X with a reason", not "understands X").
-Each checkpoint must be answerable from the SOURCE TEXT only — never require facts that are not in the source.`;
+Ground every checkpoint in the SOURCE TEXT: the concepts, facts and principles must come from the source.
+For L3 you MAY describe a new situation that is not in the source, as long as the principle being applied comes from the source.`;
 
 async function runObjectiveGenerate(unit: LearningUnit, sourceText: string, ctx: GenerateContext, userId: number): Promise<unknown> {
   const langName = LANGUAGE_NAMES[ctx.language] || "Korean";
@@ -735,8 +736,8 @@ ${RUBRIC_GUIDE}
 Rules:
 - ${ctx.range.min}-${ctx.range.max} objectives covering the unit's important content in the source. At least one must be "core" (central to the unit); others may be "supporting".
 - "statement": one sentence of the form "The learner can <observable action> ..." written in ${langName}.
-- For each level L1, L2, L3: 1-3 checkpoints, at least one with "critical": true.
-- "sources": the section keys (like "S1") the objective is based on. Use every section key at least once across objectives.
+- For each level L1, L2, L3: 1-3 checkpoints. Put the most essential checkpoint FIRST and mark it "critical": true.
+- "sources": the section keys the objective is based on, written exactly like "S1" (no brackets). Use every section key at least once across objectives.
 - Write all text in ${langName}.
 Return ONLY raw JSON (no markdown):
 {"objectives":[{"title":string,"statement":string,"importance":"core"|"supporting","sources":[string],"rubric":{"L1":[{"text":string,"critical":boolean}],"L2":[{"text":string,"critical":boolean}],"L3":[{"text":string,"critical":boolean}]}}]}${feedback}`;
@@ -772,10 +773,11 @@ async function runObjectiveReview(
   const system = `You are a strict reviewer of learning objectives and rubrics. Check the objectives for ONE learning unit against its SOURCE TEXT.
 Reject (ok=false) if ANY of these is true:
 1. A checkpoint is not observable in a learner's answer (e.g. "understands", "is familiar with").
-2. A checkpoint requires facts, numbers or claims that are NOT in the source text.
+2. A checkpoint requires facts, numbers or claims that are NOT in the source text. (An L3 checkpoint MAY use a new situation that is not in the source, as long as the principle applied comes from the source — that is NOT a problem.)
 3. Objectives or checkpoints duplicate or contradict each other.
 4. A level does not match its intent (L1 = explain/define, L2 = reason/relate/compare, L3 = apply to a new situation/predict/synthesize).
 5. The objectives miss the main point of the unit.
+List ONLY problems that must be fixed — do not mention items that are fine. Set "ok": true when there is no problem that must be fixed.
 Write each issue in ${langName}, pointing to the objective number and checkpoint id (e.g. "목표 2 L3-1: ...").
 Return ONLY raw JSON: {"ok":boolean,"issues":[string]}`;
   const user = `Learning unit: "${unit.title}"
@@ -844,12 +846,25 @@ function makeObjectiveDeps(userId: number): ObjectiveDeps {
   };
 }
 
-/** 응답 후 서버에서 학습목표 생성을 이어서 진행 (최선 노력, 화면이 이어받음) */
-function driveObjectivesInBackground(userId: number, owner: ObjectiveOwner) {
+/**
+ * 학습 세션을 시작한 단위의 학습목표를 서버에서 바로 만든다 (최선 노력, 학습 화면이 이어받음).
+ * 생성(1회) + 점검(1회)이면 대부분 이 안에서 끝난다.
+ */
+function driveObjectivesInBackground(userId: number, owner: ObjectiveOwner, topicId: string) {
   const deps = makeObjectiveDeps(userId);
   const deadline = Date.now() + BACKGROUND_DRIVE_MS;
   (async () => {
     try {
+      // 1) 이 단위를 대기열에 넣는다 (다른 단계가 리스를 잡고 있으면 잠시 후 재시도)
+      while (Date.now() < deadline) {
+        const ensured = await ensureObjectiveUnit(deps, owner, topicId);
+        if (ensured.reason !== "busy") {
+          if (!ensured.queued) return; // 이미 준비됨 / 구조 미확정 / 알 수 없는 단위
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      }
+      // 2) 생성 → 점검 단계를 이어서 실행
       while (Date.now() < deadline) {
         const result = await runObjectiveStep(deps, owner);
         if (result.status === "analyzing") continue;
@@ -865,13 +880,17 @@ function driveObjectivesInBackground(userId: number, owner: ObjectiveOwner) {
   })();
 }
 
-/** 구조 확정 직후 학습목표 생성을 시작한다. 실패해도 구조 확정은 그대로 둔다 */
-async function beginObjectiveGeneration(userId: number, owner: ObjectiveOwner) {
+/**
+ * 학습 세션을 시작할 때 그 단위의 학습목표 생성을 요청한다 (2026-12-10 결정: 공부하는 단위만 생성).
+ * 세션 시작을 막지 않도록 응답 후 백그라운드에서 처리한다.
+ */
+async function queueObjectivesForSession(userId: number, owner: ObjectiveOwner, topicId: string) {
   try {
-    const { started } = await startObjectiveGeneration(makeObjectiveDeps(userId), owner);
-    if (started) driveObjectivesInBackground(userId, owner);
+    // 대기열 등록은 짧은 DB 작업이라 기다린다 → 학습 화면이 "생성 중" 상태를 바로 볼 수 있다
+    const ensured = await ensureObjectiveUnit(makeObjectiveDeps(userId), owner, topicId);
+    if (ensured.queued || ensured.reason === "busy") driveObjectivesInBackground(userId, owner, topicId);
   } catch (e) {
-    console.warn("[OBJECTIVES] 학습목표 생성을 시작하지 못했습니다(화면 진입 시 다시 시도):", e);
+    console.warn("[OBJECTIVES] 학습목표 생성 요청 실패(학습은 그대로 진행):", e);
   }
 }
 
@@ -1606,36 +1625,20 @@ export const appRouter = router({
         }
       }),
 
-    // 생성 한 단계 실행 (화면이 완료될 때까지 이어서 호출). 확정된 구조인데 작업이 없으면 시작한다(예전 문서 백필)
+    // 요청된 단위의 생성 한 단계 실행 (학습 화면이 완료될 때까지 이어서 호출)
     step: protectedProcedure
       .input(z.object({ ownerType: z.enum(["document", "group"]), ownerId: z.number() }))
       .mutation(async ({ ctx, input }): Promise<ObjectiveStepResult> => {
         const owner: ObjectiveOwner = { type: input.ownerType, id: input.ownerId };
-        const { locked } = await assertObjectiveOwner(owner, ctx.user.id);
-        const deps = makeObjectiveDeps(ctx.user.id);
+        await assertObjectiveOwner(owner, ctx.user.id);
         try {
-          const result = await runObjectiveStep(deps, owner);
-          if (result.status === "none" && locked) {
-            const { started, total } = await startObjectiveGeneration(deps, owner);
-            return started ? { status: "analyzing", total, approved: 0, fallback: 0, pending: total } : { status: "none" };
-          }
-          return result;
+          return await runObjectiveStep(makeObjectiveDeps(ctx.user.id), owner);
         } catch (e) {
           console.error("[OBJECTIVES] step 실패:", e);
           return { status: "error", error: e instanceof Error ? e.message : String(e) };
         }
       }),
 
-    // 학습목표 다시 생성 (새 버전으로 처음부터)
-    restart: protectedProcedure
-      .input(z.object({ ownerType: z.enum(["document", "group"]), ownerId: z.number() }))
-      .mutation(async ({ ctx, input }) => {
-        const owner: ObjectiveOwner = { type: input.ownerType, id: input.ownerId };
-        const { locked } = await assertObjectiveOwner(owner, ctx.user.id);
-        if (!locked) throw new TRPCError({ code: "BAD_REQUEST", message: "학습 구조를 먼저 확정해 주세요." });
-        await beginObjectiveGeneration(ctx.user.id, owner);
-        return { success: true };
-      }),
   }),
 
   auth: router({
@@ -1908,8 +1911,6 @@ export const appRouter = router({
         const group = await getDocumentGroupById(input.groupId);
         if (!group || group.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "그룹을 찾을 수 없습니다." });
         await updateDocumentGroup(input.groupId, { selectedStructure: input.structure, structureLocked: 1 });
-        // 확정된 구조의 학습 단위마다 학습목표·루브릭 생성 시작 (백그라운드, 설계서 1c)
-        await beginObjectiveGeneration(ctx.user.id, { type: "group", id: input.groupId });
         return { success: true };
       }),
     // 구조 고정 해제 (structureLocked=0, selectedStructure=null)
@@ -2173,8 +2174,6 @@ export const appRouter = router({
           selectedStructure: input.structure,
           structureLocked: 1,
         }).where(eq(documents.id, input.documentId));
-        // 확정된 구조의 학습 단위마다 학습목표·루브릭 생성 시작 (백그라운드, 설계서 1c)
-        await beginObjectiveGeneration(ctx.user.id, { type: "document", id: input.documentId });
         return { success: true };
       }),
     // 학습 언어 설정 (B방식: 원문 유지 + 지정 언어로 문답)
@@ -2264,6 +2263,13 @@ export const appRouter = router({
         const resumableSession = existingSessions.find(
           (s) => s.status === "active" && s.startTopicId === input.topicId
         );
+        // 이 학습 단위의 학습목표(학습 기준) 생성 요청 — 백그라운드, 세션 시작을 막지 않음 (설계서 1c)
+        await queueObjectivesForSession(
+          ctx.user.id,
+          input.groupId ? { type: "group", id: input.groupId } : { type: "document", id: input.documentId },
+          input.topicId
+        );
+
         if (resumableSession) {
           const existingMessages = await getSessionMessages(resumableSession.id);
           const lastAIQuestion = [...existingMessages].reverse().find(

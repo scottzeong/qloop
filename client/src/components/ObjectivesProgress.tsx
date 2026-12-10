@@ -1,11 +1,10 @@
-import { CheckCircle2, AlertCircle, RotateCcw } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
-import { useObjectivesDriver } from "@/hooks/useAnalysisDriver";
 
 /**
- * 학습 기준(학습목표·루브릭) 생성 진행 표시 (설계서 1c).
- * 구조가 확정된 동안 생성을 끝까지 이어서 진행하고(예전 문서는 처음 열 때 생성 시작),
- * 진행률 / 완료 / 오류를 한 줄로 보여준다.
+ * 학습 기준(학습목표·루브릭) 상태 안내 (설계서 1c).
+ * 2026-12-10 결정: 학습 기준은 각 학습 단위를 처음 학습할 때 그 단위만 만든다.
+ * 이 화면에서는 생성을 시작하지 않고 준비된 단위 수만 보여준다.
  */
 export default function ObjectivesProgress({
   ownerType,
@@ -16,68 +15,21 @@ export default function ObjectivesProgress({
   ownerId: number;
   locked: boolean;
 }) {
-  const { data: status, refetch } = trpc.objectives.status.useQuery(
-    { ownerType, ownerId },
-    { enabled: locked && !!ownerId }
-  );
-  const restart = trpc.objectives.restart.useMutation({ onSuccess: () => refetch() });
-
-  // 작업이 없거나(예전 문서) 생성 중이면 단계를 이어서 실행
-  const needsDrive = locked && (status === null || (status as any)?.phase === "generating");
-  useObjectivesDriver(ownerType, ownerId, needsDrive, () => {
-    refetch();
-  });
-
+  const { data: status } = trpc.objectives.status.useQuery({ ownerType, ownerId }, { enabled: locked && !!ownerId });
   if (!locked || status === undefined) return null;
-  const s = status as null | {
-    phase: string;
-    total: number;
-    approved: number;
-    fallback: number;
-    pending: number;
-    lastError: string | null;
-  };
 
-  if (s === null || s.phase === "generating") {
-    const done = s ? s.approved + s.fallback : 0;
-    const total = s?.total ?? 0;
-    return (
-      <div className="flex items-center gap-2 text-xs text-[#737373]">
-        <div className="w-3 h-3 border-2 border-[#5B5BD6] border-t-transparent rounded-full animate-spin flex-shrink-0" />
-        <span>
-          학습 기준(학습목표·평가 기준) 만드는 중{total > 0 ? ` · ${done}/${total} 단위` : ""}
-        </span>
-      </div>
-    );
-  }
+  const s = status as null | { approved: number; pending: number };
+  const approved = s?.approved ?? 0;
+  const pending = s?.pending ?? 0;
 
-  if (s.phase === "done") {
-    return (
-      <div className="flex items-center gap-1.5 text-xs text-[#737373]">
-        <CheckCircle2 size={13} className="text-green-600 flex-shrink-0" />
-        <span>
-          학습 기준 준비 완료 · {s.total}개 단위
-          {s.fallback > 0 ? ` (${s.fallback}개 단위는 근거가 부족해 기본 방식으로 학습)` : ""}
-        </span>
-      </div>
-    );
-  }
-
-  if (s.phase === "error") {
-    return (
-      <div className="flex items-center gap-2 text-xs text-red-600">
-        <AlertCircle size={13} className="flex-shrink-0" />
-        <span className="truncate">학습 기준을 만들지 못했습니다{s.lastError ? `: ${s.lastError}` : ""}</span>
-        <button
-          onClick={() => restart.mutate({ ownerType, ownerId })}
-          disabled={restart.isPending}
-          className="flex items-center gap-1 px-2 py-0.5 rounded-md border border-red-200 hover:bg-red-50 flex-shrink-0 disabled:opacity-50"
-        >
-          <RotateCcw size={11} /> 다시 생성
-        </button>
-      </div>
-    );
-  }
-
-  return null; // cancelled: 구조가 바뀌어 더 이상 유효하지 않은 작업
+  return (
+    <div className="flex items-center gap-1.5 text-xs text-[#737373]">
+      <CheckCircle2 size={13} className={approved > 0 ? "text-green-600 flex-shrink-0" : "text-[#D4D4D2] flex-shrink-0"} />
+      <span>
+        학습 기준(학습목표·평가 기준)은 각 단위를 처음 학습할 때 준비됩니다
+        {approved > 0 ? ` · 준비된 단위 ${approved}개` : ""}
+        {pending > 0 ? ` · 준비 중 ${pending}개` : ""}
+      </span>
+    </div>
+  );
 }

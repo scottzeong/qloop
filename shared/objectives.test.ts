@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { objectiveCountRange, parseReview, validateObjectives } from "./objectives";
+import { normalizeSourceKeys, objectiveCountRange, parseReview, validateObjectives } from "./objectives";
 
 const keys = [
   { key: "S1", documentId: 9, chunkIdx: 0 },
@@ -36,16 +36,32 @@ describe("validateObjectives", () => {
     expect(r.objectives[1].sources).toEqual([{ documentId: 9, chunkIdx: [1] }]); // 없는 S9는 버림
   });
 
-  it("rejects wrong counts, missing core, missing critical checkpoints and missing sources", () => {
+  it("rejects wrong counts, missing core and missing sources", () => {
     const bad = good("수요", "supporting", []);
-    (bad.rubric.L3 as any) = [cp("새 상황에 적용해 예측한다", false)];
     const r = validateObjectives({ objectives: [bad] }, { sourceKeys: keys, sourceChars: 5000 });
     expect(r.ok).toBe(false);
     const text = r.issues.join("\n");
     expect(text).toContain("3~6개");
     expect(text).toContain("핵심(core)");
-    expect(text).toContain("L3: 핵심(critical)");
     expect(text).toContain("근거 원문");
+  });
+
+  it("treats the first checkpoint as critical when the model forgot to mark one", () => {
+    const o = good("수요의 법칙", "core", ["S1", "S2"]);
+    (o.rubric.L3 as any) = [cp("새 상황에 적용해 결과를 예측한다", false), cp("반례를 들어 한계를 설명한다", false)];
+    const r = validateObjectives({ objectives: [o, good("대체효과", "supporting", ["S1"])] }, { sourceKeys: keys, sourceChars: 800 });
+    expect(r.issues.join()).not.toContain("critical");
+    expect(r.objectives[0].rubric.L3.map((c) => c.critical)).toEqual([true, false]);
+  });
+
+  it("accepts source markers in any common format and auto-assigns a single source", () => {
+    const o1 = good("수요의 법칙", "core", ["[[S1]]"] as any);
+    const o2 = good("대체효과", "supporting", [2] as any);
+    expect(validateObjectives({ objectives: [o1, o2] }, { sourceKeys: keys, sourceChars: 800 }).ok).toBe(true);
+    const single = [{ key: "S1", documentId: 9, chunkIdx: 0 }];
+    const r = validateObjectives({ objectives: [good("a 개념", "core", []), good("b 개념", "supporting", [])] }, { sourceKeys: single, sourceChars: 800 });
+    expect(r.ok).toBe(true);
+    expect(r.objectives[0].sources).toEqual([{ documentId: 9, chunkIdx: [0] }]);
   });
 
   it("flags duplicate titles, empty levels and too-short checkpoints", () => {
@@ -74,13 +90,24 @@ describe("validateObjectives", () => {
 });
 
 describe("parseReview", () => {
-  it("passes only when ok is true and there are no issues", () => {
+  it("decides by the ok flag (positive notes mixed into issues do not fail the review)", () => {
     expect(parseReview({ ok: true, issues: [] })).toEqual({ ok: true, issues: [] });
-    expect(parseReview({ ok: true, issues: ["L2-1이 원문에 없는 사실을 요구"] }).ok).toBe(false);
+    expect(parseReview({ ok: true, issues: ["목표 4 L2-1: L2 수준에 맞음."] }).ok).toBe(true);
     expect(parseReview({ ok: false, issues: [{ objective: 1, problem: "관찰 불가" }] })).toMatchObject({ ok: false });
   });
   it("treats malformed results as failing", () => {
     expect(parseReview({}).ok).toBe(false);
     expect(parseReview("nope").ok).toBe(false);
+  });
+});
+
+describe("normalizeSourceKeys", () => {
+  it("normalizes common marker formats to S#", () => {
+    expect(normalizeSourceKeys(["S1", "[[S2]]", "s 3", 4, "5", "근거 S6, S7"])).toEqual(["S1", "S2", "S3", "S4", "S5", "S6", "S7"]);
+  });
+  it("ignores unusable values", () => {
+    expect(normalizeSourceKeys(undefined)).toEqual([]);
+    expect(normalizeSourceKeys(["본문", 0, -1, 1.5])).toEqual([]);
+    expect(normalizeSourceKeys("S1")).toEqual(["S1"]);
   });
 });

@@ -177,3 +177,21 @@ export function buildSourceBundle(
   }
   return { text: parts.join("\n"), keys };
 }
+
+/**
+ * 학습 세션의 topicId를 학습 단위 ID로 바꾼다.
+ * 단위에 바로 있으면 그대로, 소주제로 시작한 세션이면 부모 토픽 단위로 연결한다.
+ */
+export function resolveUnitId(units: LearningUnit[], structure: unknown, topicId: string): string | null {
+  if (units.some((u) => u.unitId === topicId)) return topicId;
+  if (!structure || typeof structure !== "object") return null;
+  for (const ch of arr((structure as AnyNode).chapters)) {
+    for (const t of arr(ch.topics)) {
+      if (arr(t.subtopics).some((st) => str(st.id) === topicId)) {
+        const parentId = str(t.id);
+        if (units.some((u) => u.unitId === parentId)) return parentId;
+      }
+    }
+  }
+  return null;
+}

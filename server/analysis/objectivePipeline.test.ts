@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { ANALYSIS_LEASE_MS } from "./documentPipeline";
 import {
+  OBJECTIVE_GENERATOR_VERSION,
   OBJECTIVE_UNITS_PER_STEP,
+  ensureObjectiveUnit,
   runObjectiveStep,
   startObjectiveGeneration,
   type ObjectiveDeps,
@@ -215,5 +217,73 @@ describe("objective generation pipeline", () => {
     await runAll(deps);
     await startObjectiveGeneration(deps, OWNER);
     expect(jobs.get("document:9")).toMatchObject({ version: 2, phase: "generating" });
+  });
+});
+
+describe("on-demand generation (학습 시작 시 그 단위만)", () => {
+  it("does nothing when the structure is not confirmed", async () => {
+    const { deps } = makeDeps(snapshot(2, { structureLocked: false }));
+    expect(await ensureObjectiveUnit(deps, OWNER, "t1")).toEqual({ queued: false, reason: "not_locked" });
+  });
+
+  it("creates a job with idle units and generates only the requested unit", async () => {
+    const { deps, jobs, saved } = makeDeps(snapshot(5));
+    expect(await ensureObjectiveUnit(deps, OWNER, "t3")).toEqual({ queued: true, unitId: "t3" });
+    const job = jobs.get("document:9")!;
+    expect(job.units.t3.status).toBe("pending");
+    expect(job.units.t1.status).toBe("idle");
+
+    const final = await runAll(deps);
+    expect(final).toMatchObject({ status: "done", total: 5, approved: 1, idle: 4 });
+    expect(deps.generate).toHaveBeenCalledTimes(1);
+    expect(saved.map((x) => x.unitId)).toEqual(["t3"]);
+  });
+
+  it("maps a subtopic session to its parent topic unit", async () => {
+    const snap = snapshot(2);
+    (snap.structure as any).chapters[0].topics[0].subtopics = [{ id: "s1", title: "소주제" }];
+    const { deps } = makeDeps(snap);
+    expect(await ensureObjectiveUnit(deps, OWNER, "s1")).toEqual({ queued: true, unitId: "t1" });
+    expect(await ensureObjectiveUnit(deps, OWNER, "unknown")).toEqual({ queued: false, reason: "unknown_unit" });
+  });
+
+  it("reports ready / in progress without queuing twice", async () => {
+    const { deps } = makeDeps(snapshot(2));
+    await ensureObjectiveUnit(deps, OWNER, "t1");
+    expect(await ensureObjectiveUnit(deps, OWNER, "t1")).toEqual({ queued: true, unitId: "t1", reason: "in_progress" });
+    await runAll(deps);
+    expect(await ensureObjectiveUnit(deps, OWNER, "t1")).toEqual({ queued: false, unitId: "t1", reason: "ready" });
+  });
+
+  it("regenerates units that fell back under an older rule version, but not current-version fallbacks", async () => {
+    const { deps, jobs } = makeDeps(snapshot(2), { generate: vi.fn(async () => ({ objectives: [] })) });
+    await ensureObjectiveUnit(deps, OWNER, "t1");
+    await runAll(deps);
+    const job = jobs.get("document:9")!;
+    expect(job.units.t1).toMatchObject({ status: "fallback", fallbackReason: "quality", gen: OBJECTIVE_GENERATOR_VERSION });
+    expect(await ensureObjectiveUnit(deps, OWNER, "t1")).toEqual({ queued: false, unitId: "t1", reason: "ready" });
+
+    // 예전 규칙(gen 없음)으로 대체된 상태라면 다시 생성한다
+    jobs.set("document:9", { ...job, units: { ...job.units, t1: { title: "주제 1", status: "fallback", tries: 3 } } });
+    expect(await ensureObjectiveUnit(deps, OWNER, "t1")).toEqual({ queued: true, unitId: "t1" });
+  });
+
+  it("starts a new idle version when the confirmed structure changed", async () => {
+    const snap = snapshot(2);
+    const { deps, jobs } = makeDeps(snap);
+    await ensureObjectiveUnit(deps, OWNER, "t1");
+    (snap.structure as any).chapters[0].topics.push({ id: "t9", title: "새 주제", sourceChunkIdx: [0] });
+    await ensureObjectiveUnit(deps, OWNER, "t9");
+    const job = jobs.get("document:9")!;
+    expect(job.version).toBe(2);
+    expect(job.units.t9.status).toBe("pending");
+    expect(job.units.t1.status).toBe("idle");
+  });
+
+  it("does not overwrite unit states while a step holds the lease", async () => {
+    const { deps } = makeDeps(snapshot(2));
+    await ensureObjectiveUnit(deps, OWNER, "t1");
+    await deps.store.tryAcquireLease(OWNER, deps.now(), ANALYSIS_LEASE_MS);
+    expect(await ensureObjectiveUnit(deps, OWNER, "t2")).toEqual({ queued: false, unitId: "t2", reason: "busy" });
   });
 });

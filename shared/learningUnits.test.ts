@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSourceBundle, conceptUnitId, listLearningUnits, resolveSourcesByTitle } from "./learningUnits";
+import { buildSourceBundle, conceptUnitId, listLearningUnits, resolveSourcesByTitle, resolveUnitId } from "./learningUnits";
 
 const docStructure = {
   chapters: [
@@ -105,5 +105,18 @@ describe("resolveSourcesByTitle / buildSourceBundle", () => {
     const b = buildSourceBundle([{ documentId: 1, chunkIdx: [0, 1] }], big, 12_000);
     expect(b.keys).toHaveLength(1);
     expect(buildSourceBundle([{ documentId: 1, chunkIdx: [0] }], big, 100).keys).toHaveLength(1);
+  });
+});
+
+describe("resolveUnitId", () => {
+  const units = listLearningUnits(docStructure, "tree", docOwner);
+  it("returns the unit id when the session topic is a unit", () => {
+    expect(resolveUnitId(units, docStructure, "t2")).toBe("t2");
+  });
+  it("maps a subtopic session to its parent topic unit", () => {
+    expect(resolveUnitId(units, docStructure, "s1")).toBe("t1");
+  });
+  it("returns null for unknown topics", () => {
+    expect(resolveUnitId(units, docStructure, "nope")).toBeNull();
   });
 });

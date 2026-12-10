@@ -1,8 +1,8 @@
 /**
  * 학습목표(LO)·루브릭 생성의 단계 실행 (설계서 3.1 / 3.1.1 / 1c)
  *
- * 학습 구조를 확정하면 그 구조의 학습 단위마다 학습목표를 만든다.
- * 단위 상태: pending → (생성 + 코드 게이트) → drafted → (AI 점검) → approved
+ * 학습 세션을 시작할 때 그 학습 단위의 학습목표만 만든다 (2026-12-10 결정 — 공부하는 단위만 비용 발생).
+ * 단위 상태: idle(요청 전) → pending → (생성 + 코드 게이트) → drafted → (AI 점검) → approved
  *            게이트/점검 실패 시 사유를 붙여 재생성, 3회 실패하면 fallback (그 단위는 기존 학습 흐름 사용)
  *
  * 요청 하나는 단위 최대 OBJECTIVE_UNITS_PER_STEP개에 대해 AI 호출을 1번씩만 한다(생성 또는 점검)
@@ -13,6 +13,7 @@ import {
   buildSourceBundle,
   listLearningUnits,
   resolveSourcesByTitle,
+  resolveUnitId,
   type LearningUnit,
   type SelectedStructure,
   type UnitOwner,
@@ -20,7 +21,11 @@ import {
 import { objectiveCountRange, parseReview, validateObjectives, type ObjectiveDraft } from "../../shared/objectives";
 
 export type ObjectiveOwner = { type: "document" | "group"; id: number };
-export type UnitStatus = "pending" | "drafted" | "approved" | "fallback";
+export type UnitStatus = "idle" | "pending" | "drafted" | "approved" | "fallback";
+export type FallbackReason = "no_source" | "quality" | "ai_error";
+
+/** 생성 규칙 버전. 규칙이 바뀌면 이전 버전으로 대체(fallback)된 단위를 다시 생성한다 */
+export const OBJECTIVE_GENERATOR_VERSION = 2;
 
 export type UnitState = {
   title: string;
@@ -34,6 +39,10 @@ export type UnitState = {
   firstPass?: boolean;
   /** AI 호출 예외 횟수 */
   errors?: number;
+  /** 대체(fallback)된 이유 */
+  fallbackReason?: FallbackReason;
+  /** 이 상태를 만든 생성 규칙 버전 */
+  gen?: number;
 };
 
 export type ObjectiveJobPhase = "generating" | "done" | "cancelled" | "error";
@@ -96,7 +105,14 @@ export const OBJECTIVE_UNITS_PER_STEP = 4;
 /** 단위당 생성 시도 상한 (첫 생성 + 재생성 2회) */
 export const OBJECTIVE_MAX_TRIES = 3;
 
-export type ObjectiveSummary = { total: number; approved: number; fallback: number; pending: number; firstPass: number };
+export type ObjectiveSummary = {
+  total: number;
+  approved: number;
+  fallback: number;
+  pending: number;
+  idle: number;
+  firstPass: number;
+};
 export type ObjectiveStepResult = {
   status: "analyzing" | "done" | "busy" | "none" | "cancelled" | "error";
   error?: string;
@@ -109,6 +125,7 @@ export function summarizeUnits(units: Record<string, UnitState>): ObjectiveSumma
     approved: list.filter((u) => u.status === "approved").length,
     fallback: list.filter((u) => u.status === "fallback").length,
     pending: list.filter((u) => u.status === "pending" || u.status === "drafted").length,
+    idle: list.filter((u) => u.status === "idle").length,
     firstPass: list.filter((u) => u.status === "approved" && u.firstPass).length,
   };
 }
@@ -122,20 +139,75 @@ export function unitsForOwner(owner: ObjectiveOwner, snap: OwnerSnapshot): Learn
   return listLearningUnits(snap.structure, snap.selectedStructure, unitOwnerOf(owner));
 }
 
-/** 확정된 구조의 모든 학습 단위에 대해 생성 작업을 (새 버전으로) 시작한다 */
+/**
+ * 확정된 구조의 학습 단위로 생성 작업을 (새 버전으로) 만든다.
+ * queue="all"이면 모든 단위를 바로 대기열에, "none"이면 요청 전(idle) 상태로 둔다.
+ */
 export async function startObjectiveGeneration(
   deps: ObjectiveDeps,
-  owner: ObjectiveOwner
+  owner: ObjectiveOwner,
+  opts: { queue?: "all" | "none" } = {}
 ): Promise<{ started: boolean; total: number }> {
   const snap = await deps.loadOwner(owner);
   if (!snap || !snap.structureLocked || !snap.selectedStructure) return { started: false, total: 0 };
   const units = unitsForOwner(owner, snap);
   const prev = await deps.store.getJob(owner);
   const version = (prev?.version ?? 0) + 1;
+  const initial: UnitStatus = opts.queue === "none" ? "idle" : "pending";
   const states: Record<string, UnitState> = {};
-  for (const u of units) states[u.unitId] = { title: u.title, status: "pending", tries: 0 };
+  for (const u of units) states[u.unitId] = { title: u.title, status: initial, tries: 0, gen: OBJECTIVE_GENERATOR_VERSION };
   await deps.store.createJob(owner, version, states);
+  if (initial === "idle") await deps.store.updateJob(owner, { phase: "done" });
   return { started: true, total: units.length };
+}
+
+export type EnsureUnitResult = {
+  queued: boolean;
+  unitId?: string;
+  reason?: "ready" | "in_progress" | "not_locked" | "unknown_unit" | "busy";
+};
+
+/**
+ * 학습 세션을 시작한 단위의 학습목표 생성을 요청한다 (이미 준비됐거나 진행 중이면 그대로).
+ * 작업이 없거나 구조가 바뀌었으면 모든 단위를 idle로 새 작업을 만든 뒤 이 단위만 대기열에 넣는다.
+ */
+export async function ensureObjectiveUnit(
+  deps: ObjectiveDeps,
+  owner: ObjectiveOwner,
+  topicId: string
+): Promise<EnsureUnitResult> {
+  const { store } = deps;
+  const snap = await deps.loadOwner(owner);
+  if (!snap || !snap.structureLocked || !snap.selectedStructure) return { queued: false, reason: "not_locked" };
+  const units = unitsForOwner(owner, snap);
+  const unitId = resolveUnitId(units, snap.structure, topicId);
+  if (!unitId) return { queued: false, reason: "unknown_unit" };
+
+  let job = await store.getJob(owner);
+  const sameStructure =
+    !!job &&
+    job.phase !== "cancelled" &&
+    units.length === Object.keys(job.units).length &&
+    units.every((u) => job!.units[u.unitId]);
+  if (!sameStructure) {
+    await startObjectiveGeneration(deps, owner, { queue: "none" });
+    job = await store.getJob(owner);
+    if (!job) return { queued: false, reason: "busy" };
+  }
+
+  const st = job!.units[unitId];
+  if (st.status === "approved") return { queued: false, unitId, reason: "ready" };
+  if (st.status === "pending" || st.status === "drafted") return { queued: true, unitId, reason: "in_progress" };
+  // 이전 규칙으로 대체된 단위만 다시 생성한다 (같은 규칙으로 이미 대체된 단위는 그대로)
+  if (st.status === "fallback" && st.gen === OBJECTIVE_GENERATOR_VERSION) return { queued: false, unitId, reason: "ready" };
+
+  // 진행 중인 단계와 단위 상태를 덮어쓰지 않도록 리스를 잡고 갱신한다
+  if (!(await store.tryAcquireLease(owner, deps.now(), ANALYSIS_LEASE_MS))) return { queued: false, unitId, reason: "busy" };
+  const fresh = await store.getJob(owner);
+  if (!fresh) return { queued: false, reason: "busy" };
+  const units2 = { ...fresh.units, [unitId]: { title: st.title, status: "pending" as const, tries: 0, gen: OBJECTIVE_GENERATOR_VERSION } };
+  await store.updateJob(owner, { units: units2, phase: "generating", attempts: 0, leaseUntil: null, lastError: null });
+  return { queued: true, unitId };
 }
 
 export async function runObjectiveStep(deps: ObjectiveDeps, owner: ObjectiveOwner): Promise<ObjectiveStepResult> {
@@ -209,6 +281,7 @@ export async function runObjectiveStep(deps: ObjectiveDeps, owner: ObjectiveOwne
           if (bundle.keys.length === 0) {
             // 근거 원문이 없으면 기준을 만들 수 없다 (원문에 없는 내용을 요구하는 목표를 막기 위해)
             st.status = "fallback";
+            st.fallbackReason = "no_source";
             st.feedback = ["이 학습 단위의 근거 원문을 찾지 못했습니다."];
           } else if (st.status === "pending") {
             const raw = await deps.generate(unit, bundle.text, ctx);
@@ -220,7 +293,10 @@ export async function runObjectiveStep(deps: ObjectiveDeps, owner: ObjectiveOwne
               st.feedback = undefined;
             } else {
               st.feedback = gate.issues;
-              if (st.tries >= OBJECTIVE_MAX_TRIES) st.status = "fallback";
+              if (st.tries >= OBJECTIVE_MAX_TRIES) {
+                st.status = "fallback";
+                st.fallbackReason = "quality";
+              }
             }
           } else {
             const review = parseReview(await deps.review(unit, bundle.text, st.draft ?? [], ctx));
@@ -234,22 +310,26 @@ export async function runObjectiveStep(deps: ObjectiveDeps, owner: ObjectiveOwne
               st.feedback = review.issues;
               st.draft = undefined;
               st.status = st.tries >= OBJECTIVE_MAX_TRIES ? "fallback" : "pending";
+              if (st.status === "fallback") st.fallbackReason = "quality";
             }
           }
         } catch (e) {
           st.errors = (st.errors ?? 0) + 1;
           if (st.errors >= OBJECTIVE_MAX_TRIES) {
             st.status = "fallback";
+            st.fallbackReason = "ai_error";
             st.feedback = [`AI 호출 오류: ${e instanceof Error ? e.message : String(e)}`];
           }
         }
+        st.gen = OBJECTIVE_GENERATOR_VERSION;
         states[unit.unitId] = st;
         persist();
       })
     );
     await saveChain;
 
-    const finished = Object.values(states).every((s) => s.status === "approved" || s.status === "fallback");
+    // 요청된 단위가 모두 끝나면 작업은 쉰다 (idle 단위는 학습을 시작할 때 요청된다)
+    const finished = Object.values(states).every((s) => s.status !== "pending" && s.status !== "drafted");
     await store.updateJob(owner, {
       attempts: 0,
       leaseUntil: null,

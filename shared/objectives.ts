@@ -39,6 +39,23 @@ const norm = (s: string) => s.replace(/\s+/g, "").toLowerCase();
 
 export type GateResult = { ok: boolean; objectives: ObjectiveDraft[]; issues: string[] };
 
+/** 근거 표지를 "S숫자"로 정규화한다: "S1", "[[S1]]", "s 2", 3, "3" 모두 인식 */
+export function normalizeSourceKeys(raw: unknown): string[] {
+  const list = Array.isArray(raw) ? raw : raw === undefined || raw === null ? [] : [raw];
+  const out: string[] = [];
+  for (const v of list) {
+    if (typeof v === "number") {
+      if (Number.isInteger(v) && v > 0) out.push(`S${v}`);
+      continue;
+    }
+    const text = String(v);
+    const matches = text.match(/S\s*(\d+)/gi);
+    const numbers = matches ? matches.map((m) => Number(m.replace(/\D/g, ""))) : /^\s*\d+\s*$/.test(text) ? [Number(text)] : [];
+    for (const n of numbers) if (n > 0) out.push(`S${n}`);
+  }
+  return out;
+}
+
 /**
  * 모델 출력({ objectives: [...] })을 검증하고 정규화한다.
  * 실패 사유(issues)는 재생성 프롬프트에 그대로 돌려준다.
@@ -86,13 +103,14 @@ export function validateObjectives(
         issues.push(`목표 ${n} ${level}: 비어 있거나 너무 짧은 체크포인트가 있습니다.`);
       }
       if (normalized.length > 0 && !normalized.some((c) => c.critical)) {
-        issues.push(`목표 ${n} ${level}: 핵심(critical) 체크포인트가 최소 1개 필요합니다.`);
+        // 모델이 critical 표시를 빠뜨린 경우: 가장 먼저 쓴(가장 중요한) 체크포인트를 핵심으로 본다
+        normalized[0].critical = true;
       }
       rubric[level] = normalized;
     }
 
-    const rawSources = Array.isArray(o.sources) ? (o.sources as unknown[]).map((s) => String(s).trim()) : [];
-    const valid = rawSources.filter((k) => keyMap.has(k));
+    const valid = Array.from(new Set(normalizeSourceKeys(o.sources))).filter((k) => keyMap.has(k));
+    if (valid.length === 0 && ctx.sourceKeys.length === 1) valid.push(ctx.sourceKeys[0].key);
     if (valid.length === 0) issues.push(`목표 ${n}: 근거 원문(sources: "S1" 등)을 최소 1개 표시하세요.`);
     valid.forEach((k) => usedKeys.add(k));
 
@@ -123,7 +141,11 @@ export function validateObjectives(
   return { ok: issues.length === 0, objectives, issues };
 }
 
-/** AI 점검 결과 파싱: { ok, issues[] } — 형식이 이상하면 통과로 보지 않는다 */
+/**
+ * AI 점검 결과 파싱: { ok, issues[] }.
+ * 판정은 ok 값으로 한다 — 점검 모델이 "적합함" 같은 의견을 issues에 섞어도 ok=true면 통과.
+ * ok가 boolean이 아니면 형식 오류로 통과시키지 않는다.
+ */
 export function parseReview(raw: unknown): { ok: boolean; issues: string[] } {
   const r = (raw && typeof raw === "object" ? raw : {}) as AnyNode;
   const issues = Array.isArray(r.issues)
@@ -132,5 +154,5 @@ export function parseReview(raw: unknown): { ok: boolean; issues: string[] } {
         .filter(Boolean)
     : [];
   if (typeof r.ok !== "boolean") return { ok: false, issues: issues.length ? issues : ["점검 결과 형식이 올바르지 않습니다."] };
-  return { ok: r.ok && issues.length === 0, issues };
+  return { ok: r.ok, issues };
 }

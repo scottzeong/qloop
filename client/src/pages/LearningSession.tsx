@@ -4,6 +4,7 @@ import { useLocation, useParams, useSearch } from "wouter";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
+import { useObjectivesDriver } from "@/hooks/useAnalysisDriver";
 import { Send, CheckCircle, HelpCircle, MessageSquare, BookOpen, ChevronDown, BarChart2, X, PanelLeft, Mic, Volume2 } from "lucide-react";
 import { Streamdown } from "streamdown";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -154,6 +155,17 @@ export default function LearningSession() {
     { documentId: session?.documentId ?? 0 },
     { enabled: !!session?.documentId }
   );
+
+  // 이 학습 단위의 학습 기준(학습목표) 생성이 진행 중이면 조용히 이어서 처리 (설계서 1c, 서버 백그라운드의 보조)
+  const objOwnerType: "document" | "group" = (session as any)?.groupId ? "group" : "document";
+  const objOwnerId: number | undefined = (session as any)?.groupId ?? session?.documentId;
+  const { data: objStatus, refetch: refetchObjStatus } = trpc.objectives.status.useQuery(
+    { ownerType: objOwnerType, ownerId: objOwnerId ?? 0 },
+    { enabled: isAuthenticated && !!objOwnerId }
+  );
+  useObjectivesDriver(objOwnerType, objOwnerId, (objStatus as any)?.phase === "generating", () => {
+    refetchObjStatus();
+  });
 
   const sendMessage = trpc.session.sendMessage.useMutation();
   const updateModel = trpc.session.updateModel.useMutation();
