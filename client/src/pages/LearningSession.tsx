@@ -417,14 +417,14 @@ export default function LearningSession() {
       await completeSession.mutateAsync({ sessionId });
       try {
         await completeModule.mutateAsync({ sessionId, moduleTitle: session?.startTopicTitle ?? undefined });
-        toast.success("학습 세션 완료! QLOOP Profile이 업데이트되었습니다.", { duration: 4000 });
+        toast.success("학습 세션 완료! QLoop 프로파일이 업데이트되었습니다.", { duration: 4000 });
       } catch (moduleErr: unknown) {
         const errMsg = moduleErr instanceof Error ? moduleErr.message : "";
         if (errMsg.includes("평가할 답변이 없습니다")) {
           toast.success("학습 세션이 완료되었습니다.");
         } else {
           toast.success("학습 세션이 완료되었습니다.");
-          toast.error("QLOOP Profile 업데이트에 실패했습니다.", { duration: 5000 });
+          toast.error("QLoop 프로파일 업데이트에 실패했습니다.", { duration: 5000 });
         }
       }
       await refetchSession();

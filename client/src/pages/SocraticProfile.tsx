@@ -70,7 +70,7 @@ export default function SocraticProfile() {
       <div className="min-h-screen bg-[var(--paper)] flex items-center justify-center">
         <div className="flex items-center gap-3">
           <div className="w-3 h-3 rounded-full animate-pulse" style={{ backgroundColor: "var(--pm-indigo)" }} />
-          <span className="pm-label">프로필 로딩 중...</span>
+          <span className="pm-label">프로파일 로딩 중...</span>
         </div>
       </div>
     );
@@ -105,12 +105,11 @@ export default function SocraticProfile() {
 
   return (
     <div className="min-h-screen bg-[var(--paper)]">
-      <PageHeader title="QLOOP PROFILE" />
+      <PageHeader title="QLoop 프로파일" />
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16">
         <header className="mb-8">
-          <p className="q-eyebrow mb-2">QLOOP PROFILE</p>
-          <h1 className="q-page-title">QLOOP Profile</h1>
+          <h1 className="q-page-title">QLoop 프로파일</h1>
         </header>
 
         {/* No data notice */}
@@ -154,7 +153,7 @@ export default function SocraticProfile() {
         </div>
 
         {/* Scores grid */}
-        <div className="grid grid-cols-2 gap-5 mb-8">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-8">
           {/* Dimension scores */}
           <div className="pm-card p-6">
             <div className="flex items-center gap-2 mb-5">
@@ -204,7 +203,7 @@ export default function SocraticProfile() {
 
         {/* Strengths & Weaknesses */}
         {(strengths.length > 0 || weaknesses.length > 0) && (
-          <div className="grid grid-cols-2 gap-5 mb-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-8">
             {strengths.length > 0 && (
               <div className="pm-card p-5 border-t-4" style={{ borderTopColor: "var(--success)" }}>
                 <div className="flex items-center gap-2 mb-4">
@@ -222,7 +221,7 @@ export default function SocraticProfile() {
               </div>
             )}
             {weaknesses.length > 0 && (
-              <div className="pm-card p-5 border-t-4 border-t-amber-400">
+              <div className="pm-card p-5 border-t-4 border-t-[var(--warning)]">
                 <div className="flex items-center gap-2 mb-4">
                   <Target size={14} className="text-[var(--warning)]" />
                   <p className="pm-label text-[var(--warning)]">개선 영역</p>
@@ -247,7 +246,7 @@ export default function SocraticProfile() {
               <TrendingUp size={14} className="text-[var(--faint)]" />
               <p className="pm-label">QLoop 모델별 학습 통계</p>
             </div>
-            <div className="grid grid-cols-3 gap-4 mb-6">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
               {[
                 { key: "core" as const, label: "Core QLoop", color: "var(--ink)", borderColor: "var(--ink)" },
                 { key: "curated" as const, label: "Curated QLoop", color: "var(--pm-indigo)", borderColor: "var(--pm-indigo)" },
@@ -370,7 +369,7 @@ export default function SocraticProfile() {
         {!hasData && (
           <div className="text-center py-16 text-[var(--line-strong)]">
             <Brain size={48} className="mx-auto mb-4 opacity-30" />
-            <p className="pm-label">학습 세션을 시작하면 프로필이 생성됩니다.</p>
+            <p className="pm-label">학습 세션을 시작하면 프로파일이 생성됩니다.</p>
           </div>
         )}
       </div>

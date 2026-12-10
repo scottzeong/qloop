@@ -223,7 +223,7 @@ export default function MyPage() {
           className="w-full py-3.5 border border-[var(--line-strong)] bg-[var(--surface)] text-sm font-medium text-[var(--ink-soft)] hover:border-[var(--faint)] hover:text-[var(--ink)] transition-colors rounded-xl flex items-center justify-center gap-2"
         >
           <Award size={14} />
-          QLOOP Profile 상세 보기 (소크라테스 평가)
+          QLoop 프로파일 상세 보기 (소크라테스 평가)
         </button>
       </main>
     </div>

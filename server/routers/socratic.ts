@@ -4,6 +4,7 @@ import { router, protectedProcedure, publicProcedure } from "../_core/trpc";
 import { getDb } from "../db";
 import { invokeLLM, type Message } from "../_core/llm";
 import { aiInvoke } from "../ai/aiRouter";
+import { applyTranslations, buildTranslatePrompt, collectForeignTexts, parseTranslations } from "../learning/koreanizeFeedback";
 import {
   questionTypes,
   evaluationDimensions,
@@ -682,6 +683,40 @@ ${dimensionDescriptions}
       .from(questionEvaluations)
       .where(eq(questionEvaluations.learnerId, ctx.user.id))
       .orderBy(desc(questionEvaluations.createdAt));
+
+    // 예전 평가에 영어로 저장된 강점·개선점을 한국어로 바꿔 저장한다 (한 번 바꾸면 다음부터는 건너뜀)
+    try {
+      const foreign = collectForeignTexts(
+        allQEvals.map((e) => ({ id: e.id, strengths: e.strengthsJson, weaknesses: e.weaknessesJson }))
+      ).slice(0, 40);
+      if (foreign.length > 0) {
+        const res = await aiInvoke(ctx.user.id, {
+          messages: [
+            { role: "system" as const, content: "You translate learner feedback into natural Korean. Respond with JSON only." },
+            { role: "user" as const, content: buildTranslatePrompt(foreign) },
+          ] as Message[],
+        });
+        const map = parseTranslations(res.choices[0]?.message?.content ?? "", foreign);
+        if (map.size > 0) {
+          for (const ev of allQEvals) {
+            const strengths = applyTranslations(ev.strengthsJson, map);
+            const weaknesses = applyTranslations(ev.weaknessesJson, map);
+            const changed =
+              JSON.stringify(strengths) !== JSON.stringify(ev.strengthsJson ?? []) ||
+              JSON.stringify(weaknesses) !== JSON.stringify(ev.weaknessesJson ?? []);
+            if (!changed) continue;
+            await db
+              .update(questionEvaluations)
+              .set({ strengthsJson: strengths, weaknessesJson: weaknesses })
+              .where(eq(questionEvaluations.id, ev.id));
+            ev.strengthsJson = strengths;
+            ev.weaknessesJson = weaknesses;
+          }
+        }
+      }
+    } catch (err) {
+      console.warn("[profile] 강점·개선점 한국어 변환 실패:", err);
+    }
 
     let computedStats: {
       totalAnswered: number;

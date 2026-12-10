@@ -172,7 +172,7 @@ export default function PageHeader({
     { path: "/history", icon: <BarChart2 size={14} />, label: "히스토리" },
     { path: "/library", icon: <Library size={14} />, label: "라이브러리" },
     { path: "/ai-connection", icon: <Cpu size={14} />, label: "AI 연결" },
-    { path: "/profile/socratic", icon: <Brain size={14} />, label: "프로필" },
+    { path: "/profile/socratic", icon: <Brain size={14} />, label: "프로파일" },
     { path: "/my", icon: <User size={14} />, label: "MY" },
   ];
 
