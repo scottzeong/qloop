@@ -5,6 +5,8 @@ import {
   buildAnalysisCoverage,
   computeDocumentCoverage,
   computeGroupCoverage,
+  readAnalysisCoverage,
+  sumCoverages,
   describeAnalysisCoverage,
 } from "./analysisCoverage";
 
@@ -100,5 +102,26 @@ describe("describeAnalysisCoverage", () => {
     const info = describeAnalysisCoverage({ analysisCoverage: { sourceChars: 90_000, analyzedChars: 60_000 } }, "group");
     expect(info.kind).toBe("partial");
     if (info.kind === "partial") expect(info.detail).toContain("그룹");
+  });
+});
+
+describe("sumCoverages", () => {
+  it("adds up document coverages", () => {
+    expect(sumCoverages([{ sourceChars: 30_000, analyzedChars: 25_000 }, { sourceChars: 10_000, analyzedChars: 10_000 }])).toEqual({
+      sourceChars: 40_000,
+      analyzedChars: 35_000,
+    });
+  });
+  it("returns null if any document has no coverage (legacy analysis) or the list is empty", () => {
+    expect(sumCoverages([{ sourceChars: 1, analyzedChars: 1 }, null])).toBeNull();
+    expect(sumCoverages([])).toBeNull();
+  });
+});
+
+describe("readAnalysisCoverage", () => {
+  it("reads a valid coverage and rejects malformed ones", () => {
+    expect(readAnalysisCoverage({ analysisCoverage: { sourceChars: 10, analyzedChars: 5 } })).toEqual({ sourceChars: 10, analyzedChars: 5 });
+    expect(readAnalysisCoverage({ analysisCoverage: { sourceChars: "x" } })).toBeNull();
+    expect(readAnalysisCoverage(null)).toBeNull();
   });
 });

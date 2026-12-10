@@ -3,10 +3,9 @@ import { TRPCError } from "@trpc/server";
 import { COOKIE_NAME, ONE_YEAR_MS, SESSION_TTL_MS } from "../shared/const";
 import {
   DOC_ANALYSIS_CHAR_LIMIT,
-  GROUP_DOC_CHAR_LIMIT,
-  GROUP_COMBINED_CHAR_LIMIT,
   computeDocumentCoverage,
-  computeGroupCoverage,
+  readAnalysisCoverage,
+  sumCoverages,
   type AnalysisCoverage,
 } from "../shared/analysisCoverage";
 import { extractQuestionText, extractRecentQuestionTypes, isWeakAnswer } from "./learning/answerSignals";
@@ -22,6 +21,17 @@ import {
   type StructurePartKind,
 } from "./analysis/documentPipeline";
 import { createAnalysisJobStore } from "./analysis/jobStore";
+import {
+  groupJobKey,
+  runGroupAnalysisStep,
+  startGroupAnalysis,
+  type GroupDeps,
+  type GroupDoc,
+  type GroupMergePart,
+  type GroupStepResult,
+  type MergeInput,
+} from "./analysis/groupPipeline";
+import { attachGroupTopicSources, buildGroupOutline, sanitizeGroupLearningPath } from "../shared/groupOutline";
 import { attachTopicSources } from "../shared/structureSources";
 import type { TextChunk } from "../shared/chunking";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL } from "../shared/uploadLimits";
@@ -569,6 +579,126 @@ function driveAnalysisInBackground(userId: number, documentId: number) {
       }
     } catch (e) {
       console.warn("[ANALYZE] 백그라운드 진행 중단(화면이 이어받음):", e);
+    }
+  })();
+}
+
+// ─── 그룹 통합 단계 분석 (설계서 3.8.4 / 1b) ─────────────────────────────────
+
+/** 그룹 병합 호출 1개: 통합 목차 / 통합 개념 / 학습 경로 (원문이 아니라 문서별 구조 개요를 입력으로 쓴다) */
+async function runGroupMergePart(
+  kind: GroupMergePart,
+  input: MergeInput,
+  groupName: string,
+  userId: number
+): Promise<Record<string, unknown>> {
+  const outline = buildGroupOutline(input.docs.map((d) => ({ id: d.id, title: d.title, structure: d.structure })));
+  const docCount = input.docs.length;
+  let system: string;
+  let user: string;
+
+  if (kind === "tree") {
+    system = `You are an expert educational content synthesizer. You are given outlines of ${docCount} document(s) in a learning group titled "${groupName}". Each original topic has a key like [D1:t3].
+Create ONE unified chapter/topic hierarchy that integrates all documents. Do NOT simply list each document separately — merge overlapping topics and order them for learning.
+For EVERY topic add "sourceTopics": the keys of the original topics it covers (e.g. ["D1:t3","D2:t1"]). Every original topic key should appear in at least one topic.
+Return ONLY raw JSON (no markdown, no explanation):
+{"title":string,"summary":string,"documentType":"textbook"|"research"|"manual"|"report"|"narrative"|"reference"|"other","chapters":[{"id":string,"title":string,"order":number,"topics":[{"id":string,"title":string,"description":string,"order":number,"sourceTopics":[string],"subtopics":[{"id":string,"title":string,"description":string,"order":number}]}]}]}
+Use the documents' language.`;
+    user = `Learning group: "${groupName}"\n\n${outline.text}`;
+  } else if (kind === "concepts") {
+    system = `You are an expert educational content synthesizer. Merge the key concepts of ${docCount} document(s) in the learning group "${groupName}" into one concept map and one set of key concept cards. Merge duplicates and show how concepts across documents relate.
+Return ONLY raw JSON (no markdown, no explanation):
+{"conceptMap":[{"id":string,"label":string,"description":string,"type":"core"|"sub"|"related","connections":[string]}],"keyConceptCards":[{"id":string,"term":string,"definition":string,"example":string,"relatedTerms":[string],"importance":"high"|"medium"|"low"}]}
+Max 12 concept map nodes. Max 15 key concept cards. Use the documents' language.`;
+    user = `Learning group: "${groupName}"\n\n[Key concepts by document]\n${outline.conceptText}\n\n[Topics by document]\n${outline.text}`;
+  } else {
+    const tree = (input.tree ?? {}) as Record<string, unknown>;
+    const treeOutline = (Array.isArray(tree.chapters) ? (tree.chapters as Record<string, unknown>[]) : [])
+      .map((ch) => {
+        const topics = Array.isArray(ch.topics) ? (ch.topics as Record<string, unknown>[]) : [];
+        return `- ${String(ch.title ?? "")}\n` + topics.map((t) => `  - [${String(t.id ?? "")}] ${String(t.title ?? "")}`).join("\n");
+      })
+      .join("\n");
+    system = `You are an expert educational content synthesizer. Create a recommended learning path through the unified structure of the learning group "${groupName}".
+Use ONLY topic ids that appear in brackets in the given structure.
+Return ONLY raw JSON (no markdown, no explanation):
+{"learningPath":[{"step":number,"title":string,"description":string,"topics":[{"id":string,"title":string}]}]}
+3-6 steps. Use the documents' language.`;
+    user = `Learning group: "${groupName}"\n\n${treeOutline}`;
+  }
+
+  const response = await aiInvoke(userId, {
+    messages: [
+      { role: "system" as const, content: system },
+      { role: "user" as const, content: user },
+    ],
+  });
+  return parseStructureJson(response.choices[0]?.message?.content);
+}
+
+/** 병합 결과를 그룹 structure JSON으로 조립 (+ 토픽↔문서·청크 연결, 학습 경로 정리, 분석 범위 합산) */
+function buildGroupStructureFromParts(
+  parts: Record<GroupMergePart, Record<string, unknown>>,
+  docs: GroupDoc[],
+  groupName: string
+): DocumentStructure {
+  const outline = buildGroupOutline(docs.map((d) => ({ id: d.id, title: d.title, structure: d.structure })));
+  const chapters = attachGroupTopicSources(parts.tree.chapters, outline.topics);
+  const coverage = sumCoverages(docs.map((d) => readAnalysisCoverage(d.structure)));
+  return {
+    title: (parts.tree.title as string) || groupName,
+    summary: (parts.tree.summary as string) || "",
+    documentType: (parts.tree.documentType as DocumentStructure["documentType"]) || "other",
+    chapters: chapters as unknown as ChapterNode[],
+    conceptMap: Array.isArray(parts.concepts.conceptMap) ? (parts.concepts.conceptMap as ConceptNode[]) : [],
+    keyConceptCards: Array.isArray(parts.concepts.keyConceptCards) ? (parts.concepts.keyConceptCards as ConceptCard[]) : [],
+    // 그룹 학습 경로는 {step, title, description, topics:[{id,title}]} 형식 (GroupDetail 화면과 동일)
+    learningPath: sanitizeGroupLearningPath(parts.path.learningPath, chapters) as unknown as LearningPathStep[],
+    timeline: [],
+    comparisonTables: [],
+    ...(coverage ? { analysisCoverage: coverage } : {}),
+  };
+}
+
+function makeGroupDeps(userId: number, groupName: string): GroupDeps {
+  const docDeps = makeAnalysisDeps(userId);
+  return {
+    store: docDeps.store,
+    loadGroupDocs: async (groupId) =>
+      (await getDocumentsByGroupId(groupId)).map((d) => ({
+        id: d.id,
+        title: d.title,
+        analysisStatus: d.analysisStatus,
+        analysisError: (d as { analysisError?: string | null }).analysisError ?? null,
+        structure: d.structure,
+      })),
+    startDocAnalysis: (documentId) => startAnalysis(docDeps, documentId),
+    runDocStep: (documentId) => runAnalysisStep(docDeps, documentId),
+    runMergePart: (kind, input) => runGroupMergePart(kind, input, groupName, userId),
+    buildGroupStructure: (parts, docs) => buildGroupStructureFromParts(parts, docs, groupName),
+    markGroup: (groupId, status, structure) =>
+      updateDocumentGroup(groupId, { analysisStatus: status, ...(structure !== undefined ? { structure } : {}) }),
+    now: () => Date.now(),
+  };
+}
+
+/** 응답 후 서버에서 그룹 단계를 이어서 실행 (최선 노력, 화면이 이어받음 — 문서 분석과 같은 방식) */
+function driveGroupInBackground(userId: number, groupName: string, groupId: number) {
+  const deps = makeGroupDeps(userId, groupName);
+  const deadline = Date.now() + BACKGROUND_DRIVE_MS;
+  (async () => {
+    try {
+      while (Date.now() < deadline) {
+        const result = await runGroupAnalysisStep(deps, groupId);
+        if (result.status === "analyzing") continue;
+        if (result.status === "busy") {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          continue;
+        }
+        break;
+      }
+    } catch (e) {
+      console.warn("[GROUP] 백그라운드 진행 중단(화면이 이어받음):", e);
     }
   })();
 }
@@ -1450,7 +1580,16 @@ export const appRouter = router({
           }
           topicProgressByDoc[doc.id] = progressMap;
         }
-        return { ...group, documents: docs, topicProgressByDoc };
+        // 통합 분석 오류 메시지 (그룹 테이블에는 오류 칸이 없어 분석 작업에서 읽는다)
+        let analysisError: string | null = null;
+        if (group.analysisStatus === "error") {
+          try {
+            analysisError = (await createAnalysisJobStore().getJob(groupJobKey(input.groupId)))?.lastError ?? null;
+          } catch {
+            analysisError = null;
+          }
+        }
+        return { ...group, documents: docs, topicProgressByDoc, analysisError };
       }),
 
     // 그룹 이름/설명 수정
@@ -1480,7 +1619,7 @@ export const appRouter = router({
         return { success: true };
       }),
 
-    // 그룹 전체 분석 (소속 문서 통합 구조 생성)
+    // 그룹 통합 분석 시작 — 문서별 단계 분석 후 구조 개요를 병합 (설계서 1b)
     analyze: protectedProcedure
       .input(z.object({ groupId: z.number() }))
       .mutation(async ({ ctx, input }) => {
@@ -1488,189 +1627,44 @@ export const appRouter = router({
         if (!group || group.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "그룹을 찾을 수 없습니다." });
         const docs = await getDocumentsByGroupId(input.groupId);
         if (docs.length === 0) throw new TRPCError({ code: "BAD_REQUEST", message: "그룹에 문서가 없습니다." });
-
-        await updateDocumentGroup(input.groupId, { analysisStatus: "analyzing" });
-
         try {
-          // 모든 문서의 텍스트 추출 (PDF 포함 모두 텍스트로 처리)
-          const docTextEntries: { title: string; text: string }[] = [];
-          const docTextLengths: number[] = []; // 분석 범위 기록용: 문서별 전체 글자 수
-          for (const doc of docs) {
-            const actualKey = doc.storageUrl.replace(/^\/r2-storage\//, "").replace(/^\/manus-storage\//, "");
-            const signedUrl = await storageGetSignedUrl(actualKey);
-            const mimeType = doc.fileType === "pdf" ? "application/pdf"
-              : doc.fileType === "doc" ? "application/msword"
-              : doc.fileType === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-              : doc.fileType === "ppt" ? "application/vnd.ms-powerpoint"
-              : doc.fileType === "pptx" ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-              : "application/pdf";
-
-            let text: string | null = null;
-            if (mimeType === "application/pdf") {
-              text = await extractTextFromPdf(signedUrl);
-            } else {
-              text = await extractTextFromOfficeFile(signedUrl, mimeType);
-            }
-            if (text && text.trim().length > 50) {
-              const truncated = text.length > GROUP_DOC_CHAR_LIMIT ? text.slice(0, GROUP_DOC_CHAR_LIMIT) + "\n...[truncated]" : text;
-              docTextEntries.push({ title: doc.title, text: `[문서: ${doc.title}]\n${truncated}` });
-              docTextLengths.push(text.length);
-            }
-          }
-
-          if (docTextEntries.length === 0) throw new TRPCError({ code: "BAD_REQUEST", message: "분석할 수 있는 문서 내용이 없습니다. 텍스트가 포함된 PDF 또는 문서를 업로드해주세요." });
-
-          const combinedText = docTextEntries.map(e => e.text).join("\n\n" + "=".repeat(50) + "\n\n");
-          const maxLen = GROUP_COMBINED_CHAR_LIMIT;
-          const truncatedCombined = combinedText.length > maxLen ? combinedText.slice(0, maxLen) + "\n...[truncated]" : combinedText;
-
-          const groupSystemPrompt = `You are an expert educational content synthesizer.
-You are given ${docs.length} document(s) that belong to a learning group titled "${group.name}".
-Your task is to analyze ALL the documents TOGETHER and create a UNIFIED, COHERENT educational structure.
-Do NOT simply list each document separately. Instead, SYNTHESIZE the content across all documents to create:
-1. A unified chapter/topic tree that integrates concepts from all documents
-2. A unified concept map showing how concepts across all documents relate to each other
-3. A unified learning path that guides learners through all the material in the optimal order
-The result should feel like a single integrated curriculum, not a collection of separate documents.
-Return ONLY valid JSON matching the schema exactly.`;
-
-          const analysisContent = `Analyze these ${docTextEntries.length} document(s) together as a unified learning group titled "${group.name}". Create a single integrated educational structure that synthesizes content from all documents.\n\n${truncatedCombined}`;
-
-          const response = await aiInvoke(ctx.user.id, {
-            messages: [
-              { role: "system", content: groupSystemPrompt },
-              { role: "user" as const, content: analysisContent },
-            ] satisfies Message[],
-            response_format: {
-              type: "json_schema",
-              json_schema: {
-                name: "group_structure",
-                strict: true,
-                schema: {
-                  type: "object",
-                  properties: {
-                    title: { type: "string" },
-                    summary: { type: "string" },
-                    documentType: { type: "string", enum: ["textbook", "research", "manual", "report", "narrative", "reference", "other"] },
-                    chapters: {
-                      type: "array",
-                      items: {
-                        type: "object",
-                        properties: {
-                          id: { type: "string" },
-                          title: { type: "string" },
-                          order: { type: "integer" },
-                          topics: {
-                            type: "array",
-                            items: {
-                              type: "object",
-                              properties: {
-                                id: { type: "string" },
-                                title: { type: "string" },
-                                description: { type: "string" },
-                                order: { type: "integer" },
-                                subtopics: {
-                                  type: "array",
-                                  items: {
-                                    type: "object",
-                                    properties: {
-                                      id: { type: "string" },
-                                      title: { type: "string" },
-                                      description: { type: "string" },
-                                      order: { type: "integer" },
-                                    },
-                                    required: ["id", "title", "description", "order"],
-                                    additionalProperties: false,
-                                  },
-                                },
-                              },
-                              required: ["id", "title", "description", "order", "subtopics"],
-                              additionalProperties: false,
-                            },
-                          },
-                        },
-                        required: ["id", "title", "order", "topics"],
-                        additionalProperties: false,
-                      },
-                    },
-                    conceptMap: {
-                      type: "array",
-                      items: {
-                        type: "object",
-                        properties: {
-                          id: { type: "string" },
-                          label: { type: "string" },
-                          description: { type: "string" },
-                          type: { type: "string", enum: ["core", "sub", "related"] },
-                          connections: { type: "array", items: { type: "string" } },
-                        },
-                        required: ["id", "label", "description", "type", "connections"],
-                        additionalProperties: false,
-                      },
-                    },
-                    learningPath: {
-                      type: "array",
-                      items: {
-                        type: "object",
-                        properties: {
-                          step: { type: "integer" },
-                          title: { type: "string" },
-                          description: { type: "string" },
-                          topics: {
-                            type: "array",
-                            items: {
-                              type: "object",
-                              properties: {
-                                id: { type: "string" },
-                                title: { type: "string" },
-                              },
-                              required: ["id", "title"],
-                              additionalProperties: false,
-                            },
-                          },
-                        },
-                        required: ["step", "title", "description", "topics"],
-                        additionalProperties: false,
-                      },
-                    },
-                  },
-                  required: ["title", "summary", "documentType", "chapters", "conceptMap", "learningPath"],
-                  additionalProperties: false,
-                },
-              },
-            },
-          });
-
-          const rawContent = response.choices[0]?.message?.content;
-          if (!rawContent) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "AI 통합 분석 결과를 받지 못했습니다." });
-
-          let unifiedStructure: DocumentStructure;
-          try {
-            // Forge API가 객체로 반환하거나 마크다운 코드블록으로 반환할 수 있음
-            const parsed = typeof rawContent === "object"
-              ? rawContent as any
-              : JSON.parse((rawContent as string).replace(/^```(?:json)?\s*/i, "").replace(/\s*```\s*$/i, "").trim()) as any;
-            unifiedStructure = {
-              title: parsed.title || group.name,
-              summary: parsed.summary || "",
-              documentType: parsed.documentType || "other",
-              chapters: Array.isArray(parsed.chapters) ? parsed.chapters : [],
-              conceptMap: Array.isArray(parsed.conceptMap) ? parsed.conceptMap : [],
-              learningPath: Array.isArray(parsed.learningPath) ? parsed.learningPath : [],
-              keyConceptCards: Array.isArray(parsed.keyConceptCards) ? parsed.keyConceptCards : [],
-              timeline: [],
-              comparisonTables: [],
-              analysisCoverage: computeGroupCoverage(docTextLengths),
-            };
-          } catch {
-            throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "AI 통합 분석 결과를 파싱하지 못했습니다. 다시 시도해 주세요." });
-          }
-
-          await updateDocumentGroup(input.groupId, { analysisStatus: "done", structure: unifiedStructure });
-          return { success: true, structure: unifiedStructure };
+          await startGroupAnalysis(makeGroupDeps(ctx.user.id, group.name), input.groupId);
         } catch (e) {
+          console.error("[GROUP] 통합 분석 시작 실패:", e);
           await updateDocumentGroup(input.groupId, { analysisStatus: "error" });
-          throw e;
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "통합 분석을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요." });
+        }
+        // 서버도 바로 이어서 진행 (화면이 닫혀도 진행, 끊기면 화면이 이어받음)
+        driveGroupInBackground(ctx.user.id, group.name, input.groupId);
+        return { success: true };
+      }),
+
+    // 그룹 통합 분석 한 단계 실행 (화면이 완료될 때까지 이어서 호출)
+    analyzeStep: protectedProcedure
+      .input(z.object({ groupId: z.number() }))
+      .mutation(async ({ ctx, input }): Promise<GroupStepResult> => {
+        const group = await getDocumentGroupById(input.groupId);
+        if (!group || group.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "그룹을 찾을 수 없습니다." });
+        const deps = makeGroupDeps(ctx.user.id, group.name);
+        try {
+          const result = await runGroupAnalysisStep(deps, input.groupId);
+          if (result.status === "none" && group.analysisStatus === "analyzing") {
+            // 예전 방식 통합 분석이 끊겨 "분석 중"으로 남은 그룹 → 새 방식으로 다시 시작
+            await startGroupAnalysis(deps, input.groupId);
+            return { status: "analyzing", phase: "documents" };
+          }
+          return result;
+        } catch (e) {
+          console.error("[GROUP] analyzeStep 실패:", e);
+          const detail = e instanceof Error ? e.message : String(e);
+          const message = `통합 분석 단계를 실행하지 못했습니다. 잠시 후 다시 시도해 주세요. (${detail.slice(0, 200)})`;
+          try {
+            await updateDocumentGroup(input.groupId, { analysisStatus: "error" });
+            await deps.store.updateJob(groupJobKey(input.groupId), { phase: "error", lastError: message, leaseUntil: null });
+          } catch {
+            /* DB 자체가 안 되면 화면의 연속 오류 처리에 맡긴다 */
+          }
+          return { status: "error", error: message };
         }
       }),
      // 통합 분석 구조 선택 확정 (고정)

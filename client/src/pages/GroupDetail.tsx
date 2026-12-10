@@ -7,6 +7,7 @@ import React, { useState } from "react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
 import AnalysisCoverageNotice from "@/components/AnalysisCoverageNotice";
+import { useGroupAnalysisDriver } from "@/hooks/useAnalysisDriver";
 import {
   Folder, ChevronRight,
   AlertCircle, CheckCircle2, Lock, GitBranch, Map, Route,
@@ -67,9 +68,11 @@ export default function GroupDetail() {
   const [groupPreviewStructure, setGroupPreviewStructure] = useState<"tree" | "conceptMap" | "learningPath" | null>(null);
 
   const analyzeGroupMutation = trpc.group.analyze.useMutation({
-    onSuccess: () => { refetch(); toast.success("통합 분석이 완료되었습니다."); },
+    onSuccess: () => { refetch(); toast.success("통합 분석을 시작했습니다. 문서별 분석 후 통합 구조를 만듭니다."); },
     onError: (e) => toast.error(e.message),
   });
+  // 통합 분석(문서별 단계 분석 → 구조 병합)을 완료될 때까지 이어서 실행 (서버도 스스로 진행)
+  useGroupAnalysisDriver(groupId, isAuthenticated && groupDetail?.analysisStatus === "analyzing", () => { refetch(); });
   const setGroupStructureMutation = trpc.group.setGroupStructure.useMutation({
     onSuccess: () => { refetch(); setGroupPreviewStructure(null); },
     onError: (e) => toast.error(e.message),
@@ -262,7 +265,13 @@ export default function GroupDetail() {
                   <div className="flex items-center gap-3">
                     <span className="pm-label">{groupDetail.documents?.length ?? 0}개 문서</span>
                     <span className={`pm-badge ${groupDetail.analysisStatus === "done" ? "pm-badge-green" : "pm-badge-gray"}`}>
-                      {groupDetail.analysisStatus === "done" ? "분석 완료" : "미분석"}
+                      {groupDetail.analysisStatus === "done"
+                        ? "분석 완료"
+                        : groupDetail.analysisStatus === "analyzing"
+                          ? "분석 중"
+                          : groupDetail.analysisStatus === "error"
+                            ? "분석 실패"
+                            : "미분석"}
                     </span>
                   </div>
                 </>
@@ -296,14 +305,42 @@ export default function GroupDetail() {
                 </div>
               )}
 
-              {/* 분석 중 */}
-              {(analyzeGroupMutation.isPending || groupDetail.analysisStatus === "analyzing") && (
-                <div className="pm-card p-10 text-center">
-                  <div className="w-6 h-6 border-2 border-t-transparent rounded-full animate-spin mx-auto mb-3" style={{ borderColor: "var(--pm-indigo)", borderTopColor: "transparent" }} />
-                  <p className="text-sm font-semibold mb-1">그룹 내 문서를 통합 분석 중...</p>
-                  <p className="text-xs text-[#A3A3A3]">AI가 모든 문서를 함께 분석하고 있습니다. 잠시 기다려주세요.</p>
+              {/* 통합 분석 오류 */}
+              {groupDetail.analysisStatus === "error" && !analyzeGroupMutation.isPending && (
+                <div className="pm-card p-5 mb-4 border border-red-200 bg-red-50">
+                  <p className="text-sm font-semibold text-red-700 mb-1">통합 분석 중 오류가 발생했습니다.</p>
+                  {(groupDetail as any).analysisError && (
+                    <p className="text-xs text-red-600 leading-relaxed mb-3">{(groupDetail as any).analysisError}</p>
+                  )}
+                  <button
+                    onClick={() => analyzeGroupMutation.mutate({ groupId })}
+                    className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors"
+                  >
+                    통합 분석 다시 시도
+                  </button>
                 </div>
               )}
+
+              {/* 분석 중 — 문서별 분석 → 통합 구조 생성 진행 표시 */}
+              {(analyzeGroupMutation.isPending || groupDetail.analysisStatus === "analyzing") && (() => {
+                const groupDocs = (groupDetail.documents ?? []) as any[];
+                const docsTotal = groupDocs.length;
+                const docsDone = groupDocs.filter((d) => d.analysisStatus === "done" && !!d.structure).length;
+                const merging = docsTotal > 0 && docsDone === docsTotal;
+                return (
+                  <div className="pm-card p-10 text-center">
+                    <div className="w-6 h-6 border-2 border-t-transparent rounded-full animate-spin mx-auto mb-3" style={{ borderColor: "var(--pm-indigo)", borderTopColor: "transparent" }} />
+                    <p className="text-sm font-semibold mb-1">
+                      {merging ? "통합 구조를 만드는 중..." : `문서별 분석 중 (${docsDone}/${docsTotal})`}
+                    </p>
+                    <p className="text-xs text-[#A3A3A3]">
+                      {merging
+                        ? "각 문서의 목차와 개념을 하나의 학습 구조로 합치고 있습니다."
+                        : "각 문서의 학습 구조를 먼저 분석한 뒤 하나로 합칩니다. 이미 분석된 문서는 다시 분석하지 않습니다."}
+                    </p>
+                  </div>
+                );
+              })()}
 
               {/* 분석 완료 */}
               {!!groupDetail.structure && !analyzeGroupMutation.isPending && groupDetail.analysisStatus !== "analyzing" && (() => {

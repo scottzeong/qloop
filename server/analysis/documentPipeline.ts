@@ -23,7 +23,8 @@ import { DOC_ANALYSIS_CHAR_LIMIT } from "../../shared/analysisCoverage";
 export type StructurePartKind = "tree" | "concepts" | "path";
 export const STRUCTURE_PARTS: StructurePartKind[] = ["tree", "concepts", "path"];
 
-export type AnalysisPhase = "extract" | "structure" | "done" | "error";
+/** documents·merge는 그룹 통합 분석(groupPipeline)에서만 쓴다 */
+export type AnalysisPhase = "extract" | "structure" | "done" | "error" | "documents" | "merge";
 
 export type AnalysisMeta = {
   sourceChars: number;

@@ -9,8 +9,9 @@ import { TRPCError } from "@trpc/server";
 import { router, protectedProcedure } from "../_core/trpc";
 import { invokeLLM } from "../_core/llm";
 import { getDb } from "../db";
-import { documents } from "../../drizzle/schema";
-import { eq } from "drizzle-orm";
+import { documentChunks, documents } from "../../drizzle/schema";
+import { asc, eq } from "drizzle-orm";
+import { DOC_ANALYSIS_CHAR_LIMIT } from "../../shared/analysisCoverage";
 import { storageGetSignedUrl } from "../storage";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -94,13 +95,12 @@ export interface CriticalThinkingAnalysis {
 
 // ─── 텍스트 전처리 ────────────────────────────────────────────────────────────
 
-const MAX_TEXT = 16000;
+// 학습 구조 분석과 같은 범위(앞 DOC_ANALYSIS_CHAR_LIMIT자)를 빠짐없이 쓴다.
+// (예전에는 16,000자만 쓰면서 앞 70% + 뒤 30%만 남기고 중간을 버렸다 — 설계서 1b)
+const MAX_TEXT = DOC_ANALYSIS_CHAR_LIMIT;
 
 function truncateText(text: string): string {
-  if (text.length <= MAX_TEXT) return text;
-  const head = text.slice(0, Math.floor(MAX_TEXT * 0.7));
-  const tail = text.slice(-Math.floor(MAX_TEXT * 0.3));
-  return head + "\n\n[... 중간 내용 생략 ...]\n\n" + tail;
+  return text.length <= MAX_TEXT ? text : text.slice(0, MAX_TEXT);
 }
 
 // ─── LLM 호출 헬퍼 ───────────────────────────────────────────────────────────
@@ -255,6 +255,28 @@ async function updateContextaProgress(
 
 // ─── 텍스트 추출 (문서 타입별) ───────────────────────────────────────────────
 
+/**
+ * CONTEXTA 분석 텍스트: 학습 구조 분석 때 저장한 원문 청크(앞 25,000자)를 그대로 쓴다.
+ * 청크가 없는 예전 문서만 파일을 다시 추출한다.
+ */
+async function loadContextaText(doc: { id: number; fileType: string; storageUrl: string; storageKey: string }): Promise<string> {
+  try {
+    const db = await getDb();
+    if (db) {
+      const chunks = await db
+        .select({ text: documentChunks.text })
+        .from(documentChunks)
+        .where(eq(documentChunks.documentId, doc.id))
+        .orderBy(asc(documentChunks.idx));
+      if (chunks.length > 0) return chunks.map((c) => c.text).join("");
+    }
+  } catch (e) {
+    console.warn("[contexta] 저장된 청크를 읽지 못해 원문을 다시 추출합니다:", e);
+  }
+  const text = await extractDocumentText(doc);
+  return text.slice(0, DOC_ANALYSIS_CHAR_LIMIT);
+}
+
 async function extractDocumentText(doc: {
   fileType: string;
   storageUrl: string;
@@ -347,7 +369,7 @@ export const contextaRouter = router({
       // 백그라운드 실행
       (async () => {
         try {
-          const text = await extractDocumentText(doc);
+          const text = await loadContextaText(doc);
 
           const analysis: ContextaAnalysis = {
             contentAnalysis: null,

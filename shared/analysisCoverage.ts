@@ -41,6 +41,27 @@ export function computeGroupCoverage(textLengths: number[]): AnalysisCoverage {
   return buildAnalysisCoverage(source, Math.min(perDocAnalyzed, GROUP_COMBINED_CHAR_LIMIT));
 }
 
+/**
+ * 그룹(문서별 구조 병합 방식): 각 문서의 분석 범위를 합산한다.
+ * 범위 정보가 없는 문서(예전 방식 분석)가 하나라도 있으면 null (정확한 합계를 알 수 없음).
+ */
+export function sumCoverages(list: Array<AnalysisCoverage | null | undefined>): AnalysisCoverage | null {
+  if (list.length === 0) return null;
+  let source = 0;
+  let analyzed = 0;
+  for (const c of list) {
+    if (!c) return null;
+    source += c.sourceChars;
+    analyzed += c.analyzedChars;
+  }
+  return buildAnalysisCoverage(source, analyzed);
+}
+
+/** 구조 JSON에서 분석 범위를 읽는다 (없거나 형식이 틀리면 null) */
+export function readAnalysisCoverage(structure: unknown): AnalysisCoverage | null {
+  return readCoverage(structure);
+}
+
 export type CoverageScope = "document" | "group";
 
 export type CoverageInfo =
@@ -90,7 +111,7 @@ export function describeAnalysisCoverage(structure: unknown, scope: CoverageScop
   const percent = Math.min(99, Math.max(1, raw));
   const workaround =
     scope === "group"
-      ? `그룹 분석은 문서당 ${fmt(GROUP_DOC_CHAR_LIMIT)}자, 합계 ${fmt(GROUP_COMBINED_CHAR_LIMIT)}자까지만 반영합니다. 긴 문서는 나눠서 따로 올리고 그룹에는 짧은 문서를 묶는 것을 권장합니다.`
+      ? `그룹 안의 각 문서는 앞 ${fmt(DOC_ANALYSIS_CHAR_LIMIT)}자까지 분석됩니다. 긴 문서는 ${fmt(DOC_ANALYSIS_CHAR_LIMIT)}자 이하로 나눠서 그룹에 올려 주세요.`
       : `긴 자료는 ${fmt(DOC_ANALYSIS_CHAR_LIMIT)}자 이하로 나눠 문서를 따로 올리면 전체를 학습할 수 있습니다.`;
 
   return {

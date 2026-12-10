@@ -9,28 +9,25 @@ const MAX_CONSECUTIVE_ERRORS = 30;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * 문서 구조 분석을 끝날 때까지 단계별로 이어서 실행한다 (설계서 3.8 / 1a).
- *
- * 서버는 분석을 30초 제한 안에 끝나는 작은 단계로 나눠 두었고(document.analyzeStep),
- * 이 훅이 active인 동안 단계를 반복 호출한다.
+ * 서버의 단계 실행 엔드포인트를 완료될 때까지 반복 호출한다.
  *  - "analyzing": 바로 다음 단계 호출
- *  - "busy"     : 다른 탭이나 요청이 처리 중 → 잠시 후 다시 시도
- *  - "done" / "error" / "none": 멈춤 ("none"은 단계 작업이 없는 예전 방식 분석)
- * 화면을 닫으면 멈추지만, 진행 상태는 서버에 남아 다시 열면 이어서 분석한다.
+ *  - "busy"     : 다른 탭·요청(또는 서버 백그라운드)이 처리 중 → 잠시 후 다시 시도
+ *  - "done" / "error" / "none": 멈춤
+ * 화면을 닫으면 멈추지만, 진행 상태는 서버에 남고 서버도 스스로 이어서 진행한다.
  */
-export function useAnalysisDriver(
-  documentId: number | null | undefined,
+function useStepLoop(
+  runStep: () => Promise<unknown>,
+  key: number | null | undefined,
   active: boolean,
   onProgress?: () => void
 ) {
-  const stepMutation = trpc.document.analyzeStep.useMutation();
-  const mutateRef = useRef(stepMutation.mutateAsync);
-  mutateRef.current = stepMutation.mutateAsync;
+  const runRef = useRef(runStep);
+  runRef.current = runStep;
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
 
   useEffect(() => {
-    if (!active || !documentId) return;
+    if (!active || !key) return;
     let cancelled = false;
 
     (async () => {
@@ -38,7 +35,7 @@ export function useAnalysisDriver(
       while (!cancelled) {
         let status: string;
         try {
-          const result = (await mutateRef.current({ documentId })) as { status: string };
+          const result = (await runRef.current()) as { status?: string } | undefined;
           status = result?.status ?? "none";
           consecutiveErrors = 0;
         } catch {
@@ -62,5 +59,25 @@ export function useAnalysisDriver(
     return () => {
       cancelled = true;
     };
-  }, [documentId, active]);
+  }, [key, active]);
+}
+
+/** 문서 구조 분석을 완료될 때까지 이어서 실행한다 (설계서 3.8 / 1a) */
+export function useAnalysisDriver(
+  documentId: number | null | undefined,
+  active: boolean,
+  onProgress?: () => void
+) {
+  const step = trpc.document.analyzeStep.useMutation();
+  useStepLoop(() => step.mutateAsync({ documentId: documentId as number }), documentId, active, onProgress);
+}
+
+/** 그룹 통합 분석(문서별 분석 → 구조 병합)을 완료될 때까지 이어서 실행한다 (설계서 3.8.4 / 1b) */
+export function useGroupAnalysisDriver(
+  groupId: number | null | undefined,
+  active: boolean,
+  onProgress?: () => void
+) {
+  const step = trpc.group.analyzeStep.useMutation();
+  useStepLoop(() => step.mutateAsync({ groupId: groupId as number }), groupId, active, onProgress);
 }
