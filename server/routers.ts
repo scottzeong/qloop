@@ -533,6 +533,8 @@ function runLegacyAnalysisInBackground(doc: AnalysisDocument, userId: number) {
 async function beginDocumentAnalysis(doc: AnalysisDocument, userId: number): Promise<{ mode: "staged" | "legacy" }> {
   try {
     await startAnalysis(makeAnalysisDeps(userId), doc.id);
+    // 화면에만 맡기지 않고 서버도 바로 이어서 진행한다 (배포 직후 예전 화면, 화면이 닫힌 경우 대비)
+    driveAnalysisInBackground(userId, doc.id);
     return { mode: "staged" };
   } catch (e) {
     console.warn("[ANALYZE] 단계 분석을 시작하지 못해 예전 방식으로 진행합니다:", e);
@@ -540,6 +542,35 @@ async function beginDocumentAnalysis(doc: AnalysisDocument, userId: number): Pro
     runLegacyAnalysisInBackground(doc, userId);
     return { mode: "legacy" };
   }
+}
+
+/** 서버 백그라운드 진행에 쓰는 시간 (함수 제한 30초 안에서 새 단계를 시작하지 않는 기준) */
+const BACKGROUND_DRIVE_MS = 25_000;
+
+/**
+ * 응답 후 서버에서 단계를 이어서 실행한다 (최선 노력).
+ * - 대부분 이것만으로 추출 → 구조 분석이 끝난다 (예전 방식과 같은 소요 시간)
+ * - 함수가 도중에 종료되면 리스가 만료된 뒤 화면(useAnalysisDriver)이 이어받는다
+ * - 화면과 동시에 돌아도 리스 때문에 같은 단계를 두 번 처리하지 않는다
+ */
+function driveAnalysisInBackground(userId: number, documentId: number) {
+  const deps = makeAnalysisDeps(userId);
+  const deadline = Date.now() + BACKGROUND_DRIVE_MS;
+  (async () => {
+    try {
+      while (Date.now() < deadline) {
+        const result = await runAnalysisStep(deps, documentId);
+        if (result.status === "analyzing") continue;
+        if (result.status === "busy") {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          continue;
+        }
+        break;
+      }
+    } catch (e) {
+      console.warn("[ANALYZE] 백그라운드 진행 중단(화면이 이어받음):", e);
+    }
+  })();
 }
 
 /** 단계 분석 작업이 없는데 "분석 중"으로 이 시간 이상 멈춰 있으면 중단된 것으로 본다 (예전 방식의 끊긴 분석 복구) */
@@ -1800,9 +1831,16 @@ Return ONLY valid JSON matching the schema exactly.`;
         try {
           result = await runAnalysisStep(makeAnalysisDeps(ctx.user.id), input.documentId);
         } catch (e) {
-          // 저장소 오류 등 예상치 못한 실패: 화면이 잠시 후 다시 시도하도록 busy로 응답
+          // 예상치 못한 서버 오류는 "처리 중"으로 숨기지 않고 오류로 알린다 (재시도 버튼 표시)
           console.error("[ANALYZE] analyzeStep 실패:", e);
-          return { status: "busy" };
+          const detail = e instanceof Error ? e.message : String(e);
+          const message = `분석 단계를 실행하지 못했습니다. 잠시 후 '분석 재시도'를 눌러 주세요. (${detail.slice(0, 200)})`;
+          try {
+            await updateDocumentAnalysis(input.documentId, "error", undefined, undefined, "error", message);
+          } catch {
+            /* DB 자체가 안 되면 화면의 연속 오류 처리에 맡긴다 */
+          }
+          return { status: "error", error: message };
         }
 
         // 단계 작업이 없는데 오래 "분석 중"이면 예전 방식 분석이 끊긴 것 → 재시도할 수 있게 오류로 전환
