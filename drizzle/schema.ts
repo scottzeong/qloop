@@ -12,6 +12,7 @@ import {
   bigint,
   index,
   primaryKey,
+  uniqueIndex,
 } from "drizzle-orm/mysql-core";
 
 export const users = mysqlTable("users", {
@@ -472,3 +473,26 @@ export const learningObjectiveJobs = mysqlTable(
   (t) => ({ pk: primaryKey({ columns: [t.ownerType, t.ownerId] }) })
 );
 export type LearningObjectiveJob = typeof learningObjectiveJobs.$inferSelect;
+
+// 학습자별 숙달 상태 (설계서 2b) — 학습 단위당 1행. 학습목표 행 ID 목록이 바뀌면(재생성) 새로 시작한다
+export const learnerMasteryStates = mysqlTable(
+  "learnerMasteryStates",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    userId: int("userId").notNull(),
+    ownerType: varchar("ownerType", { length: 16 }).notNull(), // document | group
+    ownerId: int("ownerId").notNull(),
+    unitId: varchar("unitId", { length: 191 }).notNull(),
+    version: int("version").notNull(),
+    objectiveIdsJson: json("objectiveIdsJson").notNull(), // 이 상태가 기준으로 삼은 learningObjectives.id 목록
+    statesJson: json("statesJson").notNull(), // { [objectiveRowId]: ObjectiveState }
+    synthesisJson: json("synthesisJson"),
+    topicStatus: varchar("topicStatus", { length: 24 }).default("in_progress").notNull(),
+    resetCount: int("resetCount").default(0).notNull(),
+    masteredAt: timestamp("masteredAt"),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  },
+  (t) => ({ unitKey: uniqueIndex("learnerMasteryStates_unit_uq").on(t.userId, t.ownerType, t.ownerId, t.unitId) })
+);
+export type LearnerMasteryState = typeof learnerMasteryStates.$inferSelect;

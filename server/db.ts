@@ -9,6 +9,7 @@ import {
   documentAnalysisJobs,
   learningObjectives,
   learningObjectiveJobs,
+  learnerMasteryStates,
   learningSessions,
   sessionMessages,
   InsertDocument,
@@ -92,6 +93,24 @@ export async function runStartupMigrations() {
       \`lastError\` text NULL,
       \`updatedAt\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (\`ownerType\`, \`ownerId\`)
+    )`,
+    `CREATE TABLE IF NOT EXISTS \`learnerMasteryStates\` (
+      \`id\` int NOT NULL AUTO_INCREMENT,
+      \`userId\` int NOT NULL,
+      \`ownerType\` varchar(16) NOT NULL,
+      \`ownerId\` int NOT NULL,
+      \`unitId\` varchar(191) NOT NULL,
+      \`version\` int NOT NULL,
+      \`objectiveIdsJson\` json NOT NULL,
+      \`statesJson\` json NOT NULL,
+      \`synthesisJson\` json NULL,
+      \`topicStatus\` varchar(24) NOT NULL DEFAULT 'in_progress',
+      \`resetCount\` int NOT NULL DEFAULT 0,
+      \`masteredAt\` timestamp NULL,
+      \`createdAt\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      \`updatedAt\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (\`id\`),
+      UNIQUE KEY \`learnerMasteryStates_unit_uq\` (\`userId\`, \`ownerType\`, \`ownerId\`, \`unitId\`)
     )`,
   ];
   for (const query of creates) {
@@ -354,6 +373,7 @@ export async function deleteGroupAnalysisArtifacts(groupId: number) {
     await db.delete(documentAnalysisJobs).where(eq(documentAnalysisJobs.documentId, -Math.abs(groupId)));
     await db.delete(learningObjectives).where(and(eq(learningObjectives.ownerType, "group"), eq(learningObjectives.ownerId, groupId)));
     await db.delete(learningObjectiveJobs).where(and(eq(learningObjectiveJobs.ownerType, "group"), eq(learningObjectiveJobs.ownerId, groupId)));
+    await db.delete(learnerMasteryStates).where(and(eq(learnerMasteryStates.ownerType, "group"), eq(learnerMasteryStates.ownerId, groupId)));
   } catch (e) {
     console.warn("[DB] 그룹 분석 작업/학습목표 삭제 실패(무시):", e);
   }
@@ -372,6 +392,9 @@ export async function deleteAnalysisArtifacts(documentIds: number[]) {
     await db
       .delete(learningObjectiveJobs)
       .where(and(eq(learningObjectiveJobs.ownerType, "document"), inArray(learningObjectiveJobs.ownerId, documentIds)));
+    await db
+      .delete(learnerMasteryStates)
+      .where(and(eq(learnerMasteryStates.ownerType, "document"), inArray(learnerMasteryStates.ownerId, documentIds)));
   } catch (e) {
     console.warn("[DB] 분석 청크/작업 삭제 실패(무시):", e);
   }

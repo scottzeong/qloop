@@ -369,6 +369,7 @@ Planner가 정한 `{LO, 수준, 유형}`을 받아 **질문 문장만** 만든�
 | `documentChunks` | `id`, `documentId`, `idx`, `text`, `charStart`, `charEnd`, `headingPath`, `outlineJson`(map 결과), `status`(`pending`/`done`/`error`), `attempts` |
 | `learningObjectives` | `id`, `ownerType`(document\|group), `ownerId`, `topicId`, `order`, `title`, `statement`, `importance`, `sourceChunkIdsJson`, `rubricJson`, `version`, `status`(draft\|approved) |
 | `learnerObjectiveStates` | `learnerId`, `objectiveId`, `levelStatesJson`(수준별 `status/attempts/bestCoverage`), `openMisconceptionsJson`, `masteredAt`, `resetCount`, `updatedAt` — (learnerId, objectiveId) 유일 |
+| `learnerMasteryStates` *(2b 구현 — `learnerObjectiveStates` 대체)* | `userId`, `ownerType`, `ownerId`, `unitId`(유일 키), `version`, `objectiveIdsJson`(기준이 된 학습목표 행 ID), `statesJson`(목표별 수준 상태), `synthesisJson`, `topicStatus`, `resetCount`, `masteredAt`. **학습 단위당 1행**으로 한 턴의 갱신이 한 번의 쓰기로 끝난다. 학습목표가 다시 생성되어 행 ID 목록이 바뀌면 이전 상태는 다른 목표에 대한 것이므로 새로 시작(초기화 횟수는 유지) |
 
 **기존 테이블 변경**
 
@@ -380,6 +381,8 @@ Planner가 정한 `{LO, 수준, 유형}`을 받아 **질문 문장만** 만든�
 | `learningSessions` | `masteryMode`(0\|1), `topicStatus`(`in_progress`\|`mastered`\|`completed_with_gaps`), `pausedAt`. *(후속 옵션용, 1차 범위 밖: `sessionMode`(`full`\|`time_budget`\|`quick_check`), `budgetJson`, 토픽 상태 `budget_limited`)* — 세션 `status`의 `paused` 값은 이미 존재 |
 | `documents` | *(1a에서 추가 — 0단계는 `structure` JSON의 `analysisCoverage`로 대체)* `sourceCharCount`, `analyzedCharCount`, `analysisProgressJson`(`phase`, `done`, `total`, `attempts`, `leaseUntil`). *(후속: `analysisCoverageJson`)* — `analysisStatus`/`analysisStep` 기존 enum은 유지 |
 | `documentGroups` | 그룹 분석 진행 상태도 같은 방식(`analysisProgressJson`)으로 저장 |
+
+> 2b 메모: 질문 유형↔수준 매핑은 1차로 코드 상수(`planner.ts`의 `LEVEL_QUESTION_TYPES`)로 두고 `questionTypes.cognitiveLevel` 컬럼은 4단계(관리자 정책)에서 추가한다. 기존 6차원 점수(프로필용)는 숙달 평가 출력에 함께 받아 답변당 AI 호출 2회를 유지한다.
 
 **신규 서버 모듈** (`server/mastery/`)
 
@@ -443,7 +446,7 @@ Planner가 정한 `{LO, 수준, 유형}`을 받아 **질문 문장만** 만든�
 | **1a. 단계적 문서 분석 (A안, 축소)** | 2026-12-10 결정에 따라 **문서당 25,000자 상한 유지**. 원문 청크 저장(`documentChunks`), 단계 실행(`analyzeStep`: extract → structure, 3개 호출 병렬·끝난 결과 즉시 저장), 리스·시도 횟수·재개, 토픽↔청크 연결(`sourceChunkIdx`), 업로드 3MB 제한, 운영 시작 시 테이블 자동 생성 | 각 요청이 30초 안에서 끝나고 끊겨도 이어서 분석, 이후 1c·질문 근거용 원문 확보 | 오케스트레이터 단위 테스트(리스·재시도·부분 결과·입력 오류·시간 초과) 통과, 25,000자 샘플 운영 확인 | **구현됨 (2026-12-10)** |
 | **1b. 그룹·CONTEXTA 연동** | 그룹: 원문 합치기(문서당 30,000·합계 60,000자) 폐기 → 각 문서를 1a 단계 분석(동시 2개, 분석된 문서는 재사용) 후 **구조 개요를 병합**(통합 목차+개념 → 다음 요청에서 학습 경로), 리스·재시도·서버 백그라운드·화면 이어받기, 그룹 토픽↔문서·청크 연결(`sources`), 분석 범위는 문서별 합산. CONTEXTA: 16,000자 앞70%+뒤30% → 저장된 청크(앞 25,000자 전체) 사용 | 그룹 합계 상한 제거, 그룹 분석이 요청당 30초 안에서 진행, 심층 분석이 중간 구간까지 반영 | 그룹 오케스트레이터 단위 테스트 11개, 그룹 개요·연결 8개 통과 | **구현됨 (2026-12-10)** |
 | **1c. LO·루브릭 생성** | 학습 세션을 시작할 때 **그 학습 단위**(확정 구조 기준:(트리=주제, 개념 맵=개념, 학습 경로=단계의 첫 주제; unitId = 세션 시작 topicId)의 학습목표·루브릭 생성 → 코드 게이트 → **별도 요청에서 AI 점검** → 자동 승인, 실패 사유를 붙여 최대 3회 생성 후 대체(fallback). 요청당 4개 단위·AI 호출 1회씩, 리스·서버 백그라운드·화면 이어받기. 구조 확정 시 일괄 생성·예전 문서 백필은 하지 않음. 청크를 목표 길이로 고르게 분할 | 토픽마다 승인된 LO, 진행·완료·오류 표시 | 오케스트레이터 단위 테스트 11, 단위 목록 9, 게이트 8 통과. 1차 통과율·대체 비율은 배포 후 실측 | **구현됨 (2026-12-10, 커밋 전)** |
-| **2. 숙달 엔진** | `rules.ts`, `planner.ts`(순수 함수 + 테스트), 평가·질문 생성 모듈, `sendMessage` 숙달 분기, 상태 저장, **세션 상한·일시중지/재개·상태 초기화**(3.11) | 서버가 판정하는 학습 세션 | 시뮬레이션 하네스(8장) 전 시나리오 통과 (중간 이탈형 포함) | 6~8일. **2a(rules·planner 순수 함수 + 결정적 페르소나 시뮬레이션 테스트 42개) 구현됨 (2026-12-10)** |
+| **2. 숙달 엔진** | `rules.ts`, `planner.ts`(순수 함수 + 테스트), 평가·질문 생성 모듈, `sendMessage` 숙달 분기, 상태 저장, **세션 상한·일시중지/재개·상태 초기화**(3.11) | 서버가 판정하는 학습 세션 | 시뮬레이션 하네스(8장) 전 시나리오 통과 (중간 이탈형 포함) | 6~8일. **2a(rules·planner 순수 함수 + 결정적 페르소나 시뮬레이션 테스트 42개) 구현됨 (2026-12-10)**, **2b(평가·질문 생성 모듈, 학습자 숙달 상태 테이블·저장소, 테스트 21개) 구현됨 (2026-12-10)** |
 | **3. 화면·리포트** | LO 사이드바, **진행 칸(k/N)과 예상 질문 수 범위**, **나중에 이어하기/이어하기/종료 확인창**, 완료 매트릭스, `getReport` 교체, 복습 알림을 LO 단위로 | 학습자가 기준과 남은 분량을 볼 수 있는 UI | 수동 시나리오 점검 + 화면 회귀 확인 | 4~5일 |
 | **4. 정책·관리** | 관리자 정책을 Planner/규칙에 연결, LO **읽기 전용 열람**(자동 승인의 사후 확인 채널). 수정 기능은 후속 과제 | 설정이 실제로 동작 | 정책 변경이 동일 입력에서 판정/유형 선택을 바꿈 | 2~3일 |
 | **5. 보정(상시)** | 사람 라벨 데이터로 평가 정확도 측정, θ·프롬프트 조정, **예상 질문 수 계수(×1.3)·세션 상한 보정** | 보정 리포트 | 합의율 목표 달성 (8장) | 지속 |
@@ -620,3 +623,4 @@ LLM 평가의 신뢰도는 규칙과 별개로 **사람 라벨과 비교**해 �
 | 2026-12-10 | **1c 수정**: 첫 실측(48개 중 44개 대체, 7분)의 원인인 검사 규칙 오류 4건 수정, 대체 사유 구분, 생성 시점을 학습 시작 시 그 단위만으로 변경(결정 9 변경), 확정 화면은 준비된 단위 수만 표시 |
 | 2026-12-10 | **1c 2차 수정**(5개 단위 실측: 첫 통과 2, 재시도 후 통과 1, 대체 1, 점검 대기 1): 개수 하한을 분량 기준 3개에서 2개로 완화(조각에 이웃 주제가 섞여 좁은 주제가 반려됨, 권장 범위는 프롬프트 안내로만), 생성 규칙 버전 3, 학습 화면을 일찍 떠나 남은 단위는 문서 화면에서 이어서 마무리, 대체 단위 수 표시 |
 | 2026-12-10 | **2a 구현**: `server/mastery/rules.ts`(커버리지·통과·상태 전이·근거 인용 검사·오개념·기준 오류·진행 칸), `planner.ts`(확인→재질문→수평 스윕→통합→복습→완료, 세션 상한 일시중지, 유형 선택). 테스트 42개(경계값, 상태 전이, 스윕 순서, 유형 매핑, 숙련자·회피형·오개념·근거 날조·판정 보류·재개 시뮬레이션). 3.3에 구현 세부 기록 |
+| 2026-12-10 | **2b 구현**: `evaluate.ts`(체크포인트별 met/partial/missed/invalid + 답변 인용 근거 + 오개념 + 확신도 + 한 문장 피드백 + 6차원 점수, 답변은 데이터로 격리, 형식 오류 시 1회 재시도 후 null), `generate.ts`(수준·상황·유형 지침과 숨은 체크포인트로 질문 1개, 문서 언급·복수 질문 거부, 1회 재시도 후 수준별 기본 질문), `store.ts` + `learnerMasteryStates` 테이블(단위당 1행, 시작 시 자동 생성, 문서·그룹 삭제 시 함께 삭제). 재시도는 마감 시각 전에만 |
