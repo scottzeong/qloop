@@ -149,6 +149,31 @@ export function resolveSourcesByTitle(
   return out;
 }
 
+/**
+ * 학습 단위가 다루는 원문 분량 추정: 단위가 가리키는 조각마다 (조각 글자 수 ÷ 그 조각을 가리키는 단위 수)의 합.
+ * 조각 하나에 주제 여러 개가 들어 있는 구조에서 단위의 몫을 어림한다.
+ */
+export function estimateUnitChars(
+  sources: UnitSource[],
+  allUnits: Pick<LearningUnit, "sources">[],
+  chunksByDoc: Map<number, Array<{ idx: number; text: string }>>
+): number {
+  const share = new Map<string, number>();
+  for (const u of allUnits) {
+    for (const s of u.sources) for (const idx of Array.from(new Set(s.chunkIdx))) share.set(`${s.documentId}:${idx}`, (share.get(`${s.documentId}:${idx}`) ?? 0) + 1);
+  }
+  let total = 0;
+  for (const s of sources) {
+    const chunks = chunksByDoc.get(s.documentId) ?? [];
+    for (const idx of Array.from(new Set(s.chunkIdx))) {
+      const chunk = chunks.find((c) => c.idx === idx);
+      if (!chunk) continue;
+      total += chunk.text.length / Math.max(1, share.get(`${s.documentId}:${idx}`) ?? 1);
+    }
+  }
+  return Math.round(total);
+}
+
 export type SourceKey = { key: string; documentId: number; chunkIdx: number };
 
 /**

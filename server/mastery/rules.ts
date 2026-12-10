@@ -47,6 +47,8 @@ export type MasteryPolicy = {
   capFactor: number;
   /** 예상 질문 수 계수 (검증 전 가정값) */
   expectedFactor: number;
+  /** 단원 첫 질문을 단원 전체의 기존 지식을 묻는 진단용 도입 질문으로 (설계서 3.4) */
+  diagnostic: boolean;
 };
 
 export const DEFAULT_MASTERY_POLICY: MasteryPolicy = {
@@ -58,6 +60,7 @@ export const DEFAULT_MASTERY_POLICY: MasteryPolicy = {
   maxQuestionsPerSession: 60,
   capFactor: 2.5,
   expectedFactor: 1.3,
+  diagnostic: true,
 };
 
 export type Importance = "core" | "supporting";
@@ -150,7 +153,7 @@ export function judge(
   return { coverage, criticalMissed, scored: scoredCps.length, passed };
 }
 
-export type AnswerMode = "confirm" | "remediate" | "sweep" | "review" | "synthesis";
+export type AnswerMode = "confirm" | "remediate" | "sweep" | "review" | "synthesis" | "diagnostic";
 export type AnswerOutcome = "passed" | "failed" | "gap" | "inconclusive" | "skipped";
 
 /**
@@ -255,6 +258,56 @@ export function applySynthesisAnswer(args: {
     openMisconceptions: (args.evaluation.misconceptions ?? []).length,
   });
   return { state: { status: "answered", passed: j.passed, coverage: j.coverage }, demoted };
+}
+
+/**
+ * 진단용 도입 질문 답변 반영 (설계서 3.4). 단원 전체를 넓게 묻는 첫 질문의 답을 모든 학습목표의 L1 기준에 비춘다.
+ * 대상 체크포인트는 "학습목표ID:체크포인트ID". 근거를 가지고 드러난 부분(met/partial)만 누적하고,
+ * 시도 횟수·오개념은 기록하지 않는다(감점 없음). 반영 결과 L1 기준을 넘은 목표는 L1 통과 → 기초 질문을 건너뛴다.
+ * 평가 확신도가 낮으면 아무것도 반영하지 않는다.
+ */
+export function applyDiagnosticAnswer(args: {
+  objectives: MasteryObjective[];
+  states: Record<string, ObjectiveState>;
+  evaluation: Evaluation;
+  answer: string;
+  policy?: MasteryPolicy;
+}): { states: Record<string, ObjectiveState>; credited: string[]; demoted: string[]; coverage: number } {
+  const policy = args.policy ?? DEFAULT_MASTERY_POLICY;
+  const { results, demoted } = demoteUnsupported(args.evaluation.results, args.answer);
+  const byId = new Map(results.map((r) => [r.id, r]));
+  const all: Checkpoint[] = args.objectives.flatMap((o) => o.rubric.L1.map((c) => ({ ...c, id: `${o.id}:${c.id}` })));
+  const overall = judge(all, (id) => {
+    const s = byId.get(id)?.status;
+    return s === "met" || s === "partial" || s === "missed" ? s : undefined;
+  }, policy.theta.L1).coverage;
+  if (args.evaluation.confidence < policy.minConfidence) return { states: args.states, credited: [], demoted, coverage: overall };
+
+  const states = { ...args.states };
+  const credited: string[] = [];
+  for (const o of args.objectives) {
+    const st = states[o.id] ?? initialObjectiveState();
+    const ls = st.levels.L1;
+    if (ls.status === "passed" || ls.status === "skipped" || ls.status === "gap") continue;
+    const best = { ...ls.best };
+    let changed = false;
+    for (const c of o.rubric.L1) {
+      if (ls.invalid.includes(c.id)) continue;
+      const s = byId.get(`${o.id}:${c.id}`)?.status;
+      if (s !== "met" && s !== "partial") continue;
+      const cur = best[c.id];
+      if (!cur || RANK[s] > RANK[cur]) {
+        best[c.id] = s;
+        changed = true;
+      }
+    }
+    if (!changed) continue;
+    const j = judge(o.rubric.L1, (id) => best[id], policy.theta.L1, { invalid: ls.invalid, openMisconceptions: ls.misconceptions.length });
+    const next: LevelState = { ...ls, best, bestCoverage: Math.max(ls.bestCoverage, j.coverage), status: j.passed ? "passed" : ls.status };
+    if (j.passed) credited.push(o.id);
+    states[o.id] = { levels: { ...st.levels, L1: next } };
+  }
+  return { states, credited, demoted, coverage: overall };
 }
 
 // ── 학습목표·토픽 상태 ─────────────────────────────────────────────────────────

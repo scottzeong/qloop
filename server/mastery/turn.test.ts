@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Checkpoint } from "../../shared/objectives";
 import { answerMasteryTurn, startMasteryTurn, type EvaluationRecord, type MasteryQuestionRecord, type MasteryTurnDeps } from "./turn";
 import type { UnitMastery, UnitObjective } from "./store";
+import { DEFAULT_MASTERY_POLICY, type MasteryPolicy } from "./rules";
 
 const cp = (id: string, critical = false): Checkpoint => ({ id, text: `${id} 기준`, critical });
 const objective = (id: string, importance: "core" | "supporting"): UnitObjective => ({
@@ -16,7 +17,10 @@ const objective = (id: string, importance: "core" | "supporting"): UnitObjective
 
 const GOOD = "정답 근거를 들어 설명합니다";
 
-function makeDeps(opts: { objectives?: UnitObjective[]; evaluate?: MasteryTurnDeps["evaluateInvoke"] } = {}) {
+/** 기존 테스트는 진단용 도입 질문 없이 (진단 질문은 아래 별도 테스트) */
+const NO_DIAG: MasteryPolicy = { ...DEFAULT_MASTERY_POLICY, diagnostic: false };
+
+function makeDeps(opts: { objectives?: UnitObjective[]; evaluate?: MasteryTurnDeps["evaluateInvoke"]; policy?: MasteryPolicy } = {}) {
   const objectives = opts.objectives ?? [objective("11", "core"), objective("12", "supporting")];
   let saved: UnitMastery | null = null;
   const questions: MasteryQuestionRecord[] = [];
@@ -49,6 +53,7 @@ function makeDeps(opts: { objectives?: UnitObjective[]; evaluate?: MasteryTurnDe
       }),
     generateInvoke: vi.fn(async () => ({ question: `질문 ${n + 1}번은 무엇일까요?` })),
     now: () => 0,
+    policy: opts.policy ?? NO_DIAG,
   };
   return { deps, questions, evaluations, saved: () => saved };
 }
@@ -127,5 +132,39 @@ describe("answerMasteryTurn", () => {
     for (let i = 0; i < 10 && r.next.kind === "question"; i++) r = await answerMasteryTurn(deps, ctx, "모르겠어요");
     expect(r.next).toMatchObject({ kind: "complete", topicStatus: "completed_with_gaps" });
     if (r.next.kind === "complete") expect(r.next.message).toContain("- 목표11: 기초 이해, 심화 추론, 응용");
+  });
+});
+
+describe("진단용 도입 질문 턴", () => {
+  it("opens with a broad question, credits what the answer shows and skips those basic questions", async () => {
+    const { deps, questions, evaluations, saved } = makeDeps({ policy: DEFAULT_MASTERY_POLICY });
+    const first = await startMasteryTurn(deps, ctx);
+    expect(first.next.kind).toBe("question");
+    expect(questions[0]).toMatchObject({ objectiveId: null, level: "L1", mode: "diagnostic", questionType: "prior_knowledge", targetCheckpointIds: ["11:L1-1", "12:L1-1"] });
+
+    const r = await answerMasteryTurn(deps, ctx, GOOD);
+    expect(r.outcome).toBe("passed");
+    expect(evaluations[0]).toMatchObject({ objectiveId: null, outcome: "passed" });
+    expect(saved()!.states["11"].levels.L1).toMatchObject({ status: "passed", attempts: 0 });
+    // 두 목표의 L1을 이미 보였으므로 다음은 첫 목표의 L2
+    expect(questions[1]).toMatchObject({ objectiveId: "11", level: "L2", mode: "sweep" });
+  });
+
+  it("an \"I don't know\" costs nothing: the sweep starts at L1 with no attempt used", async () => {
+    const { deps, questions, saved } = makeDeps({
+      policy: DEFAULT_MASTERY_POLICY,
+      evaluate: async (_s, user) => ({
+        results: Array.from(user.matchAll(/^- (\S+) \[TARGET\]/gm)).map((m) => ({ id: m[1], status: "missed" })),
+        misconceptions: [],
+        confidence: 0.9,
+        shortFeedback: "괜찮아요, 함께 알아봐요.",
+      }),
+    });
+    await startMasteryTurn(deps, ctx);
+    const r = await answerMasteryTurn(deps, ctx, "잘 모르겠어요");
+    expect(r.outcome).toBe("skipped");
+    expect(r.feedback).toBe("괜찮아요, 함께 알아봐요.");
+    expect(questions[1]).toMatchObject({ objectiveId: "11", level: "L1", mode: "sweep" });
+    expect(saved()!.states["11"]?.levels.L1.attempts ?? 0).toBe(0);
   });
 });

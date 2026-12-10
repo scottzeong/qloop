@@ -3,6 +3,7 @@
  * AI는 질문 유형·수준을 고르지 않는다. 여기서 정한 {학습목표, 수준, 유형, 대상 체크포인트}로 문장만 만든다.
  *
  * 우선순위
+ *   0. 진단(diagnostic): 단원의 첫 질문 — 단원 전체의 기존 지식을 넓게 묻고, 답을 모든 목표의 L1 기준에 비춘다 (정책)
  *   1. 확인(confirm)   : 직전 답이 판정 보류 → 같은 칸, 다른 유형으로 1회
  *   2. 재질문(remediate): 직전 답이 실패, 시도 < 상한 → 같은 칸, 다른 유형 (같은 학습목표 연속 2회까지만)
  *   3. 스윕(sweep)     : 수평 진행 — 모든 목표의 L1 → (L1 통과한 목표의) L2 → (L3가 필요한 목표의) L3
@@ -33,10 +34,13 @@ export const LEVEL_QUESTION_TYPES: Record<RubricLevel, string[]> = {
   L3: ["application", "implication", "counterexample", "synthesis", "reflection"],
 };
 
-export type PlanMode = "confirm" | "remediate" | "sweep" | "synthesis" | "review";
+export type PlanMode = "confirm" | "remediate" | "sweep" | "synthesis" | "review" | "diagnostic";
+
+/** 진단용 도입 질문의 유형 (수준별 유형 목록에는 넣지 않는다 — 스윕에서 쓰지 않도록) */
+export const DIAGNOSTIC_QUESTION_TYPE = "prior_knowledge";
 
 export type HistoryItem = {
-  /** null = 통합 질문 */
+  /** null = 통합 질문 또는 진단용 도입 질문 */
   objectiveId: string | null;
   level: RubricLevel;
   questionType: string;
@@ -148,6 +152,23 @@ export function synthesisTargets(objectives: MasteryObjective[], states: Record<
   return out;
 }
 
+/** 진단 질문의 대상: 모든 목표의 L1 체크포인트 ("학습목표ID:체크포인트ID") */
+export function diagnosticTargets(objectives: MasteryObjective[], states: Record<string, ObjectiveState>): string[] {
+  return objectives.flatMap((o) => {
+    const invalid = (states[o.id] ?? initialObjectiveState()).levels.L1.invalid;
+    return o.rubric.L1.filter((c) => !invalid.includes(c.id)).map((c) => `${o.id}:${c.id}`);
+  });
+}
+
+/** 아직 아무것도 평가되지 않은 단원인지 (처음 시작하거나 처음부터 다시 시작한 단원) */
+function untouched(objectives: MasteryObjective[], states: Record<string, ObjectiveState>, synthesis: SynthesisState): boolean {
+  if (synthesis.status !== "untested") return false;
+  return objectives.every((o) => {
+    const st = states[o.id] ?? initialObjectiveState();
+    return RUBRIC_LEVELS.every((lv) => st.levels[lv].status === "untested" && st.levels[lv].attempts === 0 && Object.keys(st.levels[lv].best).length === 0);
+  });
+}
+
 export function planNext(input: PlannerInput): Plan {
   const policy = input.policy ?? DEFAULT_MASTERY_POLICY;
   const { objectives, history, lastOutcome } = input;
@@ -169,6 +190,14 @@ export function planNext(input: PlannerInput): Plan {
 
   const plan = ((): Plan => {
     if (objectives.length === 0) return { action: "complete", topicStatus: "completed_with_gaps" };
+
+    // 0) 진단용 도입 질문: 이 세션의 첫 질문이고 단원에 아무 평가도 없을 때
+    if (policy.diagnostic && history.length === 0 && untouched(objectives, input.states, input.synthesis)) {
+      const targets = diagnosticTargets(objectives, input.states);
+      if (targets.length > 0) {
+        return { action: "ask", objectiveId: null, level: "L1", questionType: DIAGNOSTIC_QUESTION_TYPE, mode: "diagnostic", targetCheckpointIds: targets };
+      }
+    }
 
     // 1) 확인 질문
     if (lastOutcome?.result === "inconclusive" && lastOutcome.objectiveId && byId.has(lastOutcome.objectiveId)) {

@@ -19,9 +19,22 @@ const good = (title: string, importance: "core" | "supporting", sources: string[
 });
 
 describe("objectiveCountRange", () => {
-  it("allows fewer objectives for short units", () => {
-    expect(objectiveCountRange(800)).toEqual({ min: 2, max: 4 });
+  it("scales the number of objectives with the unit's share of the source", () => {
+    expect(objectiveCountRange(500)).toEqual({ min: 1, max: 2 });
+    expect(objectiveCountRange(1500)).toEqual({ min: 2, max: 3 });
+    expect(objectiveCountRange(3000)).toEqual({ min: 2, max: 4 });
     expect(objectiveCountRange(5000)).toEqual({ min: 3, max: 6 });
+  });
+});
+
+describe("objective count gate", () => {
+  it("allows a single objective and caps at the recommended maximum + 1", () => {
+    const one = { objectives: [good("수요의 법칙", "core", ["S1", "S2"])] };
+    expect(validateObjectives(one, { sourceKeys: keys, sourceChars: 5000, range: { min: 1, max: 2 } }).ok).toBe(true);
+    const four = { objectives: [good("가", "core", ["S1"]), good("나나", "supporting", ["S2"]), good("다다", "supporting", ["S1"]), good("라라", "supporting", ["S1"])] };
+    const r = validateObjectives(four, { sourceKeys: keys, sourceChars: 5000, range: { min: 1, max: 2 } });
+    expect(r.ok).toBe(false);
+    expect(r.issues.join(" ")).toContain("1~3개");
   });
 });
 
@@ -41,7 +54,8 @@ describe("validateObjectives", () => {
     const r = validateObjectives({ objectives: [bad] }, { sourceKeys: keys, sourceChars: 5000 });
     expect(r.ok).toBe(false);
     const text = r.issues.join("\n");
-    expect(text).toContain("2~6개");
+    expect(text).not.toContain("개여야"); // 목표 1개는 허용
+    expect(validateObjectives({ objectives: [] }, { sourceKeys: keys, sourceChars: 5000 }).issues.join(" ")).toContain("1~6개");
     expect(text).toContain("핵심(core)");
     expect(text).toContain("근거 원문");
   });

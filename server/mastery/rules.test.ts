@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Checkpoint } from "../../shared/objectives";
 import {
   applyAnswer,
+  applyDiagnosticAnswer,
   applySynthesisAnswer,
   computeProgress,
   demoteUnsupported,
@@ -188,5 +189,50 @@ describe("학습목표·진행 칸", () => {
     const cps = [cp("a:L2-1", true), cp("b:L2-1", true)];
     const r = applySynthesisAnswer({ checkpoints: cps, answer: ANSWER, evaluation: ev([met("a:L2-1"), met("b:L2-1", "선택이 필요합니다")]) });
     expect(r.state).toEqual({ status: "answered", passed: true, coverage: 1 });
+  });
+});
+
+describe("applyDiagnosticAnswer (진단용 도입 질문)", () => {
+  const objectives = [
+    { id: "a", importance: "core" as const, rubric: { L1, L2: [cp("L2-1", true)], L3: [cp("L3-1", true)] } },
+    { id: "b", importance: "supporting" as const, rubric: { L1, L2: [cp("L2-1", true)], L3: [] } },
+  ];
+  const at = (id: string) => ({ ...met(id), id });
+
+  it("passes L1 of objectives the answer already covers, without counting an attempt", () => {
+    const r = applyDiagnosticAnswer({
+      objectives,
+      states: {},
+      evaluation: ev([at("a:L1-1"), { ...met("x", "선택이 필요합니다"), id: "a:L1-2" }, { id: "b:L1-1", status: "partial", evidence: "자원이 부족한" }]),
+      answer: ANSWER,
+    });
+    expect(r.credited).toEqual(["a"]);
+    expect(r.states.a.levels.L1).toMatchObject({ status: "passed", attempts: 0 });
+    // 부분적으로 드러난 목표는 기록만 (상태·시도 그대로) → 본 질문에서 이어서 채운다
+    expect(r.states.b.levels.L1).toMatchObject({ status: "untested", attempts: 0, best: { "L1-1": "partial" } });
+  });
+
+  it("changes nothing for a low-confidence or empty answer and never records misconceptions", () => {
+    const low = applyDiagnosticAnswer({ objectives, states: {}, evaluation: ev([at("a:L1-1"), at("a:L1-2")], { confidence: 0.3 }), answer: ANSWER });
+    expect(low.states).toEqual({});
+    const none = applyDiagnosticAnswer({
+      objectives,
+      states: {},
+      evaluation: ev([{ id: "a:L1-1", status: "missed" }], { misconceptions: [{ checkpointId: "a:L1-1", text: "오해" }] }),
+      answer: "모르겠어요",
+    });
+    expect(none.states).toEqual({});
+  });
+
+  it("does not pass on evidence the evaluator made up", () => {
+    const r = applyDiagnosticAnswer({
+      objectives,
+      states: {},
+      evaluation: ev([{ ...at("a:L1-1"), evidence: "기회비용은 포기한 것 중 가장 큰 가치" }, { ...met("x", "선택이 필요합니다"), id: "a:L1-2" }]),
+      answer: ANSWER,
+    });
+    expect(r.credited).toEqual([]);
+    expect(r.demoted).toEqual(["a:L1-1"]);
+    expect(r.states.a.levels.L1.status).toBe("untested");
   });
 });

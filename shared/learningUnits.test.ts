@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSourceBundle, conceptUnitId, listLearningUnits, resolveSourcesByTitle, resolveUnitId } from "./learningUnits";
+import { buildSourceBundle, conceptUnitId, estimateUnitChars, listLearningUnits, resolveSourcesByTitle, resolveUnitId } from "./learningUnits";
 
 const docStructure = {
   chapters: [
@@ -118,5 +118,19 @@ describe("resolveUnitId", () => {
   });
   it("returns null for unknown topics", () => {
     expect(resolveUnitId(units, docStructure, "nope")).toBeNull();
+  });
+});
+
+describe("estimateUnitChars", () => {
+  it("divides each chunk among the units that point to it", () => {
+    const chunks = new Map([[1, [{ idx: 0, text: "가".repeat(3000) }, { idx: 1, text: "나".repeat(1000) }]]]);
+    const a = { sources: [{ documentId: 1, chunkIdx: [0] }] };
+    const b = { sources: [{ documentId: 1, chunkIdx: [0, 1] }] };
+    const c = { sources: [{ documentId: 1, chunkIdx: [0] }] };
+    const all = [a, b, c];
+    expect(estimateUnitChars(a.sources, all, chunks)).toBe(1000);
+    expect(estimateUnitChars(b.sources, all, chunks)).toBe(2000);
+    // 근거를 제목으로 찾은 단위(목록에 없는 출처)는 조각 전체
+    expect(estimateUnitChars([{ documentId: 1, chunkIdx: [1] }], [a, c], chunks)).toBe(1000);
   });
 });

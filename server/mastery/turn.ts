@@ -12,12 +12,14 @@ import { generateQuestion, type QuestionTypeGuide } from "./generate";
 import { planNext, type HistoryItem, type LastOutcome, type Plan, type PlanMode } from "./planner";
 import {
   applyAnswer,
+  applyDiagnosticAnswer,
   applySynthesisAnswer,
   computeProgress,
   initialObjectiveState,
   listGaps,
   type AnswerOutcome,
   type CheckpointResult,
+  type MasteryPolicy,
   type Misconception,
   type Progress,
   type TopicStatus,
@@ -69,6 +71,8 @@ export type MasteryTurnDeps = {
   evaluateInvoke: JsonInvoke;
   generateInvoke: JsonInvoke;
   now(): number;
+  /** 숙달 정책 (없으면 기본값) */
+  policy?: MasteryPolicy;
 };
 
 export type TurnContext = {
@@ -102,7 +106,7 @@ function toHistory(records: MasteryQuestionRecord[]): HistoryItem[] {
   return records.map((r) => ({ objectiveId: r.objectiveId, level: r.level, questionType: r.questionType, mode: r.mode }));
 }
 
-/** 통합 질문의 "학습목표ID:체크포인트ID"를 체크포인트로 풀어낸다 */
+/** 통합·진단 질문의 "학습목표ID:체크포인트ID"를 체크포인트로 풀어낸다 */
 function synthesisCheckpoints(objectives: UnitObjective[], targetIds: string[]): Checkpoint[] {
   const out: Checkpoint[] = [];
   for (const q of targetIds) {
@@ -152,12 +156,13 @@ async function askPlanned(
     deps.generateInvoke,
     {
       unitTitle: ctx.unitTitle,
+      // 진단 질문은 단원 전체를 묻는다 → 목표 제목만 넘기고 체크포인트는 넘기지 않는다 (질문이 좁아지지 않도록)
       level: plan.level,
       mode: plan.mode,
       questionType: plan.questionType,
       typeGuide: await deps.typeGuide(plan.questionType),
       objectives: involved.map((o) => ({ title: o.title, statement: o.statement })),
-      checkpoints: checkpoints.map((c) => ({ id: c.id, text: c.text })),
+      checkpoints: plan.mode === "diagnostic" ? [] : checkpoints.map((c) => ({ id: c.id, text: c.text })),
       sourceText: await sourcesFor(deps, involved),
       languageName: ctx.languageName,
       learnerLevelInstruction: ctx.learnerLevelInstruction,
@@ -171,7 +176,7 @@ async function askPlanned(
     level: plan.level,
     questionType: plan.questionType,
     mode: plan.mode,
-    targetCheckpointIds: generated.targetCheckpointIds,
+    targetCheckpointIds: plan.mode === "diagnostic" ? plan.targetCheckpointIds : generated.targetCheckpointIds,
     questionText: generated.question,
   });
   return { question: generated.question, questionId };
@@ -217,6 +222,7 @@ async function proceed(
     history: toHistory(records),
     lastOutcome,
     questionsAsked: records.length,
+    policy: deps.policy,
   });
   if (plan.action === "complete") {
     const next: UnitMastery = {
@@ -258,13 +264,15 @@ export async function answerMasteryTurn(deps: MasteryTurnDeps, ctx: TurnContext,
   }
 
   const involved = involvedObjectives(objectives, pending);
-  const isSynthesis = pending.objectiveId === null;
+  const isDiagnostic = pending.mode === "diagnostic";
+  const isMulti = pending.objectiveId === null; // 통합 또는 진단
+  const isSynthesis = isMulti && !isDiagnostic;
   const target = new Set(pending.targetCheckpointIds);
-  const cellState = !isSynthesis ? (mastery.states[pending.objectiveId!] ?? initialObjectiveState()).levels[pending.level] : null;
-  const checkpoints: Checkpoint[] = isSynthesis
+  const cellState = !isMulti ? (mastery.states[pending.objectiveId!] ?? initialObjectiveState()).levels[pending.level] : null;
+  const checkpoints: Checkpoint[] = isMulti
     ? synthesisCheckpoints(objectives, pending.targetCheckpointIds)
     : (involved[0]?.rubric[pending.level] ?? []).filter((c) => !cellState!.invalid.includes(c.id));
-  const evalCheckpoints: EvalCheckpoint[] = checkpoints.map((c) => ({ ...c, target: isSynthesis || target.has(c.id) }));
+  const evalCheckpoints: EvalCheckpoint[] = checkpoints.map((c) => ({ ...c, target: isMulti || target.has(c.id) }));
 
   const evaluated = await evaluateAnswer(
     deps.evaluateInvoke,
@@ -277,6 +285,7 @@ export async function answerMasteryTurn(deps: MasteryTurnDeps, ctx: TurnContext,
       sourceText: await sourcesFor(deps, involved),
       languageName: ctx.languageName,
       recentConversation: ctx.recentConversation,
+      diagnostic: isDiagnostic,
     },
     { deadline: ctx.startedAt + EVAL_RETRY_BUDGET_MS, now: deps.now }
   );
@@ -286,9 +295,16 @@ export async function answerMasteryTurn(deps: MasteryTurnDeps, ctx: TurnContext,
   let demoted: string[] = [];
   const next = { ...mastery, states: { ...mastery.states } };
   if (!evaluated.output) {
-    outcome = "inconclusive"; // 평가 실패 → 상태 유지, 확인 질문
+    outcome = "inconclusive"; // 평가 실패 → 상태 유지, 확인 질문 (진단 질문이면 그냥 본 질문으로)
+  } else if (isDiagnostic) {
+    // 감점 없음: 드러난 부분만 L1에 반영, 시도 횟수는 쓰지 않는다
+    const r = applyDiagnosticAnswer({ objectives, states: next.states, evaluation: evaluated.output.evaluation, answer, policy: deps.policy });
+    next.states = r.states;
+    outcome = r.credited.length > 0 ? "passed" : "skipped";
+    coverage = r.coverage;
+    demoted = r.demoted;
   } else if (isSynthesis) {
-    const r = applySynthesisAnswer({ checkpoints, evaluation: evaluated.output.evaluation, answer });
+    const r = applySynthesisAnswer({ checkpoints, evaluation: evaluated.output.evaluation, answer, policy: deps.policy });
     next.synthesis = r.state;
     outcome = r.state.passed ? "passed" : "failed";
     coverage = r.state.coverage ?? null;
@@ -302,6 +318,7 @@ export async function answerMasteryTurn(deps: MasteryTurnDeps, ctx: TurnContext,
       evaluation: evaluated.output.evaluation,
       answer,
       mode: pending.mode,
+      policy: deps.policy,
     });
     next.states[pending.objectiveId!] = { levels: { ...st.levels, [pending.level]: r.state } };
     outcome = r.outcome;

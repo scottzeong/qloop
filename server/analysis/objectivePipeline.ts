@@ -11,6 +11,7 @@
 import { ANALYSIS_LEASE_MS, ANALYSIS_MAX_ATTEMPTS } from "./documentPipeline";
 import {
   buildSourceBundle,
+  estimateUnitChars,
   listLearningUnits,
   resolveSourcesByTitle,
   resolveUnitId,
@@ -25,7 +26,7 @@ export type UnitStatus = "idle" | "pending" | "drafted" | "approved" | "fallback
 export type FallbackReason = "no_source" | "quality" | "ai_error";
 
 /** 생성 규칙 버전. 규칙이 바뀌면 이전 버전으로 대체(fallback)된 단위를 다시 생성한다 */
-export const OBJECTIVE_GENERATOR_VERSION = 3;
+export const OBJECTIVE_GENERATOR_VERSION = 4;
 
 export type UnitState = {
   title: string;
@@ -271,10 +272,12 @@ export async function runObjectiveStep(deps: ObjectiveDeps, owner: ObjectiveOwne
           const sources = unit.sources.length ? unit.sources : resolveSourcesByTitle(unit.title, chunks);
           const bundle = buildSourceBundle(sources, chunks);
           const sourceChars = bundle.text.length;
+          // 목표 개수는 조각 전체가 아니라 이 단위가 차지하는 몫으로 정한다
+          const range = objectiveCountRange(estimateUnitChars(sources, units, chunks));
           const ctx: GenerateContext = {
             ownerTitle: snap.title,
             language: snap.language,
-            range: objectiveCountRange(sourceChars),
+            range,
             feedback: st.feedback,
           };
 
@@ -286,7 +289,7 @@ export async function runObjectiveStep(deps: ObjectiveDeps, owner: ObjectiveOwne
           } else if (st.status === "pending") {
             const raw = await deps.generate(unit, bundle.text, ctx);
             st.tries += 1;
-            const gate = validateObjectives(raw, { sourceKeys: bundle.keys, sourceChars });
+            const gate = validateObjectives(raw, { sourceKeys: bundle.keys, sourceChars, range });
             if (gate.ok) {
               st.status = "drafted";
               st.draft = gate.objectives;

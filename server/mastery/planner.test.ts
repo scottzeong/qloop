@@ -12,7 +12,9 @@ import {
   type PlannerInput,
 } from "./planner";
 import {
+  DEFAULT_MASTERY_POLICY,
   applyAnswer,
+  applyDiagnosticAnswer,
   applySynthesisAnswer,
   initialObjectiveState,
   type Evaluation,
@@ -32,7 +34,10 @@ const passedState = (...levels: RubricLevel[]): ObjectiveState => {
   for (const lv of levels) s.levels[lv].status = "passed";
   return s;
 };
+/** 기존 테스트는 진단용 도입 질문 없이 (진단 질문은 아래 별도 테스트) */
+const NO_DIAG = { ...DEFAULT_MASTERY_POLICY, diagnostic: false };
 const input = (over: Partial<PlannerInput> = {}): PlannerInput => ({
+  policy: NO_DIAG,
   objectives: [obj("a"), obj("b"), obj("c", "supporting")],
   states: {},
   synthesis: { status: "untested" },
@@ -171,16 +176,26 @@ describe("synthesis, review, completion, pause", () => {
 
 type Persona = (plan: Extract<Plan, { action: "ask" }>, turn: number) => { answer: string; evaluation: Evaluation };
 
-function simulate(objectives: MasteryObjective[], persona: Persona, start?: { states: Record<string, ObjectiveState>; synthesis: SynthesisState }) {
+function simulate(
+  objectives: MasteryObjective[],
+  persona: Persona,
+  start?: { states: Record<string, ObjectiveState>; synthesis: SynthesisState },
+  policy = NO_DIAG
+) {
   const states: Record<string, ObjectiveState> = JSON.parse(JSON.stringify(start?.states ?? {}));
   let synthesis: SynthesisState = start?.synthesis ?? { status: "untested" };
   const history: HistoryItem[] = [];
   let lastOutcome: LastOutcome = null;
   for (let turn = 0; turn < 500; turn++) {
-    const plan = planNext({ objectives, states, synthesis, history, lastOutcome, questionsAsked: history.length });
+    const plan = planNext({ objectives, states, synthesis, history, lastOutcome, questionsAsked: history.length, policy });
     if (plan.action !== "ask") return { plan, history, states, synthesis };
     history.push({ objectiveId: plan.objectiveId, level: plan.level, questionType: plan.questionType, mode: plan.mode });
     const { answer, evaluation } = persona(plan, turn);
+    if (plan.mode === "diagnostic") {
+      Object.assign(states, applyDiagnosticAnswer({ objectives, states, evaluation, answer, policy }).states);
+      lastOutcome = { objectiveId: null, level: "L1", result: "skipped" };
+      continue;
+    }
     if (plan.objectiveId === null) {
       synthesis = applySynthesisAnswer({ checkpoints: plan.targetCheckpointIds.map((id) => cp(id, true)), evaluation, answer }).state;
       lastOutcome = { objectiveId: null, level: "L3", result: synthesis.passed ? "passed" : "failed" };
@@ -264,5 +279,46 @@ describe("resume", () => {
     expect(r.plan).toMatchObject({ topicStatus: "mastered" });
     const cells = r.history.filter((h) => h.objectiveId).map((h) => `${h.objectiveId}:${h.level}`);
     expect(cells).toEqual(["b:L2", "a:L3", "b:L3"]);
+  });
+});
+
+describe("진단용 도입 질문 (diagnostic)", () => {
+  const withDiag = (over: Partial<PlannerInput> = {}) => input({ policy: DEFAULT_MASTERY_POLICY, ...over });
+
+  it("opens a fresh unit with one broad question targeting every objective's L1", () => {
+    const p = asked(planNext(withDiag()));
+    expect(p).toMatchObject({ objectiveId: null, level: "L1", mode: "diagnostic", questionType: "prior_knowledge" });
+    expect(p.targetCheckpointIds).toEqual(["a:L1-1", "a:L1-2", "b:L1-1", "b:L1-2", "c:L1-1", "c:L1-2"]);
+  });
+
+  it("is asked only once and never on a unit that already has progress", () => {
+    const history: HistoryItem[] = [{ objectiveId: null, level: "L1", questionType: "prior_knowledge", mode: "diagnostic" }];
+    expect(asked(planNext(withDiag({ history }))).mode).toBe("sweep");
+    expect(asked(planNext(withDiag({ states: { a: passedState("L1") } }))).mode).toBe("sweep");
+  });
+
+  it("an expert skips the basic questions they already showed; a novice loses nothing", () => {
+    const objectives = [obj("a"), obj("b"), obj("c", "supporting")];
+    const knowsAll: Persona = (plan) => ({
+      answer: plan.targetCheckpointIds.map(quote).join(" "),
+      evaluation: { results: plan.targetCheckpointIds.map((id) => ({ id, status: "met", evidence: quote(id) })), misconceptions: [], confidence: 0.9 },
+    });
+    const withDiagnostic = simulate(objectives, knowsAll, undefined, DEFAULT_MASTERY_POLICY);
+    const without = simulate(objectives, knowsAll);
+    expect(withDiagnostic.plan).toEqual({ action: "complete", topicStatus: "mastered" });
+    // 진단 1문항이 L1 3문항을 대신한다
+    expect(withDiagnostic.history.length).toBe(without.history.length - 3 + 1);
+    expect(withDiagnostic.history.filter((h) => h.level === "L1" && h.mode !== "diagnostic")).toEqual([]);
+
+    // 아무것도 모르는 답: 상태 변화·시도 횟수 없음 → 첫 본 질문은 a의 L1 (sweep)
+    const states = applyDiagnosticAnswer({
+      objectives,
+      states: {},
+      evaluation: { results: [{ id: "a:L1-1", status: "missed" }], misconceptions: [{ text: "오해" }], confidence: 0.9 },
+      answer: "잘 모르겠어요",
+    }).states;
+    expect(states).toEqual({});
+    const history: HistoryItem[] = [{ objectiveId: null, level: "L1", questionType: "prior_knowledge", mode: "diagnostic" }];
+    expect(asked(planNext(withDiag({ states, history, lastOutcome: { objectiveId: null, level: "L1", result: "skipped" } })))).toMatchObject({ objectiveId: "a", level: "L1", mode: "sweep" });
   });
 });

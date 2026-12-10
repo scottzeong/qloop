@@ -26,17 +26,28 @@ export type ObjectiveDraft = {
 export const MAX_CHECKPOINTS_PER_LEVEL = 4;
 const MIN_CHECKPOINT_CHARS = 8;
 
-/** 근거 원문 분량에 맞는 학습목표 개수 권장 범위 (프롬프트 안내용) */
-export function objectiveCountRange(sourceChars: number): { min: number; max: number } {
-  return sourceChars < 1500 ? { min: 2, max: 4 } : { min: 3, max: 6 };
+/**
+ * 학습 단위가 다루는 원문 분량(추정)에 맞는 학습목표 개수 권장 범위.
+ * 원문 조각 하나에 주제 여러 개가 함께 들어 있으므로 조각 전체가 아니라 단위의 몫(estimateUnitChars)으로 정한다
+ * (첫 실측: 주제당 약 500자인데 조각 5,000자 기준으로 3~6개를 권장 → 짧은 주제에 질문 8~13개).
+ */
+export function objectiveCountRange(unitChars: number): { min: number; max: number } {
+  if (unitChars < 900) return { min: 1, max: 2 };
+  if (unitChars < 2000) return { min: 2, max: 3 };
+  if (unitChars < 4000) return { min: 2, max: 4 };
+  return { min: 3, max: 6 };
 }
 
 /**
  * 검사에서 강제하는 개수 범위.
- * 근거 원문 조각에는 이웃 주제가 함께 들어 있는 경우가 많아(조각 하나에 주제 여러 개) 분량만으로 최소 개수를
- * 강제하면 좁은 주제가 부당하게 반려된다 (첫 실측: "기회비용" 단위가 2개 → 3회 반려) → 2~6개만 강제한다.
+ * 최소 개수는 강제하지 않는다(좁은 주제가 부당하게 반려되므로 — 첫 실측: "기회비용" 단위 3회 반려).
+ * 최대 개수는 권장 범위 + 1까지 허용한다 (짧은 주제에 목표가 지나치게 많아지는 것을 막는다).
  */
-export const OBJECTIVE_COUNT_LIMITS = { min: 2, max: 6 } as const;
+export const OBJECTIVE_COUNT_LIMITS = { min: 1, max: 6 } as const;
+
+export function objectiveCountLimits(range?: { min: number; max: number }): { min: number; max: number } {
+  return { min: OBJECTIVE_COUNT_LIMITS.min, max: range ? Math.min(OBJECTIVE_COUNT_LIMITS.max, range.max + 1) : OBJECTIVE_COUNT_LIMITS.max };
+}
 
 type AnyNode = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -69,11 +80,11 @@ export function normalizeSourceKeys(raw: unknown): string[] {
  */
 export function validateObjectives(
   raw: unknown,
-  ctx: { sourceKeys: SourceKey[]; sourceChars: number }
+  ctx: { sourceKeys: SourceKey[]; sourceChars: number; range?: { min: number; max: number } }
 ): GateResult {
   const issues: string[] = [];
   const list = arr((raw as AnyNode | null)?.objectives);
-  const range = OBJECTIVE_COUNT_LIMITS;
+  const range = objectiveCountLimits(ctx.range);
   if (list.length < range.min || list.length > range.max) {
     issues.push(`학습목표는 ${range.min}~${range.max}개여야 합니다 (현재 ${list.length}개).`);
   }

@@ -23,6 +23,8 @@ export const DEFAULT_TYPE_GUIDES: Record<string, string> = {
   counterexample: "Ask the learner for a case where a specific claim would not hold, and why.",
   synthesis: "Ask the learner to connect two or more specific ideas and explain how they relate.",
   reflection: "Ask the learner to examine how a specific idea changes or limits their own understanding or a decision.",
+  prior_knowledge:
+    "Ask ONE broad, open question about what the learner already knows, thinks or has experienced about the unit's topic as a whole (e.g. what the topic means to them, where they have seen it in daily life). Name the topic, but do not narrow it to one term or detail.",
 };
 
 const LEVEL_INTENT: Record<RubricLevel, string> = {
@@ -37,6 +39,8 @@ const MODE_GUIDE: Record<PlanMode, string> = {
   confirm: "The learner's previous answer on this point was unclear. Ask them to clarify or elaborate on the same point from a slightly different angle.",
   review: "The learner struggled with this point earlier. Revisit it from a fresh angle.",
   synthesis: "Ask ONE question that makes the learner connect the ideas of ALL the listed objectives.",
+  diagnostic:
+    "This is the OPENING question of the unit. Find out what the learner already knows about the topic as a whole. It must be easy to start answering even with everyday knowledge; any answer is welcome (it is not graded as right/wrong).",
 };
 
 export type QuestionContext = {
@@ -69,11 +73,11 @@ export function buildQuestionPrompt(ctx: QuestionContext, feedback?: string[]): 
 Level: ${LEVEL_INTENT[ctx.level]}
 Situation: ${MODE_GUIDE[ctx.mode]}
 Question type "${ctx.questionType}": ${guide}
-The question must give the learner a fair chance to demonstrate the HIDDEN CHECKPOINTS below.
+${ctx.mode === "diagnostic" ? "The learner may answer from everyday knowledge; they will later be asked about the specific objectives." : "The question must give the learner a fair chance to demonstrate the HIDDEN CHECKPOINTS below."}
 Rules:
 - Do NOT reveal the checkpoints, the expected answer, or hints.
 - Do NOT ask the learner to read or refer to any document, book or material ("according to the text", "자료에 따르면" ...).
-- Be concrete: mention the specific concept, term or situation. No vague, generic questions.
+${ctx.mode === "diagnostic" ? "- Keep it broad and inviting: name the unit's topic, but do not ask about one specific term, definition or detail." : "- Be concrete: mention the specific concept, term or situation. No vague, generic questions."}
 - One question only, at most 3 short sentences. Write it in ${ctx.languageName}.
 - Base facts on the SOURCE TEXT.
 - Do not repeat a question that was already asked.${ctx.learnerLevelInstruction ?? ""}
@@ -117,9 +121,15 @@ export function parseGeneratedQuestion(
 }
 
 /** 생성에 실패했을 때 쓰는 수준별 기본 질문 */
-export function fallbackQuestion(ctx: Pick<QuestionContext, "level" | "mode" | "objectives" | "languageName">): string {
+export function fallbackQuestion(ctx: Pick<QuestionContext, "level" | "mode" | "objectives" | "languageName"> & { unitTitle?: string }): string {
   const ko = ctx.languageName === "Korean";
   const titles = ctx.objectives.map((o) => `"${o.title}"`);
+  if (ctx.mode === "diagnostic") {
+    const topic = ctx.unitTitle ? `"${ctx.unitTitle}"` : titles[0] ?? "";
+    return ko
+      ? `본격적으로 시작하기 전에, ${topic}에 대해 이미 알고 있거나 떠오르는 것, 일상에서 보거나 겪은 예가 있다면 자유롭게 이야기해 주세요.`
+      : `Before we begin, tell me freely what you already know or think about ${topic}, or any example you have seen in daily life.`;
+  }
   if (ctx.mode === "synthesis") {
     return ko
       ? `${titles.join(", ")}이(가) 서로 어떻게 연결되는지 하나의 예를 들어 설명해 주세요.`

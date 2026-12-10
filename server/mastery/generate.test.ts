@@ -72,6 +72,7 @@ describe("fallbackQuestion", () => {
     const o = [{ title: "수요", statement: "" }, { title: "공급", statement: "" }];
     expect(fallbackQuestion({ level: "L1", mode: "sweep", objectives: o, languageName: "Korean" })).toBe('"수요"에 대해 자신의 말로 설명해 주세요.');
     expect(fallbackQuestion({ level: "L3", mode: "sweep", objectives: o, languageName: "Korean" })).toContain("새로운 상황에 적용");
+    expect(fallbackQuestion({ level: "L1", mode: "diagnostic", objectives: o, languageName: "Korean", unitTitle: "희소성" })).toContain("\"희소성\"에 대해 이미 알고 있거나");
     expect(fallbackQuestion({ level: "L3", mode: "synthesis", objectives: o, languageName: "Korean" })).toBe('"수요", "공급"이(가) 서로 어떻게 연결되는지 하나의 예를 들어 설명해 주세요.');
     expect(fallbackQuestion({ level: "L1", mode: "sweep", objectives: o, languageName: "English" })).toBe('Explain "수요" in your own words.');
   });
