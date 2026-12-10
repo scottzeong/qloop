@@ -7,6 +7,7 @@ import React, { useState } from "react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
 import AnalysisCoverageNotice from "@/components/AnalysisCoverageNotice";
+import ObjectivesProgress from "@/components/ObjectivesProgress";
 import { useGroupAnalysisDriver } from "@/hooks/useAnalysisDriver";
 import {
   Folder, ChevronRight,
@@ -392,6 +393,8 @@ export default function GroupDetail() {
                             구조 변경
                           </button>
                         </div>
+                        {/* 학습 기준(학습목표·루브릭) 생성 진행 — 설계서 1c */}
+                        <ObjectivesProgress ownerType="group" ownerId={groupId} locked={isLocked} />
 
                         {/* 목차 트리 */}
                         {selectedGroupStructure === "tree" && gs.chapters && (

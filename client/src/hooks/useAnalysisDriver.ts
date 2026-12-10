@@ -81,3 +81,14 @@ export function useGroupAnalysisDriver(
   const step = trpc.group.analyzeStep.useMutation();
   useStepLoop(() => step.mutateAsync({ groupId: groupId as number }), groupId, active, onProgress);
 }
+
+/** 학습목표(LO)·루브릭 생성을 완료될 때까지 이어서 실행한다 (설계서 1c) */
+export function useObjectivesDriver(
+  ownerType: "document" | "group",
+  ownerId: number | null | undefined,
+  active: boolean,
+  onProgress?: () => void
+) {
+  const step = trpc.objectives.step.useMutation();
+  useStepLoop(() => step.mutateAsync({ ownerType, ownerId: ownerId as number }), ownerId, active, onProgress);
+}

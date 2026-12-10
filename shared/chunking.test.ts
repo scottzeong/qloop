@@ -55,6 +55,19 @@ describe("splitIntoChunks", () => {
   });
 });
 
+describe("splitIntoChunks balance", () => {
+  it("splits a 24,800-char textbook evenly instead of max-size chunks with a tiny tail", () => {
+    const section = (n: number) => `${n}.1 절 제목\n` + "경제학은 희소한 자원의 배분을 연구한다. 선택에는 기회비용이 따른다. ".repeat(12) + "\n\n";
+    let text = "";
+    for (let i = 1; text.length < 24_800; i++) text += section(i);
+    text = text.slice(0, 24_800);
+    const sizes = splitIntoChunks(text).map((c) => c.text.length);
+    expect(sizes.length).toBe(5);
+    expect(Math.min(...sizes)).toBeGreaterThan(3_500);
+    expect(Math.max(...sizes)).toBeLessThan(6_500);
+  });
+});
+
 describe("labelChunks", () => {
   it("prefixes each chunk with a 1-based marker", () => {
     const chunks = splitIntoChunks("A".repeat(10) + "\n\n" + "B".repeat(10), 8, 12);

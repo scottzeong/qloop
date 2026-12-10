@@ -7,6 +7,8 @@ import {
   documentGroups,
   documentChunks,
   documentAnalysisJobs,
+  learningObjectives,
+  learningObjectiveJobs,
   learningSessions,
   sessionMessages,
   InsertDocument,
@@ -59,6 +61,37 @@ export async function runStartupMigrations() {
       \`lastError\` text NULL,
       \`updatedAt\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (\`documentId\`)
+    )`,
+    `CREATE TABLE IF NOT EXISTS \`learningObjectives\` (
+      \`id\` int NOT NULL AUTO_INCREMENT,
+      \`ownerType\` varchar(16) NOT NULL,
+      \`ownerId\` int NOT NULL,
+      \`version\` int NOT NULL,
+      \`unitId\` varchar(191) NOT NULL,
+      \`unitTitle\` varchar(512) NULL,
+      \`position\` int NOT NULL,
+      \`objectiveKey\` varchar(32) NOT NULL,
+      \`title\` varchar(512) NOT NULL,
+      \`statement\` text NOT NULL,
+      \`importance\` varchar(16) NOT NULL,
+      \`sourcesJson\` json NULL,
+      \`rubricJson\` json NOT NULL,
+      \`status\` varchar(16) NOT NULL DEFAULT 'approved',
+      \`createdAt\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (\`id\`),
+      KEY \`learningObjectives_owner_idx\` (\`ownerType\`, \`ownerId\`, \`version\`, \`unitId\`)
+    )`,
+    `CREATE TABLE IF NOT EXISTS \`learningObjectiveJobs\` (
+      \`ownerType\` varchar(16) NOT NULL,
+      \`ownerId\` int NOT NULL,
+      \`version\` int NOT NULL DEFAULT 1,
+      \`phase\` varchar(16) NOT NULL,
+      \`unitsJson\` json NULL,
+      \`attempts\` int NOT NULL DEFAULT 0,
+      \`leaseUntil\` bigint NULL,
+      \`lastError\` text NULL,
+      \`updatedAt\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (\`ownerType\`, \`ownerId\`)
     )`,
   ];
   for (const query of creates) {
@@ -215,6 +248,7 @@ export async function deleteDocumentGroup(id: number) {
   await db.delete(learningSessions).where(eq(learningSessions.groupId, id));
   // 4) 분석 청크·작업 삭제 후 문서 삭제
   await deleteAnalysisArtifacts(docs.map((d) => d.id));
+  await deleteGroupAnalysisArtifacts(id);
   await db.delete(documents).where(eq(documents.groupId, id));
   // 5) 그룹 삭제
   await db.delete(documentGroups).where(eq(documentGroups.id, id));
@@ -312,6 +346,19 @@ export async function deleteDocument(id: number) {
   await db.delete(documents).where(eq(documents.id, id));
 }
 
+/** 그룹의 통합 분석 작업(키 = -groupId)과 그룹 학습목표를 삭제한다 */
+export async function deleteGroupAnalysisArtifacts(groupId: number) {
+  const db = await getDb();
+  if (!db) return;
+  try {
+    await db.delete(documentAnalysisJobs).where(eq(documentAnalysisJobs.documentId, -Math.abs(groupId)));
+    await db.delete(learningObjectives).where(and(eq(learningObjectives.ownerType, "group"), eq(learningObjectives.ownerId, groupId)));
+    await db.delete(learningObjectiveJobs).where(and(eq(learningObjectiveJobs.ownerType, "group"), eq(learningObjectiveJobs.ownerId, groupId)));
+  } catch (e) {
+    console.warn("[DB] 그룹 분석 작업/학습목표 삭제 실패(무시):", e);
+  }
+}
+
 /** 문서의 분석 청크·분석 작업을 삭제한다 */
 export async function deleteAnalysisArtifacts(documentIds: number[]) {
   const db = await getDb();
@@ -319,6 +366,12 @@ export async function deleteAnalysisArtifacts(documentIds: number[]) {
   try {
     await db.delete(documentChunks).where(inArray(documentChunks.documentId, documentIds));
     await db.delete(documentAnalysisJobs).where(inArray(documentAnalysisJobs.documentId, documentIds));
+    await db
+      .delete(learningObjectives)
+      .where(and(eq(learningObjectives.ownerType, "document"), inArray(learningObjectives.ownerId, documentIds)));
+    await db
+      .delete(learningObjectiveJobs)
+      .where(and(eq(learningObjectiveJobs.ownerType, "document"), inArray(learningObjectiveJobs.ownerId, documentIds)));
   } catch (e) {
     console.warn("[DB] 분석 청크/작업 삭제 실패(무시):", e);
   }

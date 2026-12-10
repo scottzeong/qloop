@@ -11,6 +11,7 @@ import {
   tinyint,
   bigint,
   index,
+  primaryKey,
 } from "drizzle-orm/mysql-core";
 
 export const users = mysqlTable("users", {
@@ -428,3 +429,46 @@ export const documentAnalysisJobs = mysqlTable("documentAnalysisJobs", {
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
 });
 export type DocumentAnalysisJob = typeof documentAnalysisJobs.$inferSelect;
+
+// ─── 학습목표(LO)·루브릭 (설계서 3.1 / 1c) ─────────────────────────────────────
+// 확정된 학습 구조의 학습 단위(unitId = 세션 시작 topicId)마다 자동 품질 게이트를 통과한 학습목표를 저장한다.
+export const learningObjectives = mysqlTable(
+  "learningObjectives",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    ownerType: varchar("ownerType", { length: 16 }).notNull(), // document | group
+    ownerId: int("ownerId").notNull(),
+    version: int("version").notNull(),
+    unitId: varchar("unitId", { length: 191 }).notNull(),
+    unitTitle: varchar("unitTitle", { length: 512 }),
+    position: int("position").notNull(),
+    objectiveKey: varchar("objectiveKey", { length: 32 }).notNull(), // lo1, lo2 …
+    title: varchar("title", { length: 512 }).notNull(),
+    statement: text("statement").notNull(),
+    importance: varchar("importance", { length: 16 }).notNull(), // core | supporting
+    sourcesJson: json("sourcesJson"), // [{ documentId, chunkIdx[] }]
+    rubricJson: json("rubricJson").notNull(), // { L1: [{id,text,critical}], L2: [...], L3: [...] }
+    status: varchar("status", { length: 16 }).default("approved").notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  (t) => ({ ownerIdx: index("learningObjectives_owner_idx").on(t.ownerType, t.ownerId, t.version, t.unitId) })
+);
+export type LearningObjective = typeof learningObjectives.$inferSelect;
+
+// 학습목표 생성 작업 상태 (단위별 진행, 리스, 시도 횟수)
+export const learningObjectiveJobs = mysqlTable(
+  "learningObjectiveJobs",
+  {
+    ownerType: varchar("ownerType", { length: 16 }).notNull(),
+    ownerId: int("ownerId").notNull(),
+    version: int("version").default(1).notNull(),
+    phase: varchar("phase", { length: 16 }).notNull(), // generating | done | cancelled | error
+    unitsJson: json("unitsJson"),
+    attempts: int("attempts").default(0).notNull(),
+    leaseUntil: bigint("leaseUntil", { mode: "number" }),
+    lastError: text("lastError"),
+    updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.ownerType, t.ownerId] }) })
+);
+export type LearningObjectiveJob = typeof learningObjectiveJobs.$inferSelect;

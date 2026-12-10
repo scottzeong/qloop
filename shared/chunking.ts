@@ -21,30 +21,38 @@ export type TextChunk = {
 
 const SENTENCE_END = /[.!?。！？](?=\s)|다\.(?=\s)/g;
 
-/** [from, to) 구간에서 마지막 경계 위치(경계 문자 바로 뒤)를 찾는다 */
-function findBoundary(text: string, from: number, to: number): number {
-  const window = text.slice(from, to);
-
-  const para = window.lastIndexOf("\n\n");
-  if (para >= 0) return from + para + 2;
-
-  const line = window.lastIndexOf("\n");
-  if (line >= 0) return from + line + 1;
-
-  let lastSentence = -1;
-  const re = new RegExp(SENTENCE_END.source, "g");
+/** 정규식에 맞는 경계 위치(일치 문자열 바로 뒤)를 모두 찾는다 */
+function boundaryPositions(window: string, offset: number, re: RegExp): number[] {
+  const out: number[] = [];
+  const g = new RegExp(re.source, "g");
   let m: RegExpExecArray | null;
-  while ((m = re.exec(window)) !== null) {
-    lastSentence = m.index + m[0].length;
+  while ((m = g.exec(window)) !== null) {
+    out.push(offset + m.index + m[0].length);
+    if (m[0].length === 0) g.lastIndex++;
   }
-  if (lastSentence > 0) return from + lastSentence;
+  return out;
+}
 
-  const space = window.lastIndexOf(" ");
-  if (space >= 0) return from + space + 1;
-
+/**
+ * [from, to) 구간에서 ideal에 가장 가까운 경계를 찾는다.
+ * 우선순위: 문단(빈 줄) → 줄바꿈 → 문장 끝 → 공백. 높은 우선순위 경계가 있으면 그중 가장 가까운 것.
+ */
+function findBoundaryNear(text: string, ideal: number, from: number, to: number): number {
+  const window = text.slice(from, to);
+  const tiers = [/\n\n/, /\n/, SENTENCE_END, / /];
+  for (const re of tiers) {
+    const positions = boundaryPositions(window, from, re).filter((p) => p > from && p <= to);
+    if (positions.length > 0) {
+      return positions.reduce((best, p) => (Math.abs(p - ideal) < Math.abs(best - ideal) ? p : best));
+    }
+  }
   return -1;
 }
 
+/**
+ * 남은 길이를 목표 길이 기준으로 균등하게 나눈 지점 근처에서 자른다.
+ * (예: 24,800자 → 약 5,000자 × 5개. 앞 청크만 크고 끝 청크가 짧게 남는 일을 막는다)
+ */
 export function splitIntoChunks(
   text: string,
   targetChars: number = CHUNK_TARGET_CHARS,
@@ -57,14 +65,18 @@ export function splitIntoChunks(
   let pos = 0;
 
   while (pos < text.length) {
+    const remaining = text.length - pos;
     let end: number;
-    if (text.length - pos <= max) {
+    if (remaining <= max) {
       end = text.length;
     } else {
-      // 목표 길이 근처에서 경계를 찾되, 너무 짧은 청크는 피한다 (최소 목표의 절반)
-      const minEnd = pos + Math.floor(target / 2);
-      const boundary = findBoundary(text, minEnd, pos + max);
-      end = boundary > pos ? boundary : pos + target;
+      const pieces = Math.ceil(remaining / target);
+      const ideal = pos + Math.ceil(remaining / pieces);
+      const slack = Math.max(1, Math.floor(target / 4));
+      const from = Math.max(pos + 1, ideal - slack);
+      const to = Math.min(pos + max, ideal + slack);
+      const boundary = findBoundaryNear(text, ideal, from, to);
+      end = boundary > pos ? boundary : Math.min(ideal, pos + max);
     }
     chunks.push({ idx: chunks.length, text: text.slice(pos, end), charStart: pos, charEnd: end });
     pos = end;

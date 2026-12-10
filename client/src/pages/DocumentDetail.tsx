@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
 import AnalysisCoverageNotice from "@/components/AnalysisCoverageNotice";
+import ObjectivesProgress from "@/components/ObjectivesProgress";
 import { hasAnalysisStatusChanged } from "@shared/analysisStatus";
 import { MAX_UPLOAD_LABEL } from "@shared/uploadLimits";
 import { useAnalysisDriver } from "@/hooks/useAnalysisDriver";
@@ -1839,6 +1840,8 @@ export default function DocumentDetail() {
         {/* 분석 완료 - 구조 선택 후 */}
         {doc.analysisStatus === "done" && structure && !isAnalyzing && (doc as any).structureLocked === 1 && (
           <div className="space-y-6">
+            {/* 학습 기준(학습목표·루브릭) 생성 진행 — 설계서 1c */}
+            <ObjectivesProgress ownerType="document" ownerId={docId} locked />
             <div className="grid grid-cols-12 gap-0 border border-black">
               <div className="col-span-8 p-5 border-r border-black">
                 <p className="text-xs font-bold uppercase tracking-widest text-black/40 mb-2">문서 요약</p>

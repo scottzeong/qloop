@@ -32,6 +32,19 @@ import {
   type MergeInput,
 } from "./analysis/groupPipeline";
 import { attachGroupTopicSources, buildGroupOutline, sanitizeGroupLearningPath } from "../shared/groupOutline";
+import {
+  runObjectiveStep,
+  startObjectiveGeneration,
+  summarizeUnits,
+  type GenerateContext,
+  type ObjectiveDeps,
+  type ObjectiveOwner,
+  type ObjectiveStepResult,
+} from "./analysis/objectivePipeline";
+import { createObjectiveJobStore } from "./analysis/objectiveStore";
+import type { LearningUnit } from "../shared/learningUnits";
+import type { ObjectiveDraft } from "../shared/objectives";
+import { documentChunks as documentChunksTable } from "../drizzle/schema";
 import { attachTopicSources } from "../shared/structureSources";
 import type { TextChunk } from "../shared/chunking";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL } from "../shared/uploadLimits";
@@ -701,6 +714,177 @@ function driveGroupInBackground(userId: number, groupName: string, groupId: numb
       console.warn("[GROUP] 백그라운드 진행 중단(화면이 이어받음):", e);
     }
   })();
+}
+
+// ─── 학습목표(LO)·루브릭 생성 (설계서 3.1 / 3.1.1 / 1c) ───────────────────────
+
+const RUBRIC_GUIDE = `Cognitive levels for the rubric:
+- L1 (basic understanding): define or explain the idea in one's own words
+- L2 (deeper reasoning): give reasons/evidence, explain relationships, compare
+- L3 (application/synthesis): apply to a NEW situation, predict, find counterexamples, combine ideas
+Each checkpoint must describe something OBSERVABLE in a learner's answer (e.g. "explains X with a reason", not "understands X").
+Each checkpoint must be answerable from the SOURCE TEXT only — never require facts that are not in the source.`;
+
+async function runObjectiveGenerate(unit: LearningUnit, sourceText: string, ctx: GenerateContext, userId: number): Promise<unknown> {
+  const langName = LANGUAGE_NAMES[ctx.language] || "Korean";
+  const feedback = ctx.feedback?.length
+    ? `\n\nYour previous attempt was rejected for these reasons. Fix ALL of them:\n${ctx.feedback.map((f) => `- ${f}`).join("\n")}`
+    : "";
+  const system = `You are an instructional designer. Write learning objectives and an assessment rubric for ONE learning unit so a tutor can judge whether a learner has FULLY mastered it.
+${RUBRIC_GUIDE}
+Rules:
+- ${ctx.range.min}-${ctx.range.max} objectives covering the unit's important content in the source. At least one must be "core" (central to the unit); others may be "supporting".
+- "statement": one sentence of the form "The learner can <observable action> ..." written in ${langName}.
+- For each level L1, L2, L3: 1-3 checkpoints, at least one with "critical": true.
+- "sources": the section keys (like "S1") the objective is based on. Use every section key at least once across objectives.
+- Write all text in ${langName}.
+Return ONLY raw JSON (no markdown):
+{"objectives":[{"title":string,"statement":string,"importance":"core"|"supporting","sources":[string],"rubric":{"L1":[{"text":string,"critical":boolean}],"L2":[{"text":string,"critical":boolean}],"L3":[{"text":string,"critical":boolean}]}}]}${feedback}`;
+  const user = `Material: "${ctx.ownerTitle}"
+Learning unit: "${unit.title}"${unit.description ? `\nUnit description: ${unit.description}` : ""}${unit.subtopics.length ? `\nSubtopics: ${unit.subtopics.join(" / ")}` : ""}
+
+SOURCE TEXT (sections marked [[S1]], [[S2]] ...; focus only on the parts relevant to this unit):
+${sourceText}`;
+  const response = await aiInvoke(userId, {
+    messages: [
+      { role: "system" as const, content: system },
+      { role: "user" as const, content: user },
+    ],
+  });
+  return parseStructureJson(response.choices[0]?.message?.content);
+}
+
+async function runObjectiveReview(
+  unit: LearningUnit,
+  sourceText: string,
+  objectives: ObjectiveDraft[],
+  ctx: GenerateContext,
+  userId: number
+): Promise<unknown> {
+  const langName = LANGUAGE_NAMES[ctx.language] || "Korean";
+  const compact = objectives.map((o, i) => ({
+    n: i + 1,
+    title: o.title,
+    statement: o.statement,
+    importance: o.importance,
+    rubric: o.rubric,
+  }));
+  const system = `You are a strict reviewer of learning objectives and rubrics. Check the objectives for ONE learning unit against its SOURCE TEXT.
+Reject (ok=false) if ANY of these is true:
+1. A checkpoint is not observable in a learner's answer (e.g. "understands", "is familiar with").
+2. A checkpoint requires facts, numbers or claims that are NOT in the source text.
+3. Objectives or checkpoints duplicate or contradict each other.
+4. A level does not match its intent (L1 = explain/define, L2 = reason/relate/compare, L3 = apply to a new situation/predict/synthesize).
+5. The objectives miss the main point of the unit.
+Write each issue in ${langName}, pointing to the objective number and checkpoint id (e.g. "목표 2 L3-1: ...").
+Return ONLY raw JSON: {"ok":boolean,"issues":[string]}`;
+  const user = `Learning unit: "${unit.title}"
+
+SOURCE TEXT:
+${sourceText}
+
+OBJECTIVES:
+${JSON.stringify(compact, null, 1)}`;
+  const response = await aiInvoke(userId, {
+    messages: [
+      { role: "system" as const, content: system },
+      { role: "user" as const, content: user },
+    ],
+  });
+  return parseStructureJson(response.choices[0]?.message?.content);
+}
+
+function makeObjectiveDeps(userId: number): ObjectiveDeps {
+  return {
+    store: createObjectiveJobStore(),
+    loadOwner: async (owner) => {
+      if (owner.type === "document") {
+        const doc = await getDocumentById(owner.id);
+        if (!doc) return null;
+        return {
+          title: doc.title,
+          structure: doc.structure,
+          selectedStructure: (doc as any).selectedStructure ?? null,
+          structureLocked: (doc as any).structureLocked === 1,
+          language: (doc as any).learningLanguage || "ko",
+          documentIds: [doc.id],
+        };
+      }
+      const group = await getDocumentGroupById(owner.id);
+      if (!group) return null;
+      const docs = await getDocumentsByGroupId(owner.id);
+      return {
+        title: group.name,
+        structure: group.structure,
+        selectedStructure: (group as any).selectedStructure ?? null,
+        structureLocked: (group as any).structureLocked === 1,
+        language: (docs[0] as any)?.learningLanguage || "ko",
+        documentIds: docs.map((d) => d.id),
+      };
+    },
+    loadChunks: async (documentIds) => {
+      const map = new Map<number, Array<{ idx: number; text: string }>>();
+      if (documentIds.length === 0) return map;
+      const db = await getDb();
+      if (!db) throw new Error("DB 연결 실패");
+      const rows = await db
+        .select({ documentId: documentChunksTable.documentId, idx: documentChunksTable.idx, text: documentChunksTable.text })
+        .from(documentChunksTable)
+        .where(inArray(documentChunksTable.documentId, documentIds));
+      for (const r of rows.sort((a, b) => a.documentId - b.documentId || a.idx - b.idx)) {
+        const list = map.get(r.documentId) ?? [];
+        list.push({ idx: r.idx, text: r.text });
+        map.set(r.documentId, list);
+      }
+      return map;
+    },
+    generate: (unit, sourceText, ctx) => runObjectiveGenerate(unit, sourceText, ctx, userId),
+    review: (unit, sourceText, objectives, ctx) => runObjectiveReview(unit, sourceText, objectives, ctx, userId),
+    now: () => Date.now(),
+  };
+}
+
+/** 응답 후 서버에서 학습목표 생성을 이어서 진행 (최선 노력, 화면이 이어받음) */
+function driveObjectivesInBackground(userId: number, owner: ObjectiveOwner) {
+  const deps = makeObjectiveDeps(userId);
+  const deadline = Date.now() + BACKGROUND_DRIVE_MS;
+  (async () => {
+    try {
+      while (Date.now() < deadline) {
+        const result = await runObjectiveStep(deps, owner);
+        if (result.status === "analyzing") continue;
+        if (result.status === "busy") {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          continue;
+        }
+        break;
+      }
+    } catch (e) {
+      console.warn("[OBJECTIVES] 백그라운드 진행 중단(화면이 이어받음):", e);
+    }
+  })();
+}
+
+/** 구조 확정 직후 학습목표 생성을 시작한다. 실패해도 구조 확정은 그대로 둔다 */
+async function beginObjectiveGeneration(userId: number, owner: ObjectiveOwner) {
+  try {
+    const { started } = await startObjectiveGeneration(makeObjectiveDeps(userId), owner);
+    if (started) driveObjectivesInBackground(userId, owner);
+  } catch (e) {
+    console.warn("[OBJECTIVES] 학습목표 생성을 시작하지 못했습니다(화면 진입 시 다시 시도):", e);
+  }
+}
+
+/** 학습목표 API의 소유권 확인 */
+async function assertObjectiveOwner(owner: ObjectiveOwner, userId: number) {
+  if (owner.type === "document") {
+    const doc = await getDocumentById(owner.id);
+    if (!doc || doc.userId !== userId) throw new TRPCError({ code: "NOT_FOUND", message: "문서를 찾을 수 없습니다." });
+    return { locked: (doc as any).structureLocked === 1 };
+  }
+  const group = await getDocumentGroupById(owner.id);
+  if (!group || group.userId !== userId) throw new TRPCError({ code: "NOT_FOUND", message: "그룹을 찾을 수 없습니다." });
+  return { locked: (group as any).structureLocked === 1 };
 }
 
 /** 단계 분석 작업이 없는데 "분석 중"으로 이 시간 이상 멈춰 있으면 중단된 것으로 본다 (예전 방식의 끊긴 분석 복구) */
@@ -1404,6 +1588,56 @@ export const appRouter = router({
   library: libraryRouter,
   aiConnection: aiConnectionRouter,
   contexta: contextaRouter,
+
+  // ─── 학습목표(LO)·루브릭 (설계서 1c) ───────────────────────────────────────
+  objectives: router({
+    // 생성 진행 상황 (작업이 없으면 null)
+    status: protectedProcedure
+      .input(z.object({ ownerType: z.enum(["document", "group"]), ownerId: z.number() }))
+      .query(async ({ ctx, input }) => {
+        const owner: ObjectiveOwner = { type: input.ownerType, id: input.ownerId };
+        await assertObjectiveOwner(owner, ctx.user.id);
+        try {
+          const job = await createObjectiveJobStore().getJob(owner);
+          if (!job) return null;
+          return { phase: job.phase, version: job.version, lastError: job.lastError, ...summarizeUnits(job.units) };
+        } catch {
+          return null; // 테이블이 아직 없으면(마이그레이션 전) 생성 전과 동일하게 취급
+        }
+      }),
+
+    // 생성 한 단계 실행 (화면이 완료될 때까지 이어서 호출). 확정된 구조인데 작업이 없으면 시작한다(예전 문서 백필)
+    step: protectedProcedure
+      .input(z.object({ ownerType: z.enum(["document", "group"]), ownerId: z.number() }))
+      .mutation(async ({ ctx, input }): Promise<ObjectiveStepResult> => {
+        const owner: ObjectiveOwner = { type: input.ownerType, id: input.ownerId };
+        const { locked } = await assertObjectiveOwner(owner, ctx.user.id);
+        const deps = makeObjectiveDeps(ctx.user.id);
+        try {
+          const result = await runObjectiveStep(deps, owner);
+          if (result.status === "none" && locked) {
+            const { started, total } = await startObjectiveGeneration(deps, owner);
+            return started ? { status: "analyzing", total, approved: 0, fallback: 0, pending: total } : { status: "none" };
+          }
+          return result;
+        } catch (e) {
+          console.error("[OBJECTIVES] step 실패:", e);
+          return { status: "error", error: e instanceof Error ? e.message : String(e) };
+        }
+      }),
+
+    // 학습목표 다시 생성 (새 버전으로 처음부터)
+    restart: protectedProcedure
+      .input(z.object({ ownerType: z.enum(["document", "group"]), ownerId: z.number() }))
+      .mutation(async ({ ctx, input }) => {
+        const owner: ObjectiveOwner = { type: input.ownerType, id: input.ownerId };
+        const { locked } = await assertObjectiveOwner(owner, ctx.user.id);
+        if (!locked) throw new TRPCError({ code: "BAD_REQUEST", message: "학습 구조를 먼저 확정해 주세요." });
+        await beginObjectiveGeneration(ctx.user.id, owner);
+        return { success: true };
+      }),
+  }),
+
   auth: router({
     me: publicProcedure.query((opts) => opts.ctx.user),
 
@@ -1674,6 +1908,8 @@ export const appRouter = router({
         const group = await getDocumentGroupById(input.groupId);
         if (!group || group.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "그룹을 찾을 수 없습니다." });
         await updateDocumentGroup(input.groupId, { selectedStructure: input.structure, structureLocked: 1 });
+        // 확정된 구조의 학습 단위마다 학습목표·루브릭 생성 시작 (백그라운드, 설계서 1c)
+        await beginObjectiveGeneration(ctx.user.id, { type: "group", id: input.groupId });
         return { success: true };
       }),
     // 구조 고정 해제 (structureLocked=0, selectedStructure=null)
@@ -1937,6 +2173,8 @@ export const appRouter = router({
           selectedStructure: input.structure,
           structureLocked: 1,
         }).where(eq(documents.id, input.documentId));
+        // 확정된 구조의 학습 단위마다 학습목표·루브릭 생성 시작 (백그라운드, 설계서 1c)
+        await beginObjectiveGeneration(ctx.user.id, { type: "document", id: input.documentId });
         return { success: true };
       }),
     // 학습 언어 설정 (B방식: 원문 유지 + 지정 언어로 문답)
