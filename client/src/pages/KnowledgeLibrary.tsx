@@ -17,17 +17,10 @@ import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL, uploadTooLargeMessage } from "@shar
 
 // ─── 파일 타입 뱃지 ──────────────────────────────────────────────────────────
 function FileTypeBadge({ fileType }: { fileType?: string | null }) {
-  const colors: Record<string, string> = {
-    pdf: "bg-red-100 text-red-700",
-    doc: "bg-blue-100 text-blue-700",
-    docx: "bg-blue-100 text-blue-700",
-    ppt: "bg-orange-100 text-orange-700",
-    pptx: "bg-orange-100 text-orange-700",
-  };
   if (!fileType) return null;
   const label = fileType.toUpperCase();
-  const cls = colors[fileType] ?? "bg-gray-100 text-gray-700";
-  return <span className={`text-xs font-bold px-2 py-0.5 rounded ${cls}`}>{label}</span>;
+  const cls = "border border-[var(--line-strong)] text-[var(--subtle)]";
+  return <span className={`text-[10px] font-medium tracking-wide px-1.5 py-0.5 rounded ${cls}`}>{label}</span>;
 }
 
 // ─── 태그 파싱 헬퍼 ──────────────────────────────────────────────────────────
@@ -168,28 +161,31 @@ export default function KnowledgeLibrary() {
   });
 
   return (
-    <div className="min-h-screen bg-[#EDECEA]">
+    <div className="min-h-screen bg-[var(--paper)]">
       <PageHeader
-        title="KNOWLEDGE LIBRARY"
+        title="지식 라이브러리"
 
       />
 
-      <div className="max-w-5xl mx-auto px-6 py-8">
-        {/* 안내 배너 */}
-        <div className="mb-6 p-4 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 text-sm">
-          Knowledge Library는 학습자가 자신의 지식으로 활용하고 싶은 공통자료로 Curated Qloop나 Open Qloop를 활용할 때 참고하게 됩니다.
-        </div>
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16">
+        <header className="mb-8">
+          <p className="q-eyebrow mb-2">지식 라이브러리</p>
+          <h1 className="q-page-title">내 참고 서가</h1>
+          <p className="text-[15px] text-[var(--ink-soft)] mt-2 max-w-2xl leading-relaxed">
+            여기에 모아 둔 자료는 Curated·Open 모드로 학습할 때 튜터가 함께 참고합니다.
+          </p>
+        </header>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {/* 왼쪽: 업로드 영역 */}
-          <div className="bg-white rounded-xl border border-[#E5E5E3] p-6 shadow-sm">
-            <h2 className="text-sm font-bold uppercase tracking-widest text-muted-foreground mb-4">
+          <div className="bg-card rounded-2xl border border-[var(--line)] p-6">
+            <h2 className="text-lg font-semibold mb-4">
               새 자료 등록
             </h2>
             {!pendingFile ? (
               <div
                 className={`border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-colors ${
-                  isDragging ? "border-[#5B5BD6] bg-[#E8E8FD]" : "border-border hover:border-[#5B5BD6] hover:bg-[#F8F7F5]"
+                  isDragging ? "border-[var(--navy)] bg-[var(--navy-light)]" : "border-border hover:border-[var(--navy)] hover:bg-[var(--wash-2)]"
                 }`}
                 onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
                 onDragLeave={() => setIsDragging(false)}
@@ -216,7 +212,7 @@ export default function KnowledgeLibrary() {
               <div className="border border-border rounded-xl p-5 space-y-4">
                 {/* 파일 정보 */}
                 <div className="flex items-center gap-3 p-3 bg-muted/40 rounded-lg">
-                  <FileText className="w-8 h-8 text-red-600 flex-shrink-0" />
+                  <FileText className="w-8 h-8 text-[var(--navy)] flex-shrink-0" />
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium truncate">{pendingFile.name}</p>
                     <p className="text-xs text-muted-foreground">{(pendingFile.size / 1024 / 1024).toFixed(2)} MB</p>
@@ -257,9 +253,9 @@ export default function KnowledgeLibrary() {
                 </div>
                 {/* 진행 바 */}
                 {uploading && (
-                  <div className="w-full bg-gray-200 rounded-full h-1.5">
+                  <div className="w-full bg-[var(--wash)] rounded-full h-1.5">
                     <div
-                      className="bg-red-600 h-1.5 rounded-full transition-all duration-300"
+                      className="bg-[var(--navy)] h-1.5 rounded-full transition-all duration-300"
                       style={{ width: `${uploadProgress}%` }}
                     />
                   </div>
@@ -271,7 +267,7 @@ export default function KnowledgeLibrary() {
                   </Button>
                   <Button
                     size="sm"
-                    className="flex-1 bg-red-600 hover:bg-red-700 text-white gap-2"
+                    className="flex-1 bg-[var(--navy)] hover:bg-[var(--navy-dark)] text-white gap-2"
                     onClick={handleUpload}
                     disabled={uploading || !title.trim()}
                   >
@@ -287,9 +283,9 @@ export default function KnowledgeLibrary() {
           </div>
 
           {/* 오른쪽: 등록된 자료 목록 */}
-          <div className="bg-white rounded-xl border border-[#E5E5E3] p-6 shadow-sm">
+          <div className="bg-card rounded-2xl border border-[var(--line)] p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-sm font-bold uppercase tracking-widest text-muted-foreground">
+              <h2 className="text-lg font-semibold">
                 내 지식 목록 ({filteredItems.length}/{myItems.length})
               </h2>
             </div>
@@ -311,7 +307,7 @@ export default function KnowledgeLibrary() {
                     <button
                       onClick={() => setSelectedTag(null)}
                       className={`text-xs px-2.5 py-1 rounded-full border transition-colors ${
-                        !selectedTag ? "bg-red-600 text-white border-red-600" : "border-border text-muted-foreground hover:border-red-300"
+                        !selectedTag ? "bg-[var(--navy)] text-white border-[var(--navy)]" : "border-border text-muted-foreground hover:border-[var(--navy-mid)]/25"
                       }`}
                     >
                       전체
@@ -321,7 +317,7 @@ export default function KnowledgeLibrary() {
                         key={tag}
                         onClick={() => setSelectedTag(selectedTag === tag ? null : tag)}
                         className={`text-xs px-2.5 py-1 rounded-full border transition-colors flex items-center gap-1 ${
-                          selectedTag === tag ? "bg-red-600 text-white border-red-600" : "border-border text-muted-foreground hover:border-red-300"
+                          selectedTag === tag ? "bg-[var(--navy)] text-white border-[var(--navy)]" : "border-border text-muted-foreground hover:border-[var(--navy-mid)]/25"
                         }`}
                       >
                         <Tag className="w-2.5 h-2.5" />
@@ -350,9 +346,9 @@ export default function KnowledgeLibrary() {
                 {filteredItems.map((item) => {
                   const itemTags = parseTags(item.tags as string | null);
                   return (
-                    <div key={item.id} className="border border-[#E5E5E3] rounded-lg p-4 hover:shadow-sm transition-shadow bg-[#FAFAF9]">
+                    <div key={item.id} className="border border-[var(--line)] rounded-lg p-4 hover:shadow-sm transition-shadow bg-[var(--wash-2)]">
                       <div className="flex items-start gap-3">
-                        <BookOpen className="w-5 h-5 text-red-600 mt-0.5 flex-shrink-0" />
+                        <BookOpen className="w-5 h-5 text-[var(--navy)] mt-0.5 flex-shrink-0" />
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-medium text-sm">{item.title}</span>
@@ -392,7 +388,7 @@ export default function KnowledgeLibrary() {
                               if (!window.confirm("Library에서 삭제하시겠습니까?")) return;
                               deleteMutation.mutate({ libraryItemId: item.id });
                             }}
-                            className="text-muted-foreground hover:text-red-600 transition-colors p-1 rounded hover:bg-muted"
+                            className="text-muted-foreground hover:text-[var(--navy)] transition-colors p-1 rounded hover:bg-muted"
                             title="삭제"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -402,7 +398,7 @@ export default function KnowledgeLibrary() {
                       {/* 미리보기 펼침 영역 */}
                       {expandedIds.has(item.id) && (item as any).extractedText && (
                         <div className="mt-3 ml-8 p-3 bg-muted/50 rounded-md text-xs text-muted-foreground leading-relaxed border border-border/50">
-                          <div className="font-semibold text-foreground mb-1.5 text-[11px] uppercase tracking-wide">추출 텍스트 미리보기</div>
+                          <div className="font-semibold text-foreground mb-1.5 text-[11px]">추출 텍스트 미리보기</div>
                           {((item as any).extractedText as string).slice(0, 500)}
                           {((item as any).extractedText as string).length > 500 && (
                             <span className="text-muted-foreground/60"> ...이하 {((item as any).extractedText as string).length - 500}자 생략</span>

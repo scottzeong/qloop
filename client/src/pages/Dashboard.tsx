@@ -53,18 +53,11 @@ function AnalysisDriver({ documentId, onProgress }: { documentId: number; onProg
 }
 
 function FileTypeBadge({ fileType }: { fileType?: string }) {
-  const colors: Record<string, string> = {
-    pdf: "bg-red-100 text-red-700",
-    doc: "bg-blue-100 text-blue-700",
-    docx: "bg-blue-100 text-blue-700",
-    ppt: "bg-orange-100 text-orange-700",
-    pptx: "bg-orange-100 text-orange-700",
-    text: "bg-green-100 text-green-700",
-  };
   const label = (fileType ?? "pdf").toUpperCase();
-  const cls = colors[fileType ?? "pdf"] ?? "bg-gray-100 text-gray-700";
   return (
-    <span className={`text-xs font-bold px-2 py-0.5 rounded ${cls}`}>{label}</span>
+    <span className="text-[10px] font-semibold tracking-wider px-1.5 py-[1px] rounded border border-[var(--line-strong)] text-[var(--subtle)] bg-[var(--surface)]">
+      {label}
+    </span>
   );
 }
 
@@ -299,10 +292,10 @@ export default function Dashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#EDECEA] flex items-center justify-center">
+      <div className="min-h-screen bg-[var(--paper)] flex items-center justify-center">
         <div className="flex items-center gap-2">
-          <div className="w-4 h-4 rounded-full bg-[#5B5BD6] animate-pulse" />
-          <span className="text-sm text-[#737373] font-medium">로딩 중</span>
+          <div className="w-4 h-4 rounded-full bg-[var(--navy)] animate-pulse" />
+          <span className="text-sm text-[var(--subtle)] font-medium">로딩 중</span>
         </div>
       </div>
     );
@@ -310,11 +303,11 @@ export default function Dashboard() {
 
   if (!isAuthenticated) {
     return (
-      <div className="min-h-screen bg-[#EDECEA] flex flex-col items-center justify-center gap-4">
-        <p className="text-sm text-[#737373]">로그인이 필요합니다</p>
+      <div className="min-h-screen bg-[var(--paper)] flex flex-col items-center justify-center gap-4">
+        <p className="text-sm text-[var(--subtle)]">로그인이 필요합니다</p>
         <a
           href={getLoginUrl()}
-          className="bg-[#0F0F0F] text-white px-6 py-2.5 rounded-lg text-sm font-semibold hover:bg-[#262626] transition-colors"
+          className="bg-[var(--ink)] text-white px-6 py-2.5 rounded-lg text-sm font-semibold hover:bg-[var(--ink-2)] transition-colors"
         >
           로그인
         </a>
@@ -325,7 +318,7 @@ export default function Dashboard() {
   const recentSessions = sessions?.slice(0, 3) ?? [];
 
   return (
-    <div className="min-h-screen bg-[#EDECEA] flex flex-col">
+    <div className="min-h-screen bg-[var(--paper)] flex flex-col">
       {/* 삭제 확인 팝업 - 학습자료 */}
       <AlertDialog open={!!deleteDocConfirm} onOpenChange={(open) => !open && setDeleteDocConfirm(null)}>
         <AlertDialogContent>
@@ -333,7 +326,7 @@ export default function Dashboard() {
             <AlertDialogTitle>학습자료 삭제</AlertDialogTitle>
             <AlertDialogDescription>
               <strong>"{deleteDocConfirm?.title}"</strong>을(를) 삭제하시겠습니까?<br />
-              <span className="text-red-600 font-medium">관련 학습이력도 모두 함께 삭제됩니다.</span>
+              <span className="text-[var(--danger)] font-medium">관련 학습이력도 모두 함께 삭제됩니다.</span>
               <br />이 작업은 되돌릴 수 없습니다.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -341,7 +334,7 @@ export default function Dashboard() {
             <AlertDialogCancel>취소</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => deleteDocConfirm && confirmDeleteDoc(deleteDocConfirm.id)}
-              className="bg-red-600 hover:bg-red-700 text-white"
+              className="bg-[var(--danger)] hover:bg-[#8A2F23] text-white"
             >
               삭제
             </AlertDialogAction>
@@ -356,7 +349,7 @@ export default function Dashboard() {
             <AlertDialogTitle>학습그룹 삭제</AlertDialogTitle>
             <AlertDialogDescription>
               <strong>"{deleteGroupConfirm?.name}"</strong> 그룹을 삭제하시겠습니까?<br />
-              <span className="text-red-600 font-medium">그룹의 모든 학습이력도 함께 삭제됩니다.</span>
+              <span className="text-[var(--danger)] font-medium">그룹의 모든 학습이력도 함께 삭제됩니다.</span>
               <br />이 작업은 되돌릴 수 없습니다.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -364,7 +357,7 @@ export default function Dashboard() {
             <AlertDialogCancel>취소</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => deleteGroupConfirm && confirmDeleteGroup(deleteGroupConfirm.id)}
-              className="bg-red-600 hover:bg-red-700 text-white"
+              className="bg-[var(--danger)] hover:bg-[#8A2F23] text-white"
             >
               삭제
             </AlertDialogAction>
@@ -379,7 +372,7 @@ export default function Dashboard() {
             <AlertDialogTitle>자료 삭제</AlertDialogTitle>
             <AlertDialogDescription>
               <strong>"{deleteGroupDocConfirm?.title}"</strong>을(를) 삭제하시겠습니까?<br />
-              <span className="text-red-600 font-medium">관련 학습이력도 모두 함께 삭제됩니다.</span>
+              <span className="text-[var(--danger)] font-medium">관련 학습이력도 모두 함께 삭제됩니다.</span>
               <br />그룹 구조 분석도 초기화됩니다.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -387,7 +380,7 @@ export default function Dashboard() {
             <AlertDialogCancel>취소</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => deleteGroupDocConfirm && confirmDeleteGroupDoc(deleteGroupDocConfirm.id)}
-              className="bg-red-600 hover:bg-red-700 text-white"
+              className="bg-[var(--danger)] hover:bg-[#8A2F23] text-white"
             >
               삭제
             </AlertDialogAction>
@@ -397,42 +390,69 @@ export default function Dashboard() {
 
       <PageHeader />
 
-      {/* ② 망각곡선 복습 알림 배너 */}
-      {reviewReminders && reviewReminders.length > 0 && (
-        <div className="border-b border-[#E5E5E3] bg-[#FFFBEB]">
-          <div className="max-w-7xl mx-auto px-8 py-3 flex items-start gap-3">
-            <Bell size={14} className="text-amber-500 mt-0.5 flex-shrink-0" />
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-bold text-amber-800 mb-1">복습 알림 — 망각이 시작됩니다!</p>
-              <div className="flex flex-wrap gap-2">
-                {reviewReminders.map((r) => (
-                  <button
-                    key={r.sessionId}
-                    onClick={() => navigate(`/documents`)}
-                    className="text-xs bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-1 rounded-lg hover:bg-amber-200 transition-colors font-medium"
-                  >
-                    {r.daysAgo}일 전 · {r.topicTitle}
-                  </button>
-                ))}
+      <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16 w-full">
+        {/* 서재 머리말 */}
+        <section className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-8 mb-10 border-b border-[var(--line)]">
+          <div>
+            <p className="q-eyebrow mb-2">
+              {new Date().toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric", weekday: "long" })}
+            </p>
+            <h1 className="q-page-title text-[2rem]">{user?.name ? `${user.name}님의 서재` : "나의 서재"}</h1>
+            <p className="text-[15px] text-[var(--subtle)] mt-2">자료를 올리면 핵심을 짚는 질문으로, 끝까지 이해할 때까지 함께 공부합니다.</p>
+          </div>
+          <dl className="flex items-stretch divide-x divide-[var(--line)] border border-[var(--line)] rounded-xl bg-[var(--surface)] overflow-hidden">
+            {[
+              { value: documents?.length ?? 0, label: "학습자료" },
+              { value: groups?.length ?? 0, label: "학습그룹" },
+              { value: sessions?.filter((s) => s.status === "active" || s.status === "paused").length ?? 0, label: "진행 중" },
+              { value: sessions?.filter((s) => s.status === "completed").length ?? 0, label: "마친 학습", accent: true },
+            ].map((stat) => (
+              <div key={stat.label} className="px-5 py-3 min-w-[5.5rem]">
+                <dt className="text-[11px] text-[var(--subtle)] mb-0.5">{stat.label}</dt>
+                <dd className={`q-serif text-2xl font-semibold leading-tight ${stat.accent ? "text-[var(--navy)]" : "text-[var(--ink)]"}`}>{stat.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        {/* ② 망각곡선 복습 알림 */}
+        {reviewReminders && reviewReminders.length > 0 && (
+          <section className="mb-10 flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-[var(--warning)]/25 bg-[var(--warning-light)]/70 px-5 py-4">
+            <div className="flex items-center gap-2.5 flex-shrink-0">
+              <span className="w-8 h-8 rounded-full bg-[var(--surface)] border border-[var(--warning)]/25 flex items-center justify-center">
+                <Bell size={14} className="text-[var(--warning)]" />
+              </span>
+              <div>
+                <p className="text-sm font-semibold text-[var(--ink)]">복습할 때가 되었어요</p>
+                <p className="text-xs text-[var(--subtle)]">시간이 지나면 기억이 흐려집니다. 짧게 다시 짚어 보세요.</p>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+            <div className="flex flex-wrap gap-2 sm:ml-auto">
+              {reviewReminders.map((r) => (
+                <button
+                  key={r.sessionId}
+                  onClick={() => navigate(`/sessions/${r.sessionId}`)}
+                  className="text-xs bg-[var(--surface)] text-[var(--ink-soft)] border border-[var(--line-strong)] px-3 py-1.5 rounded-full hover:border-[var(--warning)] hover:text-[var(--ink)] transition-colors"
+                >
+                  <span className="text-[var(--warning)] font-semibold">{r.daysAgo}일 전</span> · {r.topicTitle}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
-      <main className="flex-1 max-w-7xl mx-auto px-8 py-12 w-full">
-        <div className="grid grid-cols-12 gap-12">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12">
           {/* Left: Upload + Groups + Docs */}
-          <div className="col-span-8">
+          <div className="lg:col-span-8 space-y-12">
             {/* Upload area */}
-            <div className="mb-8">
-              <p className="pm-label mb-3">학습자료 등록</p>
+            <section>
+              <SectionTitle title="새 자료 펼치기" hint="파일이나 글을 올리면 학습 구조를 만들어 드립니다" />
               {/* 모드 탭 */}
-              <div className="flex gap-1 mb-4 bg-[#F0EFED] rounded-lg p-1 w-fit">
+              <div className="flex gap-1 mb-4 bg-[var(--wash)] rounded-lg p-1 w-fit">
                 <button
                   onClick={() => setUploadMode("file")}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                    uploadMode === "file" ? "bg-white text-[#0F0F0F] shadow-sm" : "text-[#737373] hover:text-[#0F0F0F]"
+                    uploadMode === "file" ? "bg-card text-[var(--ink)] shadow-sm" : "text-[var(--subtle)] hover:text-[var(--ink)]"
                   }`}
                 >
                   <Upload size={12} /> 파일 업로드
@@ -440,7 +460,7 @@ export default function Dashboard() {
                 <button
                   onClick={() => setUploadMode("text")}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                    uploadMode === "text" ? "bg-white text-[#0F0F0F] shadow-sm" : "text-[#737373] hover:text-[#0F0F0F]"
+                    uploadMode === "text" ? "bg-card text-[var(--ink)] shadow-sm" : "text-[var(--subtle)] hover:text-[var(--ink)]"
                   }`}
                 >
                   <AlignLeft size={12} /> 텍스트 입력
@@ -450,8 +470,8 @@ export default function Dashboard() {
               {uploadMode === "file" ? (
                 <>
                   <div
-                    className={`border-2 border-dashed rounded-xl transition-all cursor-pointer p-12 text-center ${
-                      dragging ? "border-[#5B5BD6] bg-[#E8E8FD]" : "border-[#E5E5E3] bg-white hover:border-[#5B5BD6] hover:bg-[#F8F8FF]"
+                    className={`border border-dashed rounded-2xl transition-all cursor-pointer px-10 py-12 text-center ${
+                      dragging ? "border-[var(--navy)] bg-[var(--navy-light)]" : "border-[var(--line-strong)] bg-[var(--surface)] hover:border-[var(--navy)] hover:bg-[var(--navy-light)]/50"
                     }`}
                     onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
                     onDragLeave={() => setDragging(false)}
@@ -460,21 +480,21 @@ export default function Dashboard() {
                   >
                     {uploading ? (
                       <div className="space-y-3 max-w-xs mx-auto">
-                        <div className="w-full bg-[#F0EFED] h-1.5 rounded-full">
+                        <div className="w-full bg-[var(--wash)] h-1.5 rounded-full">
                           <div
-                            className="h-1.5 bg-[#5B5BD6] rounded-full transition-all duration-300"
+                            className="h-1.5 bg-[var(--navy)] rounded-full transition-all duration-300"
                             style={{ width: `${uploadProgress}%` }}
                           />
                         </div>
-                        <p className="text-xs text-[#737373]">업로드 및 분석 중... {uploadProgress}%</p>
+                        <p className="text-xs text-[var(--subtle)]">업로드 및 분석 중... {uploadProgress}%</p>
                       </div>
                     ) : (
                       <>
-                        <div className="w-12 h-12 bg-[#F0EFED] rounded-xl flex items-center justify-center mx-auto mb-3">
-                          <Upload size={22} className="text-[#A3A3A3]" />
+                        <div className="w-12 h-12 bg-[var(--surface)] border border-[var(--line)] rounded-full flex items-center justify-center mx-auto mb-4 shadow-sm">
+                          <Upload size={20} className="text-[var(--navy)]" />
                         </div>
-                        <p className="text-sm font-semibold text-[#0F0F0F] mb-1">파일을 드래그하거나 클릭하여 업로드</p>
-                        <p className="text-xs text-[#A3A3A3]">PDF / DOC / DOCX / PPT / PPTX · 최대 50MB</p>
+                        <p className="q-serif text-base font-semibold text-[var(--ink)] mb-1">파일을 끌어다 놓거나 눌러서 선택하세요</p>
+                        <p className="text-xs text-[var(--subtle)]">PDF · DOC · DOCX · PPT · PPTX</p>
                       </>
                     )}
                   </div>
@@ -491,34 +511,34 @@ export default function Dashboard() {
                   />
                 </>
               ) : (
-                <div className="bg-white border border-[#E5E5E3] rounded-xl p-5 space-y-4">
+                <div className="bg-card border border-[var(--line)] rounded-xl p-5 space-y-4">
                   <div>
-                    <label className="block text-xs font-semibold text-[#525252] mb-1.5">제목 <span className="text-red-400">*</span></label>
+                    <label className="block text-xs font-semibold text-[var(--ink-soft)] mb-1.5">제목 <span className="text-[var(--danger)]">*</span></label>
                     <input
                       type="text"
                       placeholder="학습자료 제목을 입력하세요"
                       value={textTitle}
                       onChange={(e) => setTextTitle(e.target.value)}
-                      className="w-full border border-[#E5E5E3] rounded-lg px-3 py-2.5 text-sm text-[#0F0F0F] outline-none focus:border-[#5B5BD6] focus:ring-2 focus:ring-[#5B5BD6]/10 transition-all"
+                      className="w-full border border-[var(--line)] rounded-lg px-3 py-2.5 text-sm text-[var(--ink)] outline-none focus:border-[var(--navy)] focus:ring-2 focus:ring-[var(--navy)]/10 transition-all"
                       disabled={textUploading}
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#525252] mb-1.5">본문 <span className="text-red-400">*</span></label>
+                    <label className="block text-xs font-semibold text-[var(--ink-soft)] mb-1.5">본문 <span className="text-[var(--danger)]">*</span></label>
                     <textarea
                       placeholder="학습할 내용을 여기에 붙여넣으세요."
                       value={textContent}
                       onChange={(e) => setTextContent(e.target.value)}
                       rows={8}
-                      className="w-full border border-[#E5E5E3] rounded-lg px-3 py-2.5 text-sm text-[#0F0F0F] outline-none focus:border-[#5B5BD6] focus:ring-2 focus:ring-[#5B5BD6]/10 transition-all resize-y"
+                      className="w-full border border-[var(--line)] rounded-lg px-3 py-2.5 text-sm text-[var(--ink)] outline-none focus:border-[var(--navy)] focus:ring-2 focus:ring-[var(--navy)]/10 transition-all resize-y"
                       disabled={textUploading}
                     />
-                    <p className="text-xs text-[#A3A3A3] mt-1">{textContent.length.toLocaleString()}자</p>
+                    <p className="text-xs text-[var(--faint)] mt-1">{textContent.length.toLocaleString()}자</p>
                   </div>
                   <button
                     onClick={handleTextSubmit}
                     disabled={textUploading || !textTitle.trim() || textContent.trim().length < 10}
-                    className="bg-[#0F0F0F] text-white px-5 py-2.5 rounded-lg text-xs font-semibold hover:bg-[#262626] transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2"
+                    className="bg-[var(--ink)] text-white px-5 py-2.5 rounded-lg text-xs font-semibold hover:bg-[var(--ink-2)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2"
                   >
                     {textUploading ? (
                       <><span className="inline-block w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />분석 중...</>
@@ -528,28 +548,31 @@ export default function Dashboard() {
                   </button>
                 </div>
               )}
-            </div>
+            </section>
 
             {/* Groups section */}
-            <div className="mb-8">
-              <div className="flex items-center justify-between mb-3">
-                <p className="pm-label">학습그룹</p>
-                <button
-                  onClick={() => setShowCreateGroup(!showCreateGroup)}
-                  className="flex items-center gap-1 text-xs font-semibold text-[#737373] hover:text-[#5B5BD6] transition-colors"
-                >
-                  <FolderPlus size={13} /> 그룹 만들기
-                </button>
-              </div>
+            <section>
+              <SectionTitle
+                title="학습그룹"
+                hint="여러 자료를 묶어 하나의 과목처럼 학습"
+                action={
+                  <button
+                    onClick={() => setShowCreateGroup(!showCreateGroup)}
+                    className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--navy)] hover:text-[var(--navy-dark)] transition-colors"
+                  >
+                    <FolderPlus size={14} /> 그룹 만들기
+                  </button>
+                }
+              />
 
               {showCreateGroup && (
-                <div className="bg-white border border-[#E5E5E3] rounded-xl p-4 mb-4 space-y-3">
+                <div className="bg-card border border-[var(--line)] rounded-xl p-4 mb-4 space-y-3">
                   <input
                     type="text"
                     placeholder="그룹 이름"
                     value={newGroupName}
                     onChange={(e) => setNewGroupName(e.target.value)}
-                    className="w-full border border-[#E5E5E3] rounded-lg px-3 py-2.5 text-sm text-[#0F0F0F] outline-none focus:border-[#5B5BD6] focus:ring-2 focus:ring-[#5B5BD6]/10 transition-all"
+                    className="w-full border border-[var(--line)] rounded-lg px-3 py-2.5 text-sm text-[var(--ink)] outline-none focus:border-[var(--navy)] focus:ring-2 focus:ring-[var(--navy)]/10 transition-all"
                     onKeyDown={(e) => e.key === "Enter" && handleCreateGroup()}
                   />
                   <input
@@ -557,18 +580,18 @@ export default function Dashboard() {
                     placeholder="설명 (선택사항)"
                     value={newGroupDesc}
                     onChange={(e) => setNewGroupDesc(e.target.value)}
-                    className="w-full border border-[#E5E5E3] rounded-lg px-3 py-2.5 text-sm text-[#0F0F0F] outline-none focus:border-[#5B5BD6] focus:ring-2 focus:ring-[#5B5BD6]/10 transition-all"
+                    className="w-full border border-[var(--line)] rounded-lg px-3 py-2.5 text-sm text-[var(--ink)] outline-none focus:border-[var(--navy)] focus:ring-2 focus:ring-[var(--navy)]/10 transition-all"
                   />
                   <div className="flex gap-2">
                     <button
                       onClick={handleCreateGroup}
-                      className="bg-[#0F0F0F] text-white px-4 py-2 rounded-lg text-xs font-semibold hover:bg-[#262626] transition-colors"
+                      className="bg-[var(--ink)] text-white px-4 py-2 rounded-lg text-xs font-semibold hover:bg-[var(--ink-2)] transition-colors"
                     >
                       생성
                     </button>
                     <button
                       onClick={() => setShowCreateGroup(false)}
-                      className="border border-[#E5E5E3] px-4 py-2 rounded-lg text-xs font-semibold text-[#737373] hover:border-[#A3A3A3] transition-colors"
+                      className="border border-[var(--line)] px-4 py-2 rounded-lg text-xs font-semibold text-[var(--subtle)] hover:border-[var(--faint)] transition-colors"
                     >
                       취소
                     </button>
@@ -577,8 +600,8 @@ export default function Dashboard() {
               )}
 
               {!groups || groups.length === 0 ? (
-                <div className="bg-white border border-dashed border-[#E5E5E3] rounded-xl p-8 text-center">
-                  <p className="text-sm text-[#A3A3A3]">그룹이 없습니다. 여러 파일을 묶어 함께 학습하세요.</p>
+                <div className="bg-card border border-dashed border-[var(--line)] rounded-xl p-8 text-center">
+                  <p className="text-sm text-[var(--faint)]">그룹이 없습니다. 여러 파일을 묶어 함께 학습하세요.</p>
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -616,18 +639,15 @@ export default function Dashboard() {
                   e.target.value = "";
                 }}
               />
-            </div>
+            </section>
 
             {/* Standalone docs section */}
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <p className="pm-label">학습자료</p>
-                <span className="text-xs text-[#A3A3A3]">{documents?.filter((d) => !d.groupId).length ?? 0}개</span>
-              </div>
+            <section>
+              <SectionTitle title="학습자료" count={documents?.filter((d) => !d.groupId).length ?? 0} />
               {!documents || documents.filter((d) => !d.groupId).length === 0 ? (
-                <div className="bg-white border border-dashed border-[#E5E5E3] rounded-xl p-8 text-center">
-                  <FileText size={24} className="mx-auto mb-2 text-[#D4D4D2]" />
-                  <p className="text-sm text-[#A3A3A3]">업로드된 학습자료가 없습니다.</p>
+                <div className="bg-card border border-dashed border-[var(--line)] rounded-xl p-8 text-center">
+                  <FileText size={24} className="mx-auto mb-2 text-[var(--line-strong)]" />
+                  <p className="text-sm text-[var(--faint)]">업로드된 학습자료가 없습니다.</p>
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -636,18 +656,18 @@ export default function Dashboard() {
                     .map((doc) => (
                       <div
                         key={doc.id}
-                        className="flex items-center justify-between p-4 cursor-pointer bg-white border border-[#E5E5E3] rounded-xl hover:border-[#D4D4D2] hover:shadow-sm transition-all"
+                        className="group flex items-center justify-between px-5 py-4 cursor-pointer bg-card border border-[var(--line)] rounded-xl hover:border-[var(--line-strong)] hover:shadow-[0_6px_18px_-8px_rgba(60,45,20,0.18)] transition-all"
                         onClick={() => navigate(`/documents/${doc.id}`)}
                       >
                         <div className="flex items-center gap-3">
                           <div
                             className={`w-2 h-2 rounded-full flex-shrink-0 ${
-                              doc.analysisStatus === "done" ? "bg-[#5B5BD6]" : doc.analysisStatus === "analyzing" ? "bg-amber-400 animate-pulse" : doc.analysisStatus === "error" ? "bg-red-500" : "bg-[#D4D4D2]"
+                              doc.analysisStatus === "done" ? "bg-[var(--navy)]" : doc.analysisStatus === "analyzing" ? "bg-[var(--warning)] animate-pulse" : doc.analysisStatus === "error" ? "bg-[var(--danger)]" : "bg-[var(--line-strong)]"
                             }`}
                           />
                           <div>
                             <div className="flex items-center gap-2 mb-0.5">
-                              <p className="text-sm font-semibold text-[#0F0F0F]">{doc.title}</p>
+                              <p className="text-[15px] font-semibold text-[var(--ink)] group-hover:text-[var(--navy)] transition-colors">{doc.title}</p>
                               <FileTypeBadge fileType={doc.fileType} />
                               {/* 목록 화면에 있어도 분석이 계속 진행되도록 단계 실행 */}
                               {doc.analysisStatus === "analyzing" && (
@@ -657,7 +677,7 @@ export default function Dashboard() {
                                 <AnalysisCoverageNotice structure={(doc as any).structure} compact />
                               )}
                             </div>
-                            <p className="text-xs text-[#A3A3A3]">
+                            <p className="text-xs text-[var(--faint)]">
                               {doc.analysisStatus === "done"
                                 ? "분석 완료"
                                 : doc.analysisStatus === "analyzing"
@@ -676,82 +696,85 @@ export default function Dashboard() {
                         <div className="flex items-center gap-2">
                           <button
                             onClick={(e) => { e.stopPropagation(); setDeleteDocConfirm({ id: doc.id, title: doc.title }); }}
-                            className="p-1.5 transition-colors text-[#D4D4D2] hover:text-red-500"
+                            className="p-1.5 transition-colors text-[var(--line-strong)] hover:text-[var(--danger)]"
                             title="삭제"
                           >
                             <Trash2 size={14} />
                           </button>
-                          <ChevronRight size={15} className="text-[#D4D4D2]" />
+                          <ChevronRight size={15} className="text-[var(--line-strong)]" />
                         </div>
                       </div>
                     ))}
                 </div>
               )}
-            </div>
+            </section>
           </div>
 
-          {/* Right: Stats + Recent Sessions */}
-          <div className="col-span-4">
-            <div className="mb-8">
-              <p className="pm-label mb-4">학습 현황</p>
-              <div className="grid grid-cols-2 gap-3">
-                {[
-                  { value: documents?.length ?? 0, label: "문서" },
-                  { value: groups?.length ?? 0, label: "그룹" },
-                  { value: sessions?.filter((s) => s.status === "completed").length ?? 0, label: "완료 세션", accent: true },
-                  { value: sessions?.filter((s) => s.status === "active").length ?? 0, label: "진행 중" },
-                ].map((stat) => (
-                  <div key={stat.label} className="bg-white border border-[#E5E5E3] rounded-xl p-4">
-                    <div className={`text-2xl font-bold mb-1 ${stat.accent ? "text-[#5B5BD6]" : "text-[#0F0F0F]"}`}>
-                      {stat.value}
-                    </div>
-                    <div className="pm-label">{stat.label}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-3">
-                <p className="pm-label">최근 학습 세션</p>
-                <button
-                  onClick={() => navigate("/history")}
-                  className="text-xs text-[#A3A3A3] hover:text-[#0F0F0F] transition-colors font-medium"
-                >
-                  전체 보기
-                </button>
-              </div>
+          {/* Right: Recent Sessions */}
+          <aside className="lg:col-span-4">
+            <div className="lg:sticky lg:top-24">
+              <SectionTitle
+                title="최근 학습"
+                action={
+                  <button
+                    onClick={() => navigate("/history")}
+                    className="flex items-center gap-0.5 text-[13px] text-[var(--subtle)] hover:text-[var(--ink)] transition-colors"
+                  >
+                    전체 보기 <ChevronRight size={14} />
+                  </button>
+                }
+              />
               {recentSessions.length === 0 ? (
-                <div className="bg-white border border-dashed border-[#E5E5E3] rounded-xl p-8 text-center">
-                  <BookOpen size={22} className="mx-auto mb-2 text-[#D4D4D2]" />
-                  <p className="text-xs text-[#A3A3A3]">학습 기록이 없습니다.</p>
+                <div className="border border-dashed border-[var(--line-strong)] rounded-xl p-8 text-center">
+                  <BookOpen size={22} className="mx-auto mb-2 text-[var(--faint)]" />
+                  <p className="text-sm text-[var(--subtle)]">아직 학습 기록이 없습니다.</p>
                 </div>
               ) : (
-                <div className="space-y-2">
-                  {recentSessions.map((s) => (
-                    <div
-                      key={s.id}
-                      className="p-4 cursor-pointer bg-white border border-[#E5E5E3] rounded-xl hover:border-[#D4D4D2] hover:shadow-sm transition-all"
-                      onClick={() => navigate(`/sessions/${s.id}`)}
-                    >
-                      <div className="flex items-center gap-2 mb-1">
-                        <div
-                          className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${s.status === "completed" ? "bg-[#5B5BD6]" : s.status === "active" ? "bg-amber-400" : "bg-[#D4D4D2]"}`}
-                        />
-                        <p className="text-xs font-semibold text-[#0F0F0F] truncate">{s.startTopicTitle || "학습 세션"}</p>
-                      </div>
-                      <div className="flex items-center gap-1.5 pl-3.5">
-                        <Clock size={10} className="text-[#D4D4D2]" />
-                        <p className="text-xs text-[#A3A3A3]">{new Date(s.createdAt).toLocaleDateString("ko-KR")}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <ol className="bg-card border border-[var(--line)] rounded-xl divide-y divide-[var(--line)] overflow-hidden">
+                  {recentSessions.map((s) => {
+                    const st = s.status === "completed" ? { label: "마침", cls: "text-[var(--success)] bg-[var(--success-light)]" } : s.status === "paused" ? { label: "쉬는 중", cls: "text-[var(--subtle)] bg-[var(--wash)]" } : { label: "학습 중", cls: "text-[var(--navy)] bg-[var(--navy-light)]" };
+                    return (
+                      <li key={s.id}>
+                        <button
+                          className="w-full text-left px-4 py-3.5 hover:bg-[var(--wash-2)] transition-colors group"
+                          onClick={() => navigate(`/sessions/${s.id}`)}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <p className="text-sm font-medium text-[var(--ink)] leading-snug group-hover:text-[var(--navy)] transition-colors">{s.startTopicTitle || "학습 세션"}</p>
+                            <span className={`flex-shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full ${st.cls}`}>{st.label}</span>
+                          </div>
+                          <p className="flex items-center gap-1 text-xs text-[var(--faint)] mt-1">
+                            <Clock size={11} />
+                            {new Date(s.createdAt).toLocaleDateString("ko-KR", { month: "long", day: "numeric" })}
+                            {(s as any).totalQuestions ? <span>· 질문 {(s as any).totalQuestions}개</span> : null}
+                          </p>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ol>
               )}
             </div>
-          </div>
+          </aside>
         </div>
       </main>
+    </div>
+  );
+}
+
+// ─── 구역 제목 ────────────────────────────────────────────────────────────────
+
+function SectionTitle({ title, hint, count, action }: { title: string; hint?: string; count?: number; action?: React.ReactNode }) {
+  return (
+    <div className="flex items-end justify-between gap-4 mb-4">
+      <div className="min-w-0">
+        <h2 className="text-lg font-semibold text-[var(--ink)] flex items-baseline gap-2">
+          {title}
+          {count !== undefined && <span className="font-sans text-sm font-normal text-[var(--faint)]">{count}</span>}
+        </h2>
+        {hint && <p className="text-[13px] text-[var(--subtle)] mt-0.5">{hint}</p>}
+      </div>
+      {action}
     </div>
   );
 }
@@ -803,22 +826,22 @@ function GroupRow({
   );
 
   return (
-    <div className="bg-white border border-[#E5E5E3] rounded-xl overflow-hidden hover:border-[#D4D4D2] transition-all">
+    <div className="bg-card border border-[var(--line)] rounded-xl overflow-hidden hover:border-[var(--line-strong)] transition-all">
       {/* Group header row */}
       <div
-        className="flex items-center justify-between px-4 py-3.5 cursor-pointer hover:bg-[#F8F7F5] transition-colors"
+        className="flex items-center justify-between px-4 py-3.5 cursor-pointer hover:bg-[var(--wash-2)] transition-colors"
         onClick={onToggle}
       >
         <div className="flex items-center gap-3">
           {isExpanded ? (
-            <FolderOpen size={15} className="text-[#5B5BD6]" />
+            <FolderOpen size={15} className="text-[var(--navy)]" />
           ) : (
-            <Folder size={15} className="text-[#A3A3A3]" />
+            <Folder size={15} className="text-[var(--faint)]" />
           )}
           <div>
-            <p className="text-sm font-semibold text-[#0F0F0F]">{group.name}</p>
+            <p className="text-sm font-semibold text-[var(--ink)]">{group.name}</p>
             {group.description && (
-              <p className="text-xs text-[#A3A3A3] mt-0.5">{group.description}</p>
+              <p className="text-xs text-[var(--faint)] mt-0.5">{group.description}</p>
             )}
           </div>
         </div>
@@ -826,10 +849,10 @@ function GroupRow({
           <span
             className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
               group.analysisStatus === "done"
-                ? "bg-[#DCFCE7] text-[#15803D]"
+                ? "bg-[var(--success-light)] text-[var(--success)]"
                 : group.analysisStatus === "analyzing"
-                ? "bg-[#FEF3C7] text-[#92400E]"
-                : "bg-[#F0EFED] text-[#737373]"
+                ? "bg-[var(--warning-light)] text-[var(--warning)]"
+                : "bg-[var(--wash)] text-[var(--subtle)]"
             }`}
           >
             {group.analysisStatus === "done" ? "분석 완료" : group.analysisStatus === "analyzing" ? "분석 중" : "미분석"}
@@ -837,7 +860,7 @@ function GroupRow({
           {group.analysisStatus === "done" && (
             <button
               onClick={(e) => { e.stopPropagation(); navigate(`/groups/${group.id}`); }}
-              className="text-xs font-semibold px-3 py-1 bg-[#0F0F0F] text-white rounded-md hover:bg-[#262626] transition-colors"
+              className="text-xs font-semibold px-3 py-1 bg-[var(--ink)] text-white rounded-md hover:bg-[var(--ink-2)] transition-colors"
             >
               열기
             </button>
@@ -845,14 +868,14 @@ function GroupRow({
           <button
             onClick={onAnalyze}
             disabled={isAnalyzing}
-            className="text-xs font-semibold px-3 py-1 border border-[#E5E5E3] rounded-md text-[#525252] hover:border-[#A3A3A3] hover:text-[#0F0F0F] transition-colors disabled:opacity-40"
+            className="text-xs font-semibold px-3 py-1 border border-[var(--line)] rounded-md text-[var(--ink-soft)] hover:border-[var(--faint)] hover:text-[var(--ink)] transition-colors disabled:opacity-40"
             title="그룹 전체 분석"
           >
             분석
           </button>
           <button
             onClick={onDelete}
-            className="p-1.5 transition-colors text-[#D4D4D2] hover:text-red-500"
+            className="p-1.5 transition-colors text-[var(--line-strong)] hover:text-[var(--danger)]"
             title="그룹 삭제"
           >
             <Trash2 size={13} />
@@ -862,26 +885,26 @@ function GroupRow({
 
       {/* Expanded: document list + add file */}
       {isExpanded && (
-        <div className="border-t border-[#E5E5E3] bg-[#F8F7F5]">
+        <div className="border-t border-[var(--line)] bg-[var(--wash-2)]">
           {groupDetail?.documents && groupDetail.documents.length > 0 ? (
             <div>
               {groupDetail.documents.map((doc: GroupDoc) => (
                 <div
                   key={doc.id}
-                  className="flex items-center justify-between px-6 py-3 border-b border-[#E5E5E3] last:border-b-0"
+                  className="flex items-center justify-between px-6 py-3 border-b border-[var(--line)] last:border-b-0"
                 >
                   <div className="flex items-center gap-3">
                     <div
                       className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
-                        doc.analysisStatus === "done" ? "bg-[#5B5BD6]" : doc.analysisStatus === "analyzing" ? "bg-amber-400" : "bg-[#D4D4D2]"
+                        doc.analysisStatus === "done" ? "bg-[var(--navy)]" : doc.analysisStatus === "analyzing" ? "bg-[var(--warning)]" : "bg-[var(--line-strong)]"
                       }`}
                     />
-                    <span className="text-sm font-medium text-[#0F0F0F]">{doc.title}</span>
+                    <span className="text-sm font-medium text-[var(--ink)]">{doc.title}</span>
                     <FileTypeBadge fileType={doc.fileType ?? undefined} />
                   </div>
                   <button
                     onClick={(e) => { e.stopPropagation(); onDeleteDoc(doc.id, doc.title); }}
-                    className="p-1 transition-colors text-[#D4D4D2] hover:text-red-500"
+                    className="p-1 transition-colors text-[var(--line-strong)] hover:text-[var(--danger)]"
                     title="삭제"
                   >
                     <Trash2 size={12} />
@@ -890,12 +913,12 @@ function GroupRow({
               ))}
             </div>
           ) : (
-            <div className="px-6 py-4 text-xs text-[#A3A3A3]">파일이 없습니다.</div>
+            <div className="px-6 py-4 text-xs text-[var(--faint)]">파일이 없습니다.</div>
           )}
-          <div className="px-6 py-3 border-t border-[#E5E5E3]">
+          <div className="px-6 py-3 border-t border-[var(--line)]">
             <button
               onClick={onAddFile}
-              className="flex items-center gap-1.5 text-xs font-semibold text-[#737373] hover:text-[#5B5BD6] transition-colors"
+              className="flex items-center gap-1.5 text-xs font-semibold text-[var(--subtle)] hover:text-[var(--navy)] transition-colors"
             >
               <Plus size={12} /> 파일 추가 (PDF / DOC / DOCX / PPT / PPTX)
             </button>

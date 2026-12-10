@@ -66,62 +66,62 @@ function MessageBubble({ msg, questionNumber, onSpeak }: { msg: Message & { ques
   const isUserQuestion = msg.messageType === "user_question";
   const questionTypeLabel = msg.questionTypeName ? (QUESTION_TYPE_LABELS[msg.questionTypeName] ?? msg.questionTypeName) : null;
 
-  return (
-    <div className={`flex ${isAI ? "justify-start" : "justify-end"} mb-5`}>
-      <div className={`max-w-[88%] sm:max-w-[78%] ${isAI ? "" : "order-2"}`}>
-        {/* Role label */}
-        <div className={`flex items-center gap-2 mb-1.5 ${isAI ? "" : "justify-end"}`}>
-          {isAI ? (
-            <>
-              <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: "var(--pm-indigo)" }} />
-              <span className="pm-label">
-                {isQuestion ? "Neural Tutor 질문" : "Neural Tutor"}
-                {questionNumber ? ` #${questionNumber}` : ""}
-              </span>
-              {isQuestion && questionTypeLabel && (
-                <span className="pm-badge pm-badge-indigo">{questionTypeLabel}</span>
-              )}
-              {onSpeak && (
-                <button
-                  type="button"
-                  onClick={onSpeak}
-                  title="다시 듣기"
-                  aria-label="이 메시지 다시 듣기"
-                  className="flex items-center justify-center w-6 h-6 rounded-md text-[#737373] hover:bg-[#F0EFED] hover:text-[#0F0F0F] transition-colors"
-                >
-                  <Volume2 size={13} />
-                </button>
-              )}
-            </>
-          ) : (
-            <>
-              <span className="pm-label">{isUserQuestion ? "역질문" : "내 답변"}</span>
-              <div className="w-2 h-2 rounded-full bg-[#0F0F0F] flex-shrink-0" />
-            </>
-          )}
-        </div>
+  const speakBtn = onSpeak && (
+    <button
+      type="button"
+      onClick={onSpeak}
+      title="다시 듣기"
+      aria-label="이 메시지 다시 듣기"
+      className="flex items-center justify-center w-6 h-6 rounded-md text-[var(--faint)] hover:bg-[var(--wash)] hover:text-[var(--ink)] transition-colors"
+    >
+      <Volume2 size={13} />
+    </button>
+  );
 
-        {/* Message content */}
-        <div
-          className={`px-5 py-4 rounded-2xl shadow-sm ${
-            isAI
-              ? isQuestion
-                ? "bg-white border-l-4 border-[#E5E5E3]"
-                : "bg-[#F8F7F5] border border-[#E5E5E3]"
-              : isUserQuestion
-              ? "text-white"
-              : "bg-[#0F0F0F] text-white"
-          }`}
-          style={isAI && isQuestion ? { borderLeftColor: "var(--pm-indigo)" } :
-                 !isAI && isUserQuestion ? { backgroundColor: "var(--pm-indigo)" } : {}}
-        >
-          {isAI ? (
-            <div className="text-sm leading-relaxed prose-swiss">
-              <Streamdown>{msg.content}</Streamdown>
-            </div>
-          ) : (
-            <p className="text-sm leading-relaxed">{msg.content}</p>
+  // 튜터의 질문: 읽기 좋은 본문 카드 (명조체)
+  if (isAI && isQuestion) {
+    return (
+      <div className="mb-8">
+        <div className="flex items-center gap-2 mb-2">
+          <span className="q-eyebrow text-[var(--navy)]">질문{questionNumber ? ` ${questionNumber}` : ""}</span>
+          {questionTypeLabel && (
+            <span className="text-[11px] text-[var(--subtle)] px-2 py-0.5 rounded-full border border-[var(--line)] bg-[var(--surface)]">{questionTypeLabel}</span>
           )}
+          {speakBtn}
+        </div>
+        <div className="bg-card border border-[var(--line)] rounded-2xl px-6 py-5 shadow-[0_1px_0_rgba(29,27,23,0.03)]">
+          <div className="q-serif text-[17px] leading-[1.85] text-[var(--ink)] prose-swiss">
+            <Streamdown>{msg.content}</Streamdown>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 튜터의 피드백·답변·안내: 여백 있는 주석처럼
+  if (isAI) {
+    return (
+      <div className="mb-8 pl-5 border-l-2 border-[var(--line-strong)]">
+        <div className="flex items-center gap-2 mb-1.5">
+          <span className="text-xs font-medium text-[var(--subtle)]">튜터</span>
+          {speakBtn}
+        </div>
+        <div className="text-[15px] leading-[1.8] text-[var(--ink-soft)] prose-swiss">
+          <Streamdown>{msg.content}</Streamdown>
+        </div>
+      </div>
+    );
+  }
+
+  // 학습자: 오른쪽 정렬 메모
+  return (
+    <div className="flex justify-end mb-8">
+      <div className="max-w-[88%] sm:max-w-[80%]">
+        <div className="text-right mb-1.5">
+          <span className={`text-xs font-medium ${isUserQuestion ? "text-[var(--navy)]" : "text-[var(--subtle)]"}`}>{isUserQuestion ? "내 질문" : "내 답변"}</span>
+        </div>
+        <div className={`px-5 py-3.5 rounded-2xl rounded-tr-md ${isUserQuestion ? "bg-[var(--surface)] border border-[var(--navy)]/40 text-[var(--ink)]" : "bg-[var(--wash)] text-[var(--ink)]"}`}>
+          <p className="text-[15px] leading-[1.75] whitespace-pre-wrap">{msg.content}</p>
         </div>
       </div>
     </div>
@@ -459,14 +459,14 @@ export default function LearningSession() {
   })();
 
   const modelConfig = {
-    core: { label: "Core QLoop", color: "#0F0F0F", borderClass: "border-[#0F0F0F]" },
+    core: { label: "Core QLoop", color: "var(--ink)", borderClass: "border-[var(--ink)]" },
     curated: { label: "Curated QLoop", color: "var(--pm-indigo)", borderClass: "" },
-    open: { label: "Open QLoop", color: "#2563EB", borderClass: "border-blue-500" },
+    open: { label: "Open QLoop", color: "var(--navy)", borderClass: "border-[var(--navy)]" },
   };
 
   if (!session) {
     return (
-      <div className="min-h-[100dvh] bg-[#EDECEA] flex items-center justify-center">
+      <div className="min-h-[100dvh] bg-[var(--paper)] flex items-center justify-center">
         <div className="flex items-center gap-3">
           <div className="w-3 h-3 rounded-full animate-pulse" style={{ backgroundColor: "var(--pm-indigo)" }} />
           <span className="pm-label">세션 로딩 중</span>
@@ -476,7 +476,7 @@ export default function LearningSession() {
   }
 
   return (
-    <div className="min-h-[100dvh] bg-[#EDECEA] flex flex-col">
+    <div className="min-h-[100dvh] bg-[var(--paper)] flex flex-col">
       <PageHeader
         title={session.startTopicTitle ?? ""}
         backTo={(session as any).groupId ? `/groups/${(session as any).groupId}` : `/documents/${session.documentId}`}
@@ -484,28 +484,27 @@ export default function LearningSession() {
       />
 
       {/* Session control bar */}
-      <div className="sticky top-14 z-40 bg-white border-b border-[#E5E5E3]">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-10 flex items-center justify-between gap-2 sm:gap-4">
+      <div className="sticky top-16 z-40 bg-[var(--paper)]/92 backdrop-blur-md border-b border-[var(--line)]">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-11 flex items-center justify-between gap-2 sm:gap-4">
           {/* Mobile sidebar toggle */}
           <button
-            className="md:hidden flex items-center justify-center w-7 h-7 rounded-md hover:bg-[#F0EFED] transition-colors flex-shrink-0"
+            className="md:hidden flex items-center justify-center w-7 h-7 rounded-md hover:bg-[var(--wash)] transition-colors flex-shrink-0"
             onClick={() => setShowSidebar((v) => !v)}
             title="진행 현황"
           >
-            <PanelLeft size={15} className="text-[#737373]" />
+            <PanelLeft size={15} className="text-[var(--subtle)]" />
           </button>
           {/* Progress */}
           <div className="flex items-center gap-2 sm:gap-2.5">
-            <span className="pm-label hidden sm:block">진도</span>
-            <div className="w-16 sm:w-24 bg-[#E5E5E3] h-1 rounded-full overflow-hidden">
+            <span className="text-xs text-[var(--subtle)] hidden sm:block">진도</span>
+            <div className="w-10 sm:w-28 bg-[var(--line)] h-1 rounded-full overflow-hidden">
               <div
                 className="h-1 rounded-full transition-all duration-500"
                 style={{ width: `${progress}%`, backgroundColor: "var(--pm-indigo)" }}
               />
             </div>
             <span
-              className="text-xs font-bold tabular-nums"
-              style={{ color: "var(--pm-indigo)" }}
+              className="text-xs font-semibold tabular-nums text-[var(--navy)]"
               title={isMasterySession ? "학습 기준 통과 칸 (핵심 목표는 기초·심화·응용 3칸, 보조 목표는 2칸, 통합 질문 1칸)" : undefined}
             >
               {progressLabel}
@@ -513,15 +512,15 @@ export default function LearningSession() {
           </div>
 
           {/* Right controls */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             {isCompleted && (
-              <span className="px-2 py-0.5 rounded-full text-xs font-semibold" style={{ backgroundColor: "var(--pm-indigo-light)", color: "var(--pm-indigo)" }}>
-                세션 완료
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--success-light)] text-[var(--success)]">
+                학습 마침
               </span>
             )}
             {/* 학습자 레벨 배지 */}
             {learnerLevel !== "general" && (
-              <span className="px-2.5 py-1 text-[10px] font-black uppercase tracking-widest rounded-lg border border-[#5B5BD6]/30 bg-[#5B5BD6]/10 text-[#5B5BD6] whitespace-nowrap">
+              <span className="px-2.5 py-0.5 text-[11px] font-medium rounded-full bg-[var(--navy-light)] text-[var(--navy)] whitespace-nowrap">
                 {learnerLevel === "student" ? "Student" : "College"}
               </span>
             )}
@@ -530,14 +529,14 @@ export default function LearningSession() {
               <div className="relative">
                 <button
                   onClick={() => setShowModelPicker(!showModelPicker)}
-                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border border-[#E5E5E3] bg-white hover:border-[#D4D4D2] transition-colors"
+                  className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium whitespace-nowrap rounded-full border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink-soft)] hover:border-[var(--faint)] transition-colors"
                 >
                   <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: modelConfig[currentModel].color }} />
-                  <span>{modelConfig[currentModel].label}</span>
+                  <span className="hidden sm:inline">{modelConfig[currentModel].label}</span>
                   <ChevronDown size={11} className="opacity-50" />
                 </button>
                 {showModelPicker && (
-                  <div className="absolute right-0 top-full mt-1.5 w-56 bg-white rounded-xl border border-[#E5E5E3] shadow-lg z-50 overflow-hidden">
+                  <div className="absolute right-0 top-full mt-1.5 w-56 bg-card rounded-xl border border-[var(--line)] shadow-lg z-50 overflow-hidden">
                     {(["core", "curated", "open"] as const).map((model) => {
                       const descs: Record<string, string> = {
                         core: "학습자료만 참조",
@@ -556,15 +555,15 @@ export default function LearningSession() {
                               refetchSession();
                             } catch { toast.error("모델 변경 실패"); }
                           }}
-                          className={`w-full px-4 py-2.5 text-left hover:bg-[#F8F7F5] transition-colors border-b border-[#F0EFED] last:border-b-0 ${currentModel === model ? "bg-[#F0EFED]" : ""}`}
+                          className={`w-full px-4 py-2.5 text-left hover:bg-[var(--wash-2)] transition-colors border-b border-[var(--wash)] last:border-b-0 ${currentModel === model ? "bg-[var(--wash)]" : ""}`}
                         >
                           <div className="flex items-center gap-2.5">
                             <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: modelConfig[model].color }} />
                             <div>
                               <div className="text-xs font-semibold">{modelConfig[model].label}</div>
-                              <div className="text-[10px] text-[#A3A3A3] mt-0.5">{descs[model]}</div>
+                              <div className="text-[10px] text-[var(--faint)] mt-0.5">{descs[model]}</div>
                             </div>
-                            {currentModel === model && <span className="ml-auto text-[10px] font-bold" style={{ color: "var(--pm-indigo)" }}>현재</span>}
+                            {currentModel === model && <span className="ml-auto text-[11px] font-medium text-[var(--navy)]">현재</span>}
                           </div>
                         </button>
                       );
@@ -579,7 +578,7 @@ export default function LearningSession() {
                 onClick={() => setShowRestartConfirm(true)}
                 disabled={lifecycleBusy}
                 title="이 단원의 통과 기록을 지우고 처음부터 다시 학습합니다 (지난 답변 기록은 남습니다)"
-                className="hidden sm:block px-3 py-1 text-xs font-semibold rounded-lg border border-[#E5E5E3] bg-white hover:bg-[#F8F7F5] transition-colors disabled:opacity-50"
+                className="hidden sm:block px-3 py-1.5 text-xs font-medium whitespace-nowrap rounded-full border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink-soft)] hover:border-[var(--faint)] hover:text-[var(--ink)] transition-colors disabled:opacity-50"
               >
                 처음부터 다시
               </button>
@@ -589,18 +588,18 @@ export default function LearningSession() {
                 onClick={handlePauseLater}
                 disabled={lifecycleBusy || sending}
                 title="지금까지의 진행 상태를 저장하고 나중에 이어서 학습합니다"
-                className="px-3 py-1 text-xs font-semibold rounded-lg border border-[#E5E5E3] bg-white hover:bg-[#F8F7F5] transition-colors disabled:opacity-50"
+                className="px-2.5 sm:px-3 py-1.5 text-xs font-medium whitespace-nowrap rounded-full border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink-soft)] hover:border-[var(--faint)] hover:text-[var(--ink)] transition-colors disabled:opacity-50"
               >
-                나중에 이어하기
+                <span className="sm:hidden">멈춤</span><span className="hidden sm:inline">나중에 이어하기</span>
               </button>
             )}
             {!isCompleted && (
               <button
                 onClick={handleEndClick}
                 disabled={completing}
-                className="px-3 py-1 text-xs font-semibold rounded-lg border border-[#E5E5E3] bg-white hover:bg-[#F8F7F5] transition-colors disabled:opacity-50"
+                className="px-2.5 sm:px-3 py-1.5 text-xs font-medium whitespace-nowrap rounded-full border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink-soft)] hover:border-[var(--faint)] hover:text-[var(--ink)] transition-colors disabled:opacity-50"
               >
-                {completing ? "처리 중..." : "세션 종료"}
+                {completing ? "처리 중..." : <><span className="sm:hidden">종료</span><span className="hidden sm:inline">세션 종료</span></>}
               </button>
             )}
           </div>
@@ -618,62 +617,57 @@ export default function LearningSession() {
         {/* Sidebar */}
         <div className={`
           ${showSidebar ? "translate-x-0" : "-translate-x-full"} md:translate-x-0
-          fixed md:sticky md:top-[96px]
+          fixed md:sticky md:top-[108px]
           top-0 left-0 z-40 md:z-auto
-          h-[100dvh] md:h-[calc(100vh-96px)]
-          w-72 md:w-60 flex-shrink-0
-          bg-white border-r border-[#E5E5E3] p-5
+          h-[100dvh] md:h-[calc(100vh-108px)]
+          w-72 md:w-64 flex-shrink-0
+          bg-[var(--paper-deep)] md:bg-transparent border-r border-[var(--line)] p-6
           overflow-y-auto
           transition-transform duration-200 ease-in-out
         `}>
           <div className="flex items-center justify-between mb-4">
-            <p className="pm-label">학습 진행 상황</p>
+            <p className="q-eyebrow">이번 학습</p>
             <button
-              className="md:hidden text-[#A3A3A3] hover:text-[#0F0F0F] transition-colors"
+              className="md:hidden text-[var(--faint)] hover:text-[var(--ink)] transition-colors"
               onClick={() => setShowSidebar(false)}
             >
               <X size={15} />
             </button>
           </div>
 
-          <div className="space-y-2.5 mb-5">
+          <dl className="grid grid-cols-3 gap-2 mb-6">
             {[
-              { label: "총 질문", value: session.totalQuestions ?? 0 },
-              { label: "답변 완료", value: session.answeredQuestions ?? 0 },
-              { label: "완료 토픽", value: completedTopics.length, accent: true },
+              { label: "질문", value: session.totalQuestions ?? 0, accent: false },
+              { label: "답변", value: session.answeredQuestions ?? 0, accent: false },
+              { label: "마친 주제", value: completedTopics.length, accent: true },
             ].map(({ label, value, accent }) => (
-              <div key={label} className="flex justify-between items-center">
-                <span className="text-xs text-[#737373]">{label}</span>
-                <span className="text-xs font-bold" style={accent ? { color: "var(--pm-indigo)" } : {}}>{value}</span>
+              <div key={label}>
+                <dd className={`q-serif text-xl font-semibold ${accent ? "text-[var(--navy)]" : "text-[var(--ink)]"}`}>{value}</dd>
+                <dt className="text-[11px] text-[var(--subtle)] mt-0.5">{label}</dt>
               </div>
             ))}
-          </div>
+          </dl>
 
-          <div className="h-px bg-[#E5E5E3] mb-5" />
+          <div className="h-px bg-[var(--line)] mb-5" />
 
           {/* Current topic */}
           <div className="mb-5">
-            <p className="pm-label mb-2">현재 토픽</p>
-            <div className="bg-[#F8F7F5] rounded-xl p-3 border-l-3" style={{ borderLeft: "3px solid var(--pm-indigo)" }}>
-              <p className="text-xs font-semibold">{session.startTopicTitle}</p>
-              <p className="text-[10px] text-[#A3A3A3] mt-1">{isCompleted ? "완료" : "학습 중"}</p>
-            </div>
+            <p className="q-eyebrow mb-2">지금 공부하는 주제</p>
+            <p className="q-serif text-base font-semibold leading-snug text-[var(--ink)]">{session.startTopicTitle}</p>
           </div>
 
           {/* Status */}
-          <div className="flex items-center gap-2">
-            <div className={`w-2 h-2 rounded-full ${isCompleted ? "" : "bg-amber-400"}`}
-              style={isCompleted ? { backgroundColor: "var(--pm-indigo)" } : {}} />
-            <span className="pm-label">{isCompleted ? "완료" : "진행 중"}</span>
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${isCompleted ? "bg-[var(--success-light)] text-[var(--success)]" : isPaused ? "bg-[var(--wash)] text-[var(--subtle)]" : "bg-[var(--navy-light)] text-[var(--navy)]"}`}>{isCompleted ? "마침" : isPaused ? "쉬는 중" : "학습 중"}</span>
           </div>
 
           {/* Summary */}
           {isCompleted && session.summary && (
             <>
-              <div className="h-px bg-[#E5E5E3] my-4" />
+              <div className="h-px bg-[var(--line)] my-4" />
               <div>
-                <p className="pm-label mb-2">학습 요약</p>
-                <div className="text-xs text-[#525252] leading-relaxed max-h-72 overflow-y-auto">
+                <p className="q-eyebrow mb-2">학습 요약</p>
+                <div className="text-[13px] text-[var(--ink-soft)] leading-relaxed max-h-72 overflow-y-auto">
                   <Streamdown>{session.summary}</Streamdown>
                 </div>
               </div>
@@ -684,7 +678,8 @@ export default function LearningSession() {
         {/* Main chat area */}
         <div className="flex-1 flex flex-col">
           {/* Messages */}
-          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-5 sm:py-7">
+          <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-8 sm:py-10">
+           <div className="max-w-3xl mx-auto w-full h-full">
             {isPreparing ? (
               <div className="flex flex-col items-center justify-center h-full gap-3 text-center px-6">
                 <div className="flex gap-1">
@@ -696,8 +691,8 @@ export default function LearningSession() {
                     />
                   ))}
                 </div>
-                <p className="text-sm font-semibold text-[#0F0F0F]">이 단원의 학습 기준을 준비하고 있어요</p>
-                <p className="text-xs text-[#737373] leading-relaxed">
+                <h2 className="text-lg font-semibold text-[var(--ink)]">이 단원의 학습 기준을 준비하고 있어요</h2>
+                <p className="text-xs text-[var(--subtle)] leading-relaxed">
                   자료를 바탕으로 학습목표와 평가 기준(기초 이해·심화 추론·응용)을 만들고 점검합니다.
                   <br />
                   보통 30초~1분 걸리며, 단원마다 처음 한 번만 기다리면 됩니다.
@@ -705,8 +700,8 @@ export default function LearningSession() {
               </div>
             ) : !messages || messages.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full gap-4">
-                <BookOpen size={32} className="text-[#D4D4D2]" />
-                <p className="text-sm text-[#A3A3A3]">메시지를 불러오는 중...</p>
+                <BookOpen size={32} className="text-[var(--line-strong)]" />
+                <p className="text-sm text-[var(--faint)]">메시지를 불러오는 중...</p>
               </div>
             ) : (
               <>
@@ -719,8 +714,8 @@ export default function LearningSession() {
                   />
                 ))}
                 {sending && (
-                  <div className="flex justify-start mb-5">
-                    <div className="bg-white border border-[#E5E5E3] rounded-2xl px-5 py-4 flex items-center gap-3 shadow-sm">
+                  <div className="flex justify-start mb-8">
+                    <div className="pl-5 border-l-2 border-[var(--line-strong)] py-1 flex items-center gap-3">
                       <div className="flex gap-1">
                         {[0, 1, 2].map((i) => (
                           <div
@@ -730,57 +725,60 @@ export default function LearningSession() {
                           />
                         ))}
                       </div>
-                      <span className="pm-label">Tutor 생각중...</span>
+                      <span className="text-xs text-[var(--subtle)]">튜터가 생각하는 중…</span>
                     </div>
                   </div>
                 )}
                 <div ref={messagesEndRef} />
               </>
             )}
+           </div>
           </div>
 
           {/* Input area */}
           {isPreparing ? null : isPaused ? (
-            <div className="bg-white border-t border-[#E5E5E3] px-4 sm:px-7 py-4 sm:py-5" style={{ paddingBottom: "calc(1rem + env(safe-area-inset-bottom))" }}>
+            <div className="sticky bottom-0 bg-[var(--paper)]/95 backdrop-blur-md border-t border-[var(--line)] px-4 sm:px-8 py-4 sm:py-5" style={{ paddingBottom: "calc(1rem + env(safe-area-inset-bottom))" }}>
+             <div className="max-w-3xl mx-auto w-full">
               <div className="flex items-center gap-4">
                 <div>
                   <p className="text-sm font-semibold">이번 세션은 일시중지되었습니다.</p>
-                  <p className="text-xs text-[#A3A3A3]">
+                  <p className="text-xs text-[var(--faint)]">
                     {isMasterySession ? "이어서 학습하면 통과한 칸은 건너뛰고 남은 부분부터 진행합니다." : "이어서 학습하면 마지막 질문부터 계속합니다."}
                   </p>
                 </div>
                 <button
                   onClick={() => navigate(backPath())}
-                  className="ml-auto px-4 py-2.5 text-xs font-semibold rounded-lg border border-[#E5E5E3] bg-white hover:bg-[#F8F7F5] transition-colors"
+                  className="ml-auto px-4 py-2.5 text-sm font-medium rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] hover:border-[var(--faint)] transition-colors"
                 >
                   {(session as any).groupId ? "그룹으로" : "자료로"}
                 </button>
                 <button
                   onClick={handleResume}
                   disabled={lifecycleBusy}
-                  className="px-5 py-2.5 text-xs font-semibold rounded-lg text-white transition-colors hover:opacity-90 disabled:opacity-50"
-                  style={{ backgroundColor: "var(--pm-indigo)" }}
+                  className="px-5 py-2.5 text-sm font-semibold rounded-lg bg-[var(--navy)] text-white hover:bg-[var(--navy-dark)] transition-colors disabled:opacity-50"
                 >
                   {lifecycleBusy ? "여는 중..." : "이어서 학습하기"}
                 </button>
               </div>
+             </div>
             </div>
           ) : !isCompleted ? (
-            <div className="bg-white border-t border-[#E5E5E3] px-4 sm:px-7 py-4 sm:py-5" style={{ paddingBottom: "calc(1rem + env(safe-area-inset-bottom))" }}>
+            <div className="sticky bottom-0 bg-[var(--paper)]/95 backdrop-blur-md border-t border-[var(--line)] px-4 sm:px-8 py-4 sm:py-5" style={{ paddingBottom: "calc(1rem + env(safe-area-inset-bottom))" }}>
+             <div className="max-w-3xl mx-auto w-full">
               {/* Mode toggle - pill segment */}
               <div className="flex items-center gap-3 mb-4">
-                <div className="flex items-center bg-[#F0EFED] rounded-lg p-1 gap-0.5">
+                <div className="flex items-center bg-[var(--wash)] rounded-full p-1 gap-0.5">
                   <button
-                    className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                      !isUserQuestion ? "bg-white shadow-sm text-[#0F0F0F]" : "text-[#737373] hover:text-[#0F0F0F]"
+                    className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-full transition-all ${
+                      !isUserQuestion ? "bg-card shadow-sm text-[var(--ink)]" : "text-[var(--subtle)] hover:text-[var(--ink)]"
                     }`}
                     onClick={() => setIsUserQuestion(false)}
                   >
                     <MessageSquare size={11} /> 답변하기
                   </button>
                   <button
-                    className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                      isUserQuestion ? "bg-white shadow-sm" : "text-[#737373] hover:text-[#0F0F0F]"
+                    className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-full transition-all ${
+                      isUserQuestion ? "bg-card shadow-sm" : "text-[var(--subtle)] hover:text-[var(--ink)]"
                     }`}
                     style={isUserQuestion ? { color: "var(--pm-indigo)" } : {}}
                     onClick={() => setIsUserQuestion(true)}
@@ -788,7 +786,7 @@ export default function LearningSession() {
                     <HelpCircle size={11} /> 역질문하기
                   </button>
                 </div>
-                <span className="text-xs text-[#A3A3A3]">
+                <span className="hidden sm:inline text-xs text-[var(--faint)]">
                   {isUserQuestion ? "AI에게 궁금한 점을 질문하세요" : "AI의 질문에 답변하세요"}
                 </span>
                 {voiceAvailable && (
@@ -797,13 +795,12 @@ export default function LearningSession() {
                     onClick={handleToggleVoiceMode}
                     aria-pressed={voiceMode}
                     title={voiceMode ? "음성 모드 끄기" : "음성 모드 켜기 (질문을 읽어주고, 말로 답변할 수 있어요)"}
-                    className={`ml-auto flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors ${
-                      voiceMode ? "text-white border-transparent" : "bg-white text-[#737373] border-[#E5E5E3] hover:border-[#D4D4D2]"
+                    className={`ml-auto flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-full border transition-colors ${
+                      voiceMode ? "bg-[var(--navy)] text-white border-[var(--navy)]" : "bg-[var(--surface)] text-[var(--subtle)] border-[var(--line-strong)] hover:border-[var(--faint)]"
                     }`}
-                    style={voiceMode ? { backgroundColor: "var(--pm-indigo)" } : {}}
                   >
                     <Volume2 size={12} className={voice.speaking ? "animate-pulse" : ""} />
-                    음성 {voiceMode ? "ON" : "OFF"}
+                    <span className="whitespace-nowrap">음성 {voiceMode ? "ON" : "OFF"}</span>
                   </button>
                 )}
               </div>
@@ -824,11 +821,11 @@ export default function LearningSession() {
                       ? "듣고 있어요... 말씀해 주세요"
                       : isUserQuestion ? "AI에게 질문을 입력하세요..." : "답변을 입력하세요... (Enter 전송, Shift+Enter 줄바꿈)"
                   }
-                  className="flex-1 border border-[#E5E5E3] rounded-xl px-4 py-3 text-sm resize-none focus:outline-none transition-colors min-h-[80px] max-h-[160px] bg-[#F8F7F5]"
+                  className="flex-1 border rounded-2xl px-4 py-3 text-[15px] leading-relaxed resize-none focus:outline-none focus:border-[var(--navy-mid)] focus:shadow-[0_0_0_3px_rgba(31,58,95,0.10)] transition-shadow min-h-[84px] max-h-[180px] bg-[var(--surface)] placeholder:text-[var(--faint)]"
                   style={
                     voice.listening
-                      ? { borderColor: "#EF4444", boxShadow: "0 0 0 3px rgba(239,68,68,0.12)" }
-                      : isUserQuestion ? { borderColor: "var(--pm-indigo)", boxShadow: "0 0 0 3px rgba(91,91,214,0.1)" } : { borderColor: "#E5E5E3" }
+                      ? { borderColor: "var(--danger)", boxShadow: "0 0 0 3px rgba(162,58,44,0.12)" }
+                      : isUserQuestion ? { borderColor: "var(--navy-mid)" } : { borderColor: "var(--line-strong)" }
                   }
                   disabled={sending}
                 />
@@ -842,7 +839,7 @@ export default function LearningSession() {
                       aria-label={voice.listening ? "음성 입력 멈추기" : "음성으로 답변하기"}
                       title={voice.listening ? "음성 입력 멈추기" : "음성으로 답변하기"}
                       className={`w-11 h-11 flex items-center justify-center rounded-xl border transition-all disabled:opacity-30 ${
-                        voice.listening ? "bg-red-500 border-red-500 text-white animate-pulse" : "bg-white border-[#E5E5E3] text-[#525252] hover:border-[#D4D4D2]"
+                        voice.listening ? "bg-[var(--danger)] border-[var(--danger)] text-white animate-pulse" : "bg-[var(--surface)] border-[var(--line-strong)] text-[var(--ink-soft)] hover:border-[var(--faint)]"
                       }`}
                     >
                       <Mic size={16} />
@@ -851,18 +848,17 @@ export default function LearningSession() {
                   <button
                     onClick={handleSend}
                     disabled={!input.trim() || sending}
-                    className="w-11 h-11 flex items-center justify-center rounded-xl text-white transition-all disabled:opacity-30 hover:opacity-90"
-                    style={{ backgroundColor: isUserQuestion ? "var(--pm-indigo)" : "#0F0F0F" }}
+                    className="w-11 h-11 flex items-center justify-center rounded-xl bg-[var(--navy)] text-white transition-all disabled:opacity-30 hover:bg-[var(--navy-dark)]"
                   >
                     <Send size={15} />
                   </button>
                 </div>
               </div>
               {voiceMode && (voice.listening || (voiceDraft && input.trim() !== "")) && (
-                <p className="mt-2 text-xs flex items-center gap-1.5" style={{ color: voice.listening ? "#EF4444" : "#737373" }}>
+                <p className="mt-2 text-xs flex items-center gap-1.5" style={{ color: voice.listening ? "var(--danger)" : "var(--subtle)" }}>
                   {voice.listening ? (
                     <>
-                      <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-[var(--danger)] animate-pulse" />
                       듣고 있어요. 말씀을 마치면 마이크 버튼을 눌러 멈추세요.
                     </>
                   ) : (
@@ -870,25 +866,27 @@ export default function LearningSession() {
                   )}
                 </p>
               )}
+             </div>
             </div>
           ) : (
-            <div className="bg-white border-t border-[#E5E5E3] px-4 sm:px-7 py-4 sm:py-5" style={{ paddingBottom: "calc(1rem + env(safe-area-inset-bottom))" }}>
+            <div className="sticky bottom-0 bg-[var(--paper)]/95 backdrop-blur-md border-t border-[var(--line)] px-4 sm:px-8 py-4 sm:py-5" style={{ paddingBottom: "calc(1rem + env(safe-area-inset-bottom))" }}>
+             <div className="max-w-3xl mx-auto w-full">
               <div className="flex items-center gap-4">
-                <div className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: "var(--pm-indigo-light)" }}>
-                  <CheckCircle size={18} style={{ color: "var(--pm-indigo)" }} />
+                <div className="w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 bg-[var(--success-light)]">
+                  <CheckCircle size={18} className="text-[var(--success)]" />
                 </div>
                 <div>
                   <p className="text-sm font-semibold">학습 세션이 완료되었습니다.</p>
-                  <p className="text-xs text-[#A3A3A3]">왼쪽 패널에서 학습 요약을 확인하세요.</p>
+                  <p className="text-xs text-[var(--faint)]">왼쪽 패널에서 학습 요약을 확인하세요.</p>
                 </div>
                 <button
                   onClick={() => navigate((session as any).groupId ? `/groups/${(session as any).groupId}` : `/documents/${session.documentId}`)}
-                  className="ml-auto px-5 py-2.5 text-xs font-semibold rounded-lg text-white transition-colors hover:opacity-90"
-                  style={{ backgroundColor: "var(--pm-indigo)" }}
+                  className="ml-auto px-5 py-2.5 text-sm font-semibold rounded-lg bg-[var(--navy)] text-white hover:bg-[var(--navy-dark)] transition-colors"
                 >
                   {(session as any).groupId ? "그룹으로 돌아가기" : "다른 토픽 학습하기"}
                 </button>
               </div>
+             </div>
             </div>
           )}
         </div>
@@ -911,7 +909,7 @@ export default function LearningSession() {
                 setShowEndConfirm(false);
                 handleComplete();
               }}
-              className="bg-white text-[#0F0F0F] border border-[#E5E5E3] hover:bg-[#F8F7F5]"
+              className="bg-[var(--surface)] text-[var(--ink)] border border-[var(--line-strong)] hover:bg-[var(--wash-2)]"
             >
               그래도 종료
             </AlertDialogAction>
@@ -920,7 +918,7 @@ export default function LearningSession() {
                 setShowEndConfirm(false);
                 handlePauseLater();
               }}
-              className="bg-black text-white hover:bg-black/80"
+              className="bg-[var(--navy)] text-white hover:bg-[var(--navy-dark)]"
             >
               나중에 이어하기
             </AlertDialogAction>
@@ -941,7 +939,7 @@ export default function LearningSession() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>취소</AlertDialogCancel>
-            <AlertDialogAction onClick={handleRestart} className="bg-black text-white hover:bg-black/80">
+            <AlertDialogAction onClick={handleRestart} className="bg-[var(--navy)] text-white hover:bg-[var(--navy-dark)]">
               처음부터 다시
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -951,12 +949,12 @@ export default function LearningSession() {
       {/* ① 세션 완료 복습 리포트 모달 */}
       <Dialog open={showReport} onOpenChange={setShowReport}>
         <DialogContent className="max-w-lg w-full p-0 gap-0 overflow-hidden">
-          <div className="bg-black text-white px-6 py-4 flex items-center justify-between">
+          <div className="px-6 pt-6 pb-4 border-b border-[var(--line)] flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <BarChart2 size={16} />
-              <span className="font-bold text-sm uppercase tracking-widest">학습 리포트</span>
+              <BarChart2 size={16} className="text-[var(--navy)]" />
+              <span className="q-serif font-semibold text-lg">학습 리포트</span>
             </div>
-            <button onClick={() => setShowReport(false)} className="text-white/60 hover:text-white">
+            <button onClick={() => setShowReport(false)} className="text-[var(--faint)] hover:text-[var(--ink)]">
               <X size={16} />
             </button>
           </div>
@@ -964,37 +962,37 @@ export default function LearningSession() {
             <div className="p-6 space-y-5">
               {/* 토픽 & 숙련도 */}
               <div>
-                <p className="text-xs font-bold uppercase tracking-widest text-[#A3A3A3] mb-1">토픽</p>
-                <p className="font-bold text-base">{reportData.topicTitle}</p>
+                <p className="q-eyebrow mb-1">토픽</p>
+                <p className="q-serif font-semibold text-lg">{reportData.topicTitle}</p>
               </div>
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <p className="text-xs font-bold uppercase tracking-widest text-[#A3A3A3]">이해도</p>
-                  <span className="text-sm font-bold" style={{ color: reportData.masteryPct >= 70 ? "var(--pm-indigo)" : reportData.masteryPct >= 40 ? "#F59E0B" : "#EF4444" }}>
+                  <p className="q-eyebrow">이해도</p>
+                  <span className="text-sm font-bold" style={{ color: reportData.masteryPct >= 70 ? "var(--success)" : reportData.masteryPct >= 40 ? "var(--warning)" : "var(--danger)" }}>
                     {reportData.masteryPct}%
                   </span>
                 </div>
-                <div className="w-full h-2 bg-[#F0EFED] rounded-full overflow-hidden">
+                <div className="w-full h-2 bg-[var(--wash)] rounded-full overflow-hidden">
                   <div
                     className="h-2 rounded-full transition-all duration-700"
                     style={{
                       width: `${reportData.masteryPct}%`,
-                      backgroundColor: reportData.masteryPct >= 70 ? "var(--pm-indigo)" : reportData.masteryPct >= 40 ? "#F59E0B" : "#EF4444",
+                      backgroundColor: reportData.masteryPct >= 70 ? "var(--success)" : reportData.masteryPct >= 40 ? "var(--warning)" : "var(--danger)",
                     }}
                   />
                 </div>
-                <p className="text-xs text-[#A3A3A3] mt-1">{reportData.answeredCount}개 답변 / {reportData.totalAIQuestions}개 질문</p>
+                <p className="text-xs text-[var(--faint)] mt-1">{reportData.answeredCount}개 답변 / {reportData.totalAIQuestions}개 질문</p>
               </div>
 
               {/* 취약 개념 */}
               {reportData.weakConcepts.length > 0 && (
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-widest text-[#A3A3A3] mb-2">복습 필요 개념</p>
+                  <p className="q-eyebrow mb-2">복습 필요 개념</p>
                   <ul className="space-y-1.5">
                     {reportData.weakConcepts.map((c, i) => (
-                      <li key={i} className="flex items-start gap-2 text-xs">
-                        <span className="w-1.5 h-1.5 rounded-full bg-red-500 mt-1.5 flex-shrink-0" />
-                        <span className="text-[#525252] leading-relaxed">{c}</span>
+                      <li key={i} className="flex items-start gap-2 text-[13px]">
+                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--danger)] mt-1.5 flex-shrink-0" />
+                        <span className="text-[var(--ink-soft)] leading-relaxed">{c}</span>
                       </li>
                     ))}
                   </ul>
@@ -1004,12 +1002,12 @@ export default function LearningSession() {
               {/* 잘 이해한 개념 */}
               {reportData.strongConcepts.length > 0 && (
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-widest text-[#A3A3A3] mb-2">잘 이해한 개념</p>
+                  <p className="q-eyebrow mb-2">잘 이해한 개념</p>
                   <ul className="space-y-1.5">
                     {reportData.strongConcepts.map((c, i) => (
-                      <li key={i} className="flex items-start gap-2 text-xs">
-                        <span className="w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0" style={{ backgroundColor: "var(--pm-indigo)" }} />
-                        <span className="text-[#525252] leading-relaxed">{c}</span>
+                      <li key={i} className="flex items-start gap-2 text-[13px]">
+                        <span className="w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0 bg-[var(--success)]" />
+                        <span className="text-[var(--ink-soft)] leading-relaxed">{c}</span>
                       </li>
                     ))}
                   </ul>
@@ -1018,10 +1016,10 @@ export default function LearningSession() {
 
               {/* 권장 복습 */}
               {reportData.recommendedTopics.length > 0 && (
-                <div className="border border-[#E5E5E3] rounded-xl p-4 bg-[#F8F7F5]">
-                  <p className="text-xs font-bold uppercase tracking-widest text-[#A3A3A3] mb-1.5">복습 권장</p>
-                  <p className="text-xs text-[#525252]">1일 · 3일 · 7일 후 대시보드에서 복습 알림을 확인하세요.</p>
-                  <p className="text-xs font-semibold mt-1" style={{ color: "var(--pm-indigo)" }}>
+                <div className="border border-[var(--line)] rounded-xl p-4 bg-[var(--wash-2)]">
+                  <p className="q-eyebrow mb-1.5">복습 권장</p>
+                  <p className="text-xs text-[var(--ink-soft)]">1일 · 3일 · 7일 후 대시보드에서 복습 알림을 확인하세요.</p>
+                  <p className="text-xs font-medium mt-1 text-[var(--navy)]">
                     → {reportData.recommendedTopics.join(", ")}
                   </p>
                 </div>
@@ -1029,7 +1027,7 @@ export default function LearningSession() {
 
               <button
                 onClick={() => setShowReport(false)}
-                className="w-full py-2.5 bg-black text-white text-xs font-bold uppercase tracking-widest hover:bg-black/80 transition-colors"
+                className="w-full py-2.5 rounded-lg bg-[var(--navy)] text-white text-sm font-semibold hover:bg-[var(--navy-dark)] transition-colors"
               >
                 확인
               </button>
@@ -1037,7 +1035,7 @@ export default function LearningSession() {
           ) : (
             <div className="p-8 flex items-center justify-center gap-3">
               <div className="w-3 h-3 rounded-full animate-pulse" style={{ backgroundColor: "var(--pm-indigo)" }} />
-              <span className="text-sm text-[#737373]">리포트 생성 중...</span>
+              <span className="text-sm text-[var(--subtle)]">리포트 생성 중...</span>
             </div>
           )}
         </DialogContent>

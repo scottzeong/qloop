@@ -3,6 +3,7 @@ import { getLoginUrl } from "@/const";
 import { useLocation } from "wouter";
 import { useEffect } from "react";
 import { ArrowRight, Upload, Layers, MessageSquare, BarChart2 } from "lucide-react";
+import Wordmark from "@/components/Wordmark";
 
 export default function Home() {
   const { user, loading, isAuthenticated } = useAuth();
@@ -15,15 +16,15 @@ export default function Home() {
   }, [loading, isAuthenticated, navigate]);
 
   return (
-    <div className="min-h-screen bg-[#F8F7F5] flex flex-col">
+    <div className="min-h-screen q-paper flex flex-col">
       {/* Header */}
-      <header className="bg-white/80 backdrop-blur-sm border-b border-[#E5E5E3] sticky top-0 z-50">
-        <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between">
-          <img src="/logo.png" alt="QLoop" className="h-7 w-auto" />
+      <header className="sticky top-0 z-50 bg-[var(--paper)]/90 backdrop-blur-md border-b border-[var(--line)]">
+        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
+          <Wordmark />
           {!loading && !isAuthenticated && (
             <a
               href={getLoginUrl()}
-              className="flex items-center gap-1.5 text-sm font-semibold bg-[#0F0F0F] text-white px-4 py-2 rounded-lg hover:bg-[#262626] transition-colors"
+              className="text-sm font-medium text-[var(--ink-soft)] hover:text-[var(--ink)] px-4 py-2 rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] hover:border-[var(--faint)] transition-colors"
             >
               로그인
             </a>
@@ -31,93 +32,89 @@ export default function Home() {
         </div>
       </header>
 
-      {/* Hero */}
       <main className="flex-1">
-        <section className="max-w-6xl mx-auto px-6 pt-24 pb-20 text-center">
-          <div className="inline-flex items-center gap-2 bg-[#E8E8FD] text-[#4343B0] text-xs font-semibold px-3 py-1.5 rounded-full mb-8">
-            <span className="w-1.5 h-1.5 bg-[#5B5BD6] rounded-full" />
-            Neural Tutoring System
+        {/* Hero */}
+        <section className="max-w-6xl mx-auto px-6 pt-20 pb-16 lg:pt-28 lg:pb-24 grid lg:grid-cols-12 gap-12 items-center">
+          <div className="lg:col-span-7">
+            <p className="q-eyebrow mb-6 flex items-center gap-2">
+              <span className="w-6 h-px bg-[var(--navy)]" />
+              질문으로 완성하는 학습
+            </p>
+            <h1 className="text-[2.6rem] sm:text-[3.4rem] leading-[1.18] font-semibold tracking-[-0.035em] text-[var(--ink)] mb-7">
+              읽고 끝나는 공부가 아니라,
+              <br />
+              <span className="text-[var(--navy)]">스스로 설명할 수 있을 때까지.</span>
+            </h1>
+            <p className="text-[17px] text-[var(--ink-soft)] max-w-xl leading-[1.8] mb-10">
+              자료를 올리면 Qloop가 핵심 개념과 학습 목표를 정리하고, 기초 이해에서 응용까지 단계별로 질문합니다.
+              답을 알려주는 대신, 당신이 답에 닿도록 묻습니다.
+            </p>
+            <div className="flex flex-wrap items-center gap-4">
+              <a
+                href={getLoginUrl()}
+                className="inline-flex items-center gap-2 bg-[var(--ink)] text-[#FFFDF8] px-6 py-3.5 rounded-lg font-semibold text-[15px] hover:bg-[var(--ink-2)] transition-colors shadow-[0_8px_24px_-12px_rgba(29,27,23,0.6)]"
+              >
+                지금 시작하기
+                <ArrowRight size={16} />
+              </a>
+              <span className="text-sm text-[var(--subtle)]">PDF · Word · PowerPoint · 텍스트</span>
+            </div>
           </div>
 
-          <h1 className="text-5xl font-bold tracking-tight text-[#0F0F0F] leading-[1.1] mb-6 max-w-3xl mx-auto">
-            학습자료를 올리면
-            <br />
-            <span className="text-[#5B5BD6]">AI가 질문합니다</span>
-          </h1>
-
-          <p className="text-lg text-[#737373] max-w-xl mx-auto mb-10 leading-relaxed">
-            자료를 업로드하면 AI가 구조를 분석합니다. 원하는 형태를 선택하고 문답으로 깊이 있는 학습을 시작하세요.
-          </p>
-
-          <div className="flex items-center justify-center gap-4">
-            <a
-              href={getLoginUrl()}
-              className="flex items-center gap-2 bg-[#0F0F0F] text-white px-6 py-3 rounded-lg font-semibold text-sm hover:bg-[#262626] transition-colors"
-            >
-              무료로 시작하기
-              <ArrowRight size={15} />
-            </a>
-            <span className="text-xs text-[#A3A3A3] font-medium">신용카드 불필요</span>
+          {/* 대화 견본 */}
+          <div className="lg:col-span-5">
+            <figure className="relative bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-7 shadow-[0_30px_60px_-30px_rgba(60,45,20,0.35)]">
+              <div className="absolute -top-3 left-7 px-2.5 py-0.5 rounded-full bg-[var(--navy)] text-[11px] font-medium text-white">한계적 사고 · 심화 추론</div>
+              <p className="q-serif text-[17px] leading-[1.75] text-[var(--ink)] mt-2">
+                “왜 사람들은 <em className="not-italic text-[var(--navy)]">평균</em>이 아니라 <em className="not-italic text-[var(--navy)]">한계</em>를 기준으로 판단해야 할까요?”
+              </p>
+              <div className="mt-5 pl-4 border-l-2 border-[var(--line-strong)] text-sm text-[var(--ink-soft)] leading-relaxed">
+                이미 낸 비용은 되돌릴 수 없으니까, 지금 하나 더 했을 때의 이득과 비용만 비교해야 해요…
+              </div>
+              <figcaption className="mt-6 flex items-center justify-between text-xs text-[var(--subtle)]">
+                <span>학습 목표 4개 중 2개 통과</span>
+                <span className="flex gap-1">
+                  {[1, 1, 0, 0].map((v, k) => (
+                    <span key={k} className={`w-6 h-1.5 rounded-full ${v ? "bg-[var(--navy)]" : "bg-[var(--line)]"}`} />
+                  ))}
+                </span>
+              </figcaption>
+            </figure>
           </div>
         </section>
 
-        <div className="max-w-6xl mx-auto px-6">
-          <div className="h-px bg-[#E5E5E3]" />
-        </div>
-
         {/* 프로세스 */}
-        <section className="max-w-6xl mx-auto px-6 py-20">
-          <p className="text-center pm-label mb-12">학습 프로세스</p>
-          <div className="grid grid-cols-4 gap-6">
-            {[
-              {
-                icon: <Upload size={20} />,
-                step: "01",
-                title: "자료 업로드",
-                desc: "PDF, Word, PPT 등 학습 자료를 드래그 앤 드롭으로 업로드합니다.",
-              },
-              {
-                icon: <Layers size={20} />,
-                step: "02",
-                title: "구조 탐색",
-                desc: "AI가 분석한 계층적 목차를 확인하고 시작 토픽을 선택합니다.",
-              },
-              {
-                icon: <MessageSquare size={20} />,
-                step: "03",
-                title: "문답 학습",
-                desc: "AI의 질문에 답하며 토픽을 완전히 이해해 나갑니다.",
-              },
-              {
-                icon: <BarChart2 size={20} />,
-                step: "04",
-                title: "진도 리포트",
-                desc: "학습 완료 후 요약과 진도 리포트를 확인합니다.",
-              },
-            ].map((p) => (
-              <div
-                key={p.step}
-                className="bg-white border border-[#E5E5E3] rounded-xl p-6 hover:shadow-md hover:border-[#D4D4D2] transition-all"
-              >
-                <div className="flex items-center justify-between mb-4">
-                  <div className="w-10 h-10 bg-[#F0EFED] rounded-lg flex items-center justify-center text-[#525252]">
-                    {p.icon}
+        <section className="border-t border-[var(--line)] bg-[var(--paper-deep)]/50">
+          <div className="max-w-6xl mx-auto px-6 py-20">
+            <div className="flex items-end justify-between mb-12 gap-6">
+              <h2 className="text-2xl sm:text-[1.75rem] font-semibold text-[var(--ink)]">공부는 이렇게 이어집니다</h2>
+              <p className="hidden md:block text-sm text-[var(--subtle)] max-w-xs text-right">한 단원을 끝낼 때마다 무엇을 이해했고 무엇이 남았는지 분명히 알려 드립니다.</p>
+            </div>
+            <ol className="grid sm:grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--line)] border border-[var(--line)] rounded-2xl overflow-hidden">
+              {[
+                { icon: <Upload size={18} />, title: "자료 올리기", desc: "교재, 강의노트, 발표자료를 올리거나 글을 붙여 넣습니다." },
+                { icon: <Layers size={18} />, title: "구조 살피기", desc: "장과 주제로 정리된 목차에서 공부할 주제를 고릅니다." },
+                { icon: <MessageSquare size={18} />, title: "문답으로 익히기", desc: "기초 이해 → 심화 추론 → 응용 순서로 질문에 답합니다." },
+                { icon: <BarChart2 size={18} />, title: "이해 확인하기", desc: "목표별 통과 여부와 다시 볼 부분을 정리해 드립니다." },
+              ].map((p, idx) => (
+                <li key={p.title} className="bg-[var(--surface)] p-7">
+                  <div className="flex items-center justify-between mb-6">
+                    <span className="w-10 h-10 rounded-full border border-[var(--line-strong)] flex items-center justify-center text-[var(--navy)]">{p.icon}</span>
+                    <span className="q-serif text-3xl text-[var(--line-strong)]">{idx + 1}</span>
                   </div>
-                  <span className="text-2xl font-bold text-[#E5E5E3]">{p.step}</span>
-                </div>
-                <h3 className="text-sm font-semibold text-[#0F0F0F] mb-2">{p.title}</h3>
-                <p className="text-xs text-[#737373] leading-relaxed">{p.desc}</p>
-              </div>
-            ))}
+                  <h3 className="text-[17px] font-semibold text-[var(--ink)] mb-2">{p.title}</h3>
+                  <p className="text-sm text-[var(--subtle)] leading-relaxed">{p.desc}</p>
+                </li>
+              ))}
+            </ol>
           </div>
         </section>
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-[#E5E5E3] bg-white">
-        <div className="max-w-6xl mx-auto px-6 py-6 flex items-center justify-between">
-          <img src="/logo.png" alt="QLoop" className="h-5 w-auto opacity-60" />
-          <span className="text-xs text-[#A3A3A3]">Neural Campus</span>
+      <footer className="border-t border-[var(--line)]">
+        <div className="max-w-6xl mx-auto px-6 py-8 flex items-center justify-between">
+          <Wordmark size="sm" />
+          <span className="text-xs text-[var(--faint)]">© {new Date().getFullYear()} Qloop</span>
         </div>
       </footer>
     </div>

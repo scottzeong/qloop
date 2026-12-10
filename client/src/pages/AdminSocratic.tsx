@@ -37,28 +37,28 @@ function QuestionTypeManager() {
 
   return (
     <div>
-      <p className="pm-label mb-5">질문 유형 관리 <span className="text-[#0F0F0F] font-bold">12개</span></p>
+      <p className="pm-label mb-5">질문 유형 관리 <span className="text-[var(--ink)] font-bold">12개</span></p>
       <div className="space-y-2.5">
         {(types ?? []).map((t) => {
           const isEditing = editing === t.id;
           return (
             <div key={t.id} className="pm-card overflow-hidden">
               <button
-                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[#F8F7F5] transition-colors"
+                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-[var(--wash-2)] transition-colors"
                 onClick={() => isEditing ? setEditing(null) : startEdit(t)}
               >
                 <div className="flex items-center gap-4">
-                  <span className="text-xs font-mono text-[#A3A3A3] w-24 flex-shrink-0">{t.name}</span>
+                  <span className="text-xs font-mono text-[var(--faint)] w-24 flex-shrink-0">{t.name}</span>
                   <span className="text-sm font-semibold">{t.displayName ?? t.name}</span>
-                  <span className="text-xs text-[#737373] truncate max-w-xs hidden md:block">{t.description}</span>
+                  <span className="text-xs text-[var(--subtle)] truncate max-w-xs hidden md:block">{t.description}</span>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
                   <span className="pm-badge pm-badge-gray">Edit</span>
-                  {isEditing ? <ChevronUp size={13} className="text-[#A3A3A3]" /> : <ChevronDown size={13} className="text-[#A3A3A3]" />}
+                  {isEditing ? <ChevronUp size={13} className="text-[var(--faint)]" /> : <ChevronDown size={13} className="text-[var(--faint)]" />}
                 </div>
               </button>
               {isEditing && (
-                <div className="border-t border-[#E5E5E3] px-5 py-4 bg-[#F8F7F5] space-y-4">
+                <div className="border-t border-[var(--line)] px-5 py-4 bg-[var(--wash-2)] space-y-4">
                   <div className="grid grid-cols-2 gap-4">
                     <div>
                       <label className="pm-label mb-1 block">표시 이름</label>
@@ -75,11 +75,11 @@ function QuestionTypeManager() {
                   </div>
                   <div>
                     <label className="pm-label mb-1 block">프롬프트 지시문</label>
-                    <p className="text-xs text-[#A3A3A3] mb-1">AI가 이 질문 유형을 생성할 때 사용하는 지시문입니다.</p>
+                    <p className="text-xs text-[var(--faint)] mb-1">AI가 이 질문 유형을 생성할 때 사용하는 지시문입니다.</p>
                     <textarea className="pm-input text-sm resize-y" style={{ minHeight: "120px" }} value={form.promptInstruction} onChange={(e) => setForm({ ...form, promptInstruction: e.target.value })} />
                   </div>
                   <div className="flex justify-end gap-3">
-                    <button className="text-xs text-[#737373] hover:text-[#0F0F0F] transition-colors" onClick={() => setEditing(null)}>취소</button>
+                    <button className="text-xs text-[var(--subtle)] hover:text-[var(--ink)] transition-colors" onClick={() => setEditing(null)}>취소</button>
                     <button
                       className="flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg text-white transition-colors hover:opacity-90"
                       style={{ backgroundColor: "var(--pm-indigo)" }}
@@ -121,7 +121,7 @@ function DimensionManager() {
 
   return (
     <div>
-      <p className="pm-label mb-5">평가 요소 관리 <span className="text-[#0F0F0F] font-bold">6개</span></p>
+      <p className="pm-label mb-5">평가 요소 관리 <span className="text-[var(--ink)] font-bold">6개</span></p>
       <div className="space-y-2.5">
         {(dims ?? []).map((d) => {
           const isEditing = editing === d.id;
@@ -131,10 +131,10 @@ function DimensionManager() {
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-3 mb-1.5">
-                      <span className="text-xs font-mono text-[#A3A3A3] w-24 flex-shrink-0">{d.name}</span>
+                      <span className="text-xs font-mono text-[var(--faint)] w-24 flex-shrink-0">{d.name}</span>
                       <span className="text-sm font-semibold">{d.displayName ?? d.name}</span>
                     </div>
-                    <p className="text-xs text-[#737373] leading-relaxed">{d.description}</p>
+                    <p className="text-xs text-[var(--subtle)] leading-relaxed">{d.description}</p>
                   </div>
                   <button
                     className="flex items-center gap-1.5 pm-badge pm-badge-gray flex-shrink-0 cursor-pointer"
@@ -145,7 +145,7 @@ function DimensionManager() {
                 </div>
               </div>
               {isEditing && (
-                <div className="border-t border-[#E5E5E3] px-5 py-4 bg-[#F8F7F5] space-y-3">
+                <div className="border-t border-[var(--line)] px-5 py-4 bg-[var(--wash-2)] space-y-3">
                   <div>
                     <label className="pm-label mb-1 block">표시 이름</label>
                     <input className="pm-input text-sm" value={form.displayName} onChange={(e) => setForm({ ...form, displayName: e.target.value })} />
@@ -155,7 +155,7 @@ function DimensionManager() {
                     <textarea className="pm-input text-sm resize-y" style={{ minHeight: "100px" }} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
                   </div>
                   <div className="flex justify-end gap-3">
-                    <button className="text-xs text-[#737373] hover:text-[#0F0F0F] transition-colors" onClick={() => setEditing(null)}>취소</button>
+                    <button className="text-xs text-[var(--subtle)] hover:text-[var(--ink)] transition-colors" onClick={() => setEditing(null)}>취소</button>
                     <button
                       className="flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg text-white hover:opacity-90"
                       style={{ backgroundColor: "var(--pm-indigo)" }}
@@ -207,48 +207,48 @@ function WeightMatrixEditor() {
     } finally { setSaving(null); }
   };
 
-  if (!matrix) return <div className="pm-label text-[#A3A3A3]">로딩 중...</div>;
+  if (!matrix) return <div className="pm-label text-[var(--faint)]">로딩 중...</div>;
 
   return (
     <div>
       <p className="pm-label mb-1.5">가중치 매트릭스</p>
-      <p className="text-xs text-[#737373] mb-6">각 질문유형별로 평가요소 가중치를 설정합니다. 행의 합계는 반드시 100이어야 합니다.</p>
+      <p className="text-xs text-[var(--subtle)] mb-6">각 질문유형별로 평가요소 가중치를 설정합니다. 행의 합계는 반드시 100이어야 합니다.</p>
       <div className="pm-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
-              <tr className="border-b border-[#E5E5E3] bg-[#F8F7F5]">
-                <th className="text-left py-3 px-4 font-semibold text-[#525252] w-36">질문유형</th>
+              <tr className="border-b border-[var(--line)] bg-[var(--wash-2)]">
+                <th className="text-left py-3 px-4 font-semibold text-[var(--ink-soft)] w-36">질문유형</th>
                 {matrix.dims.map((d) => (
-                  <th key={d.id} className="text-center py-3 px-2 font-semibold text-[#525252] w-20">
+                  <th key={d.id} className="text-center py-3 px-2 font-semibold text-[var(--ink-soft)] w-20">
                     {d.displayName ?? d.name}
                   </th>
                 ))}
-                <th className="text-center py-3 px-2 font-semibold text-[#525252] w-16">합계</th>
+                <th className="text-center py-3 px-2 font-semibold text-[var(--ink-soft)] w-16">합계</th>
                 <th className="w-16 py-3 px-2" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#F0EFED]">
+            <tbody className="divide-y divide-[var(--wash)]">
               {matrix.types.map((t) => {
                 const total = matrix.dims.reduce((s, d) => s + getWeight(t.id, d.id), 0);
                 const isDirty = localWeights[t.id] !== undefined;
                 return (
-                  <tr key={t.id} className="hover:bg-[#F8F7F5] transition-colors">
+                  <tr key={t.id} className="hover:bg-[var(--wash-2)] transition-colors">
                     <td className="py-3 px-4">
-                      <div className="font-semibold text-[#0F0F0F]">{t.displayName ?? t.name}</div>
-                      <div className="text-[#A3A3A3] font-mono text-[10px]">{t.name}</div>
+                      <div className="font-semibold text-[var(--ink)]">{t.displayName ?? t.name}</div>
+                      <div className="text-[var(--faint)] font-mono text-[10px]">{t.name}</div>
                     </td>
                     {matrix.dims.map((d) => (
                       <td key={d.id} className="py-2 px-2 text-center">
                         <input
                           type="number" min={0} max={100}
-                          className="w-14 text-center border border-[#E5E5E3] rounded-lg py-1 text-xs focus:outline-none focus:border-[var(--pm-indigo)] bg-white"
+                          className="w-14 text-center border border-[var(--line)] rounded-lg py-1 text-xs focus:outline-none focus:border-[var(--pm-indigo)] bg-card"
                           value={getWeight(t.id, d.id)}
                           onChange={(e) => setWeight(t.id, d.id, Number(e.target.value))}
                         />
                       </td>
                     ))}
-                    <td className={`py-2 px-2 text-center font-bold ${total === 100 ? "text-green-600" : "text-red-600"}`}>
+                    <td className={`py-2 px-2 text-center font-bold ${total === 100 ? "text-[var(--success)]" : "text-[var(--navy)]"}`}>
                       {total}
                     </td>
                     <td className="py-2 px-2 text-center">
@@ -356,10 +356,10 @@ function PolicyEditor() {
                 <span className="pm-badge pm-badge-gray">{p.mode}</span>
                 {p.isDefault ? <span className="pm-badge pm-badge-green">기본값</span> : null}
               </div>
-              <div className="text-xs text-[#737373]">{p.description}</div>
+              <div className="text-xs text-[var(--subtle)]">{p.description}</div>
             </div>
             <button
-              className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-[#E5E5E3] hover:bg-[#F0EFED] transition-colors"
+              className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-[var(--line)] hover:bg-[var(--wash)] transition-colors"
               onClick={() => startEdit(p)}
             >
               편집
@@ -407,7 +407,7 @@ function PolicyEditor() {
               {(types ?? []).map((t) => (
                 <button
                   key={t.id}
-                  className={`pm-badge cursor-pointer transition-colors ${form.enabledQuestionTypeIds.includes(t.id) ? "pm-badge-indigo" : "pm-badge-gray hover:bg-[#E8E8FD] hover:text-[#4343B0]"}`}
+                  className={`pm-badge cursor-pointer transition-colors ${form.enabledQuestionTypeIds.includes(t.id) ? "pm-badge-indigo" : "pm-badge-gray hover:bg-[var(--navy-light)] hover:text-[var(--navy-dark)]"}`}
                   onClick={() => setForm({ ...form, enabledQuestionTypeIds: toggleId(form.enabledQuestionTypeIds, t.id) })}
                 >
                   {t.displayName ?? t.name}
@@ -421,7 +421,7 @@ function PolicyEditor() {
               {(dims ?? []).map((d) => (
                 <button
                   key={d.id}
-                  className={`pm-badge cursor-pointer transition-colors ${form.enabledDimensionIds.includes(d.id) ? "pm-badge-indigo" : "pm-badge-gray hover:bg-[#E8E8FD] hover:text-[#4343B0]"}`}
+                  className={`pm-badge cursor-pointer transition-colors ${form.enabledDimensionIds.includes(d.id) ? "pm-badge-indigo" : "pm-badge-gray hover:bg-[var(--navy-light)] hover:text-[var(--navy-dark)]"}`}
                   onClick={() => setForm({ ...form, enabledDimensionIds: toggleId(form.enabledDimensionIds, d.id) })}
                 >
                   {d.displayName ?? d.name}
@@ -431,10 +431,10 @@ function PolicyEditor() {
           </div>
           <div className="flex items-center gap-3 mb-6">
             <input type="checkbox" id="isDefault" checked={form.isDefault === 1} onChange={(e) => setForm({ ...form, isDefault: e.target.checked ? 1 : 0 })} className="rounded" />
-            <label htmlFor="isDefault" className="text-sm text-[#525252]">기본 정책으로 설정</label>
+            <label htmlFor="isDefault" className="text-sm text-[var(--ink-soft)]">기본 정책으로 설정</label>
           </div>
           <div className="flex justify-end gap-3">
-            <button className="text-xs text-[#737373] hover:text-[#0F0F0F] transition-colors" onClick={() => setEditing(null)}>취소</button>
+            <button className="text-xs text-[var(--subtle)] hover:text-[var(--ink)] transition-colors" onClick={() => setEditing(null)}>취소</button>
             <button
               className="flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg text-white hover:opacity-90"
               style={{ backgroundColor: "var(--pm-indigo)" }}
@@ -474,22 +474,22 @@ function UserManager() {
 
   return (
     <div>
-      <p className="pm-label mb-6">전체 사용자 목록 및 역할 관리 <span className="text-[#0F0F0F]">(슈퍼관리자 전용)</span></p>
+      <p className="pm-label mb-6">전체 사용자 목록 및 역할 관리 <span className="text-[var(--ink)]">(슈퍼관리자 전용)</span></p>
       <div className="pm-card overflow-hidden">
         <table className="w-full text-xs">
           <thead>
-            <tr className="border-b border-[#E5E5E3] bg-[#F8F7F5]">
-              <th className="text-left py-3 px-5 font-semibold text-[#525252]">이름</th>
-              <th className="text-left py-3 px-4 font-semibold text-[#525252]">이메일</th>
-              <th className="text-left py-3 px-4 font-semibold text-[#525252]">현재 역할</th>
-              <th className="text-left py-3 px-4 font-semibold text-[#525252]">역할 변경</th>
+            <tr className="border-b border-[var(--line)] bg-[var(--wash-2)]">
+              <th className="text-left py-3 px-5 font-semibold text-[var(--ink-soft)]">이름</th>
+              <th className="text-left py-3 px-4 font-semibold text-[var(--ink-soft)]">이메일</th>
+              <th className="text-left py-3 px-4 font-semibold text-[var(--ink-soft)]">현재 역할</th>
+              <th className="text-left py-3 px-4 font-semibold text-[var(--ink-soft)]">역할 변경</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#F0EFED]">
+          <tbody className="divide-y divide-[var(--wash)]">
             {users?.map((u) => (
-              <tr key={u.openId} className="hover:bg-[#F8F7F5] transition-colors">
+              <tr key={u.openId} className="hover:bg-[var(--wash-2)] transition-colors">
                 <td className="py-3.5 px-5 font-medium">{u.name || "—"}</td>
-                <td className="py-3.5 px-4 text-[#737373]">{u.email || "—"}</td>
+                <td className="py-3.5 px-4 text-[var(--subtle)]">{u.email || "—"}</td>
                 <td className="py-3.5 px-4">
                   <span className={`pm-badge ${ROLE_BADGE[u.role ?? "user"] ?? "pm-badge-gray"}`}>
                     {ROLE_LABELS[u.role ?? "user"] ?? u.role}
@@ -497,10 +497,10 @@ function UserManager() {
                 </td>
                 <td className="py-3.5 px-4">
                   {u.openId === me?.openId ? (
-                    <span className="text-[#D4D4D2]">본인</span>
+                    <span className="text-[var(--line-strong)]">본인</span>
                   ) : (
                     <select
-                      className="border border-[#E5E5E3] rounded-lg text-xs px-2.5 py-1.5 bg-white focus:outline-none focus:border-[var(--pm-indigo)] cursor-pointer"
+                      className="border border-[var(--line)] rounded-lg text-xs px-2.5 py-1.5 bg-card focus:outline-none focus:border-[var(--pm-indigo)] cursor-pointer"
                       value={u.role ?? "user"}
                       onChange={(e) => updateRole.mutate({ openId: u.openId, role: e.target.value as "user" | "admin" | "instructor" | "superadmin" })}
                     >
@@ -529,8 +529,8 @@ export default function AdminSocratic() {
   const isAdminOrAbove = user?.role === "admin" || user?.role === "superadmin";
   if (!isAuthenticated || !isAdminOrAbove) {
     return (
-      <div className="min-h-screen bg-[#EDECEA] flex items-center justify-center">
-        <p className="pm-label text-[#A3A3A3]">관리자 권한이 필요합니다.</p>
+      <div className="min-h-screen bg-[var(--paper)] flex items-center justify-center">
+        <p className="pm-label text-[var(--faint)]">관리자 권한이 필요합니다.</p>
       </div>
     );
   }
@@ -544,19 +544,24 @@ export default function AdminSocratic() {
   ].filter((t) => !t.superadminOnly || user?.role === "superadmin");
 
   return (
-    <div className="min-h-screen bg-[#EDECEA]">
-      <PageHeader title="NEURAL SYSTEM SET" />
+    <div className="min-h-screen bg-[var(--paper)]">
+      <PageHeader title="시스템 설정" />
 
-      <div className="max-w-6xl mx-auto px-8 py-8">
-        {/* Tabs - pill segment */}
-        <div className="flex items-center gap-1 bg-[#F0EFED] rounded-xl p-1 mb-8 w-fit">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16">
+        <header className="mb-8">
+          <p className="q-eyebrow mb-2">관리자</p>
+          <h1 className="q-page-title">시스템 설정</h1>
+          <p className="text-[15px] text-[var(--ink-soft)] mt-2">질문 유형, 평가 기준, 정책과 사용자를 관리합니다.</p>
+        </header>
+        {/* Tabs - underline */}
+        <div className="flex items-center gap-6 border-b border-[var(--line)] mb-8 overflow-x-auto [scrollbar-width:none]">
           {tabs.map((tab) => (
             <button
               key={tab.id}
-              className={`flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg transition-all ${
+              className={`relative flex items-center gap-1.5 pb-3 pt-1 text-sm font-medium whitespace-nowrap transition-colors ${
                 activeTab === tab.id
-                  ? "bg-white shadow-sm text-[#0F0F0F]"
-                  : "text-[#737373] hover:text-[#0F0F0F]"
+                  ? "text-[var(--ink)] after:absolute after:left-0 after:right-0 after:-bottom-px after:h-[2px] after:bg-[var(--navy)]"
+                  : "text-[var(--subtle)] hover:text-[var(--ink)]"
               }`}
               onClick={() => setActiveTab(tab.id)}
             >
