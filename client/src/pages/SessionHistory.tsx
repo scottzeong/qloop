@@ -70,7 +70,7 @@ export default function SessionHistory() {
       <div className="min-h-screen bg-[var(--paper)] flex items-center justify-center">
         <div className="flex items-center gap-3">
           <div className="w-2.5 h-2.5 rounded-full animate-pulse bg-[var(--navy)]" />
-          <span className="text-sm text-[var(--subtle)]">불러오는 중</span>
+          <span className="text-sm text-[var(--subtle)]">로딩 중</span>
         </div>
       </div>
     );
@@ -78,29 +78,29 @@ export default function SessionHistory() {
 
   const statusPill = (st: string) =>
     st === "completed"
-      ? <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--success-light)] text-[var(--success)]">마침</span>
+      ? <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--success-light)] text-[var(--success)]">완료</span>
       : st === "paused"
-      ? <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--wash)] text-[var(--subtle)]">쉬는 중</span>
-      : <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--navy-light)] text-[var(--navy)]">학습 중</span>;
+      ? <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--wash)] text-[var(--subtle)]">일시중지</span>
+      : <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--navy-light)] text-[var(--navy)]">진행 중</span>;
 
   const modelLabel = (mode: unknown) => (mode === 1 ? "Open" : mode === 2 ? "Curated" : "Core");
 
   return (
     <div className="min-h-screen bg-[var(--paper)] flex flex-col">
-      <PageHeader title="학습 기록" />
+      <PageHeader title="LEARNING HISTORY" />
 
       <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16 w-full">
         <header className="mb-10 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
           <div>
-            <p className="q-eyebrow mb-2">학습 기록</p>
-            <h1 className="q-page-title">지금까지의 학습</h1>
+            <p className="q-eyebrow mb-2">LEARNING HISTORY</p>
+            <h1 className="q-page-title">히스토리</h1>
           </div>
           <dl className="grid grid-cols-4 border border-[var(--line)] rounded-2xl bg-card overflow-hidden">
             {[
-              { value: visibleSessions.length, label: "전체" },
-              { value: completedSessions.length, label: "마친 학습", accent: true },
-              { value: visibleSessions.length - completedSessions.length, label: "진행 중" },
-              { value: visibleSessions.reduce((acc, s) => acc + (s.answeredQuestions ?? 0), 0), label: "총 답변" },
+              { value: visibleSessions.length, label: "전체 세션" },
+              { value: completedSessions.length, label: "완료 세션", accent: true },
+              { value: fullyCompletedCount, label: "학습완료", accent: true },
+              { value: visibleSessions.reduce((acc, s) => acc + (s.answeredQuestions ?? 0), 0), label: "총 답변 수" },
             ].map(({ value, label, accent }, k) => (
               <div key={label} className={`px-5 py-4 min-w-[92px] ${k > 0 ? "border-l border-[var(--line)]" : ""}`}>
                 <dd className={`q-serif text-2xl font-semibold ${accent ? "text-[var(--navy)]" : "text-[var(--ink)]"}`}>{value}</dd>
@@ -115,13 +115,13 @@ export default function SessionHistory() {
             <span className="w-12 h-12 rounded-full border border-[var(--line-strong)] flex items-center justify-center mx-auto mb-4">
               <BookOpen size={20} className="text-[var(--navy)]" />
             </span>
-            <h2 className="text-lg font-semibold mb-1">아직 학습 기록이 없습니다</h2>
-            <p className="text-sm text-[var(--subtle)] mb-6">자료를 올리고 첫 문답을 시작해 보세요.</p>
+            <h2 className="text-lg font-semibold mb-1">학습 기록이 없습니다</h2>
+            <p className="text-sm text-[var(--subtle)] mb-6">문서를 업로드하고 학습을 시작해보세요.</p>
             <button
               onClick={() => navigate("/dashboard")}
               className="px-6 py-2.5 text-sm font-semibold rounded-lg bg-[var(--navy)] text-white hover:bg-[var(--navy-dark)] transition-colors"
             >
-              서재로 가기
+              학습 시작하기
             </button>
           </div>
         ) : (
@@ -129,7 +129,7 @@ export default function SessionHistory() {
             {/* 목록 */}
             <section className={selectedSession ? "lg:col-span-5" : "lg:col-span-12"}>
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-semibold">학습 목록</h2>
+                <h2 className="text-xl font-semibold">전체 학습 세션 <span className="text-[var(--subtle)] font-normal">{visibleSessions.length}</span></h2>
                 <div className="flex items-center bg-[var(--wash)] rounded-full p-1 gap-0.5">
                   {(["time", "progress", "toc"] as SortMode[]).map((mode) => (
                     <button
@@ -162,11 +162,11 @@ export default function SessionHistory() {
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 mb-1 flex-wrap">
-                            <p className="q-serif text-base font-semibold truncate">{s.startTopicTitle || "학습"}</p>
+                            <p className="q-serif text-base font-semibold truncate">{s.startTopicTitle || "학습 세션"}</p>
                             {statusPill(s.status)}
                             {isFullyCompleted && (
                               <span className="flex items-center gap-0.5 text-[11px] text-[var(--navy)]">
-                                <Award size={11} /> 목표 답변 달성
+                                <Award size={11} /> 학습완료
                               </span>
                             )}
                           </div>
@@ -181,7 +181,7 @@ export default function SessionHistory() {
                               onClick={(e) => { e.stopPropagation(); navigate(`/sessions/${s.id}`); }}
                               className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-full border border-[var(--navy)] text-[var(--navy)] bg-[var(--surface)] hover:bg-[var(--navy)] hover:text-white transition-colors"
                             >
-                              <Play size={10} /> 이어하기
+                              <Play size={10} /> 계속
                             </button>
                           )}
                           {isDeleting ? (
@@ -204,7 +204,6 @@ export default function SessionHistory() {
                             <button
                               onClick={(e) => { e.stopPropagation(); setDeleteConfirm(s.id); }}
                               className="p-1.5 rounded-md text-[var(--faint)] hover:text-[var(--danger)] hover:bg-[var(--danger-light)] transition-colors"
-                              title="기록 삭제"
                             >
                               <Trash2 size={13} />
                             </button>
@@ -230,16 +229,17 @@ export default function SessionHistory() {
             {selectedSession && (
               <section className="lg:col-span-7">
                 {!selectedSessionData ? (
-                  <div className="bg-card border border-[var(--line)] rounded-2xl p-10 text-center text-sm text-[var(--subtle)]">불러오는 중…</div>
+                  <div className="bg-card border border-[var(--line)] rounded-2xl p-10 text-center text-sm text-[var(--subtle)]">로딩 중</div>
                 ) : (
                   <>
                     <div className="bg-card border border-[var(--line)] rounded-2xl p-7 mb-5">
                       <div className="flex items-start justify-between gap-4 mb-6">
                         <div>
-                          <p className="q-eyebrow mb-1">
+                          <p className="q-eyebrow mb-1">진도 리포트</p>
+                          <h2 className="text-2xl font-semibold">{selectedSessionData.startTopicTitle}</h2>
+                          <p className="text-xs text-[var(--subtle)] mt-1">
                             {new Date(selectedSessionData.createdAt).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" })}
                           </p>
-                          <h2 className="text-2xl font-semibold">{selectedSessionData.startTopicTitle}</h2>
                         </div>
                         <div className="flex items-center gap-2">
                           {statusPill(selectedSessionData.status)}
@@ -255,9 +255,9 @@ export default function SessionHistory() {
 
                       <dl className="grid grid-cols-3 border-y border-[var(--line)] mb-5">
                         {[
-                          { value: selectedSessionData.answeredQuestions ?? 0, label: "답변" },
+                          { value: selectedSessionData.answeredQuestions ?? 0, label: "답변 수" },
                           { value: MIN_QUESTIONS, label: "목표 답변" },
-                          { value: `${calcProgress(selectedSessionData.answeredQuestions)}%`, label: "진도", accent: true },
+                          { value: `${calcProgress(selectedSessionData.answeredQuestions)}%`, label: "진도율", accent: true },
                         ].map(({ value, label, accent }, k) => (
                           <div key={label} className={`py-4 ${k > 0 ? "pl-5 border-l border-[var(--line)]" : ""}`}>
                             <dd className={`q-serif text-2xl font-semibold ${accent ? "text-[var(--navy)]" : "text-[var(--ink)]"}`}>{value}</dd>
@@ -273,16 +273,14 @@ export default function SessionHistory() {
                             <Streamdown>{selectedSessionData.summary}</Streamdown>
                           </div>
                         </div>
-                      ) : (
-                        <p className="text-sm text-[var(--faint)]">학습을 마치면 요약이 여기에 표시됩니다.</p>
-                      )}
+                      ) : null}
                     </div>
 
                     {selectedMessages && selectedMessages.length > 0 ? (
                       <div className="bg-card border border-[var(--line)] rounded-2xl overflow-hidden">
                         <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--line)]">
-                          <h3 className="text-base font-semibold">대화 기록</h3>
-                          <span className="text-xs text-[var(--subtle)]">{selectedMessages.length}개</span>
+                          <h3 className="text-base font-semibold">학습 대화 기록</h3>
+                          <span className="text-xs text-[var(--subtle)]">{selectedMessages.length}개 메시지</span>
                         </div>
                         <div className="max-h-[460px] overflow-y-auto px-6 py-5 space-y-5">
                           {selectedMessages.map((msg) => {
@@ -291,7 +289,7 @@ export default function SessionHistory() {
                             return (
                               <div key={msg.id} className={isAI ? "" : "pl-6"}>
                                 <p className={`text-[11px] font-medium mb-1 ${isQ ? "text-[var(--navy)]" : "text-[var(--subtle)]"}`}>
-                                  {isQ ? "질문" : isAI ? "튜터" : msg.messageType === "user_question" ? "내 질문" : "내 답변"}
+                                  {isAI ? "AI Tutor 질문" : msg.messageType === "user_question" ? "역질문" : "내 답변"}
                                 </p>
                                 {isAI ? (
                                   <div className={`leading-relaxed prose-swiss ${isQ ? "q-serif text-[15px] text-[var(--ink)]" : "text-sm text-[var(--ink-soft)]"}`}>

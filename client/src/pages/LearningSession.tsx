@@ -83,7 +83,7 @@ function MessageBubble({ msg, questionNumber, onSpeak }: { msg: Message & { ques
     return (
       <div className="mb-8">
         <div className="flex items-center gap-2 mb-2">
-          <span className="q-eyebrow text-[var(--navy)]">질문{questionNumber ? ` ${questionNumber}` : ""}</span>
+          <span className="q-eyebrow text-[var(--navy)]">Neural Tutor 질문{questionNumber ? ` #${questionNumber}` : ""}</span>
           {questionTypeLabel && (
             <span className="text-[11px] text-[var(--subtle)] px-2 py-0.5 rounded-full border border-[var(--line)] bg-[var(--surface)]">{questionTypeLabel}</span>
           )}
@@ -103,7 +103,7 @@ function MessageBubble({ msg, questionNumber, onSpeak }: { msg: Message & { ques
     return (
       <div className="mb-8 pl-5 border-l-2 border-[var(--line-strong)]">
         <div className="flex items-center gap-2 mb-1.5">
-          <span className="text-xs font-medium text-[var(--subtle)]">튜터</span>
+          <span className="text-xs font-medium text-[var(--subtle)]">Neural Tutor</span>
           {speakBtn}
         </div>
         <div className="text-[15px] leading-[1.8] text-[var(--ink-soft)] prose-swiss">
@@ -118,7 +118,7 @@ function MessageBubble({ msg, questionNumber, onSpeak }: { msg: Message & { ques
     <div className="flex justify-end mb-8">
       <div className="max-w-[88%] sm:max-w-[80%]">
         <div className="text-right mb-1.5">
-          <span className={`text-xs font-medium ${isUserQuestion ? "text-[var(--navy)]" : "text-[var(--subtle)]"}`}>{isUserQuestion ? "내 질문" : "내 답변"}</span>
+          <span className={`text-xs font-medium ${isUserQuestion ? "text-[var(--navy)]" : "text-[var(--subtle)]"}`}>{isUserQuestion ? "역질문" : "내 답변"}</span>
         </div>
         <div className={`px-5 py-3.5 rounded-2xl rounded-tr-md ${isUserQuestion ? "bg-[var(--surface)] border border-[var(--navy)]/40 text-[var(--ink)]" : "bg-[var(--wash)] text-[var(--ink)]"}`}>
           <p className="text-[15px] leading-[1.75] whitespace-pre-wrap">{msg.content}</p>
@@ -512,10 +512,10 @@ export default function LearningSession() {
           </div>
 
           {/* Right controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 overflow-x-auto [scrollbar-width:none]">
             {isCompleted && (
               <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-[var(--success-light)] text-[var(--success)]">
-                학습 마침
+                세션 완료
               </span>
             )}
             {/* 학습자 레벨 배지 */}
@@ -590,7 +590,7 @@ export default function LearningSession() {
                 title="지금까지의 진행 상태를 저장하고 나중에 이어서 학습합니다"
                 className="px-2.5 sm:px-3 py-1.5 text-xs font-medium whitespace-nowrap rounded-full border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink-soft)] hover:border-[var(--faint)] hover:text-[var(--ink)] transition-colors disabled:opacity-50"
               >
-                <span className="sm:hidden">멈춤</span><span className="hidden sm:inline">나중에 이어하기</span>
+                나중에 이어하기
               </button>
             )}
             {!isCompleted && (
@@ -599,7 +599,7 @@ export default function LearningSession() {
                 disabled={completing}
                 className="px-2.5 sm:px-3 py-1.5 text-xs font-medium whitespace-nowrap rounded-full border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink-soft)] hover:border-[var(--faint)] hover:text-[var(--ink)] transition-colors disabled:opacity-50"
               >
-                {completing ? "처리 중..." : <><span className="sm:hidden">종료</span><span className="hidden sm:inline">세션 종료</span></>}
+                {completing ? "처리 중..." : "세션 종료"}
               </button>
             )}
           </div>
@@ -626,7 +626,7 @@ export default function LearningSession() {
           transition-transform duration-200 ease-in-out
         `}>
           <div className="flex items-center justify-between mb-4">
-            <p className="q-eyebrow">이번 학습</p>
+            <p className="q-eyebrow">학습 진행 상황</p>
             <button
               className="md:hidden text-[var(--faint)] hover:text-[var(--ink)] transition-colors"
               onClick={() => setShowSidebar(false)}
@@ -637,9 +637,9 @@ export default function LearningSession() {
 
           <dl className="grid grid-cols-3 gap-2 mb-6">
             {[
-              { label: "질문", value: session.totalQuestions ?? 0, accent: false },
-              { label: "답변", value: session.answeredQuestions ?? 0, accent: false },
-              { label: "마친 주제", value: completedTopics.length, accent: true },
+              { label: "총 질문", value: session.totalQuestions ?? 0, accent: false },
+              { label: "답변 완료", value: session.answeredQuestions ?? 0, accent: false },
+              { label: "완료 토픽", value: completedTopics.length, accent: true },
             ].map(({ label, value, accent }) => (
               <div key={label}>
                 <dd className={`q-serif text-xl font-semibold ${accent ? "text-[var(--navy)]" : "text-[var(--ink)]"}`}>{value}</dd>
@@ -652,13 +652,13 @@ export default function LearningSession() {
 
           {/* Current topic */}
           <div className="mb-5">
-            <p className="q-eyebrow mb-2">지금 공부하는 주제</p>
+            <p className="q-eyebrow mb-2">현재 토픽</p>
             <p className="q-serif text-base font-semibold leading-snug text-[var(--ink)]">{session.startTopicTitle}</p>
           </div>
 
           {/* Status */}
           <div className="flex items-center gap-1.5 sm:gap-2">
-            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${isCompleted ? "bg-[var(--success-light)] text-[var(--success)]" : isPaused ? "bg-[var(--wash)] text-[var(--subtle)]" : "bg-[var(--navy-light)] text-[var(--navy)]"}`}>{isCompleted ? "마침" : isPaused ? "쉬는 중" : "학습 중"}</span>
+            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium ${isCompleted ? "bg-[var(--success-light)] text-[var(--success)]" : isPaused ? "bg-[var(--wash)] text-[var(--subtle)]" : "bg-[var(--navy-light)] text-[var(--navy)]"}`}>{isCompleted ? "완료" : isPaused ? "일시중지" : "진행 중"}</span>
           </div>
 
           {/* Summary */}
@@ -725,7 +725,7 @@ export default function LearningSession() {
                           />
                         ))}
                       </div>
-                      <span className="text-xs text-[var(--subtle)]">튜터가 생각하는 중…</span>
+                      <span className="text-xs text-[var(--subtle)]">Tutor 생각중...</span>
                     </div>
                   </div>
                 )}

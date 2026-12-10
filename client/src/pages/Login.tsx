@@ -61,7 +61,6 @@ export default function Login() {
 
       <main className="flex-1 flex items-center justify-center px-4 py-12">
         <div className="w-full max-w-[25rem]">
-          <p className="q-serif text-center text-[15px] text-[var(--subtle)] mb-6">“묻는 만큼 깊어집니다.”</p>
           <div className="bg-card border border-[var(--line)] rounded-2xl p-8 sm:p-9 shadow-[0_24px_60px_-30px_rgba(60,45,20,0.35)]">
             <div className="mb-7">
               <h1 className="text-[1.6rem] font-semibold text-[var(--ink)] mb-1.5">

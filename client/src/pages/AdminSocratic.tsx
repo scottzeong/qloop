@@ -545,13 +545,12 @@ export default function AdminSocratic() {
 
   return (
     <div className="min-h-screen bg-[var(--paper)]">
-      <PageHeader title="시스템 설정" />
+      <PageHeader title="NEURAL SYSTEM SET" />
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16">
         <header className="mb-8">
-          <p className="q-eyebrow mb-2">관리자</p>
+          <p className="q-eyebrow mb-2">NEURAL SYSTEM SET</p>
           <h1 className="q-page-title">시스템 설정</h1>
-          <p className="text-[15px] text-[var(--ink-soft)] mt-2">질문 유형, 평가 기준, 정책과 사용자를 관리합니다.</p>
         </header>
         {/* Tabs - underline */}
         <div className="flex items-center gap-6 border-b border-[var(--line)] mb-8 overflow-x-auto [scrollbar-width:none]">

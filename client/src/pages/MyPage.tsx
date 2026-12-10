@@ -98,7 +98,7 @@ export default function MyPage() {
       <div className="min-h-[100dvh] bg-[var(--paper)] flex items-center justify-center">
         <div className="flex items-center gap-3">
           <div className="w-2.5 h-2.5 rounded-full animate-pulse bg-[var(--navy)]" />
-          <span className="text-sm text-[var(--subtle)]">불러오는 중</span>
+          <span className="text-sm text-[var(--subtle)]">로딩 중</span>
         </div>
       </div>
     );
@@ -123,7 +123,7 @@ export default function MyPage() {
       <div className="min-h-[100dvh] bg-[var(--paper)] flex items-center justify-center">
         <div className="flex items-center gap-3">
           <div className="w-2.5 h-2.5 rounded-full animate-pulse bg-[var(--navy)]" />
-          <span className="text-sm text-[var(--subtle)]">불러오는 중</span>
+          <span className="text-sm text-[var(--subtle)]">로딩 중</span>
         </div>
       </div>
     );
@@ -133,13 +133,13 @@ export default function MyPage() {
 
   return (
     <div className="min-h-[100dvh] bg-[var(--paper)] flex flex-col">
-      <PageHeader title="마이페이지" backTo="/dashboard" backLabel="대시보드" />
+      <PageHeader title="MY PAGE" backTo="/dashboard" backLabel="대시보드" />
 
       <main className="flex-1 max-w-3xl mx-auto px-4 sm:px-8 pt-10 pb-16 w-full">
 
         <header className="mb-10">
-          <p className="q-eyebrow mb-2">학습 성취 기록</p>
-          <h1 className="q-page-title">{user?.name ?? "학습자"}님의 공부 일지</h1>
+          <h1 className="q-page-title">{user?.name ?? "학습자"}</h1>
+          <p className="text-sm text-[var(--subtle)] mt-2">학습 성취 기록</p>
         </header>
 
         {/* 핵심 수치 */}
@@ -155,7 +155,7 @@ export default function MyPage() {
             {
               icon: <Trophy size={16} className="text-[var(--navy)]" />,
               value: stats.completedSessions,
-              label: "마친 학습",
+              label: "완료 세션",
               unit: "회",
               accent: "var(--navy)",
             },
@@ -203,7 +203,7 @@ export default function MyPage() {
         <section className="bg-card border border-[var(--line)] rounded-2xl p-6 mb-6">
           <div className="flex items-center gap-2 mb-5">
             <BookOpen size={15} className="text-[var(--navy)]" />
-            <h2 className="text-lg font-semibold">주제별 숙련도</h2>
+            <h2 className="text-lg font-semibold">토픽 숙련도</h2>
             <span className="ml-auto text-[11px] text-[var(--faint)]">기준: 24문답 = 100%</span>
           </div>
           {stats.topicMastery.length > 0 ? (
@@ -213,7 +213,7 @@ export default function MyPage() {
               ))}
             </div>
           ) : (
-            <p className="text-sm text-[var(--faint)]">아직 마친 학습이 없습니다.</p>
+            <p className="text-sm text-[var(--faint)]">완료된 세션이 없습니다.</p>
           )}
         </section>
 
@@ -223,7 +223,7 @@ export default function MyPage() {
           className="w-full py-3.5 border border-[var(--line-strong)] bg-[var(--surface)] text-sm font-medium text-[var(--ink-soft)] hover:border-[var(--faint)] hover:text-[var(--ink)] transition-colors rounded-xl flex items-center justify-center gap-2"
         >
           <Award size={14} />
-          질문 응답 프로필 자세히 보기
+          QLOOP Profile 상세 보기 (소크라테스 평가)
         </button>
       </main>
     </div>

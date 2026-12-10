@@ -163,16 +163,16 @@ export default function KnowledgeLibrary() {
   return (
     <div className="min-h-screen bg-[var(--paper)]">
       <PageHeader
-        title="지식 라이브러리"
+        title="KNOWLEDGE LIBRARY"
 
       />
 
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16">
         <header className="mb-8">
-          <p className="q-eyebrow mb-2">지식 라이브러리</p>
-          <h1 className="q-page-title">내 참고 서가</h1>
+          <p className="q-eyebrow mb-2">KNOWLEDGE LIBRARY</p>
+          <h1 className="q-page-title">Knowledge Library</h1>
           <p className="text-[15px] text-[var(--ink-soft)] mt-2 max-w-2xl leading-relaxed">
-            여기에 모아 둔 자료는 Curated·Open 모드로 학습할 때 튜터가 함께 참고합니다.
+            Knowledge Library는 학습자가 자신의 지식으로 활용하고 싶은 공통자료로 Curated Qloop나 Open Qloop를 활용할 때 참고하게 됩니다.
           </p>
         </header>
 

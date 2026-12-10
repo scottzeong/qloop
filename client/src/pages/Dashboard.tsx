@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
 import AnalysisCoverageNotice from "@/components/AnalysisCoverageNotice";
 import { useAnalysisDriver } from "@/hooks/useAnalysisDriver";
-import { MAX_UPLOAD_BYTES, uploadTooLargeMessage } from "@shared/uploadLimits";
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL, uploadTooLargeMessage } from "@shared/uploadLimits";
 import {
   FileText,
   Upload,
@@ -397,15 +397,14 @@ export default function Dashboard() {
             <p className="q-eyebrow mb-2">
               {new Date().toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric", weekday: "long" })}
             </p>
-            <h1 className="q-page-title text-[2rem]">{user?.name ? `${user.name}님의 서재` : "나의 서재"}</h1>
-            <p className="text-[15px] text-[var(--subtle)] mt-2">자료를 올리면 핵심을 짚는 질문으로, 끝까지 이해할 때까지 함께 공부합니다.</p>
+            <h1 className="q-page-title text-[2rem]">학습 현황</h1>
           </div>
           <dl className="flex items-stretch divide-x divide-[var(--line)] border border-[var(--line)] rounded-xl bg-[var(--surface)] overflow-hidden">
             {[
-              { value: documents?.length ?? 0, label: "학습자료" },
-              { value: groups?.length ?? 0, label: "학습그룹" },
+              { value: documents?.length ?? 0, label: "문서" },
+              { value: groups?.length ?? 0, label: "그룹" },
+              { value: sessions?.filter((s) => s.status === "completed").length ?? 0, label: "완료 세션", accent: true },
               { value: sessions?.filter((s) => s.status === "active" || s.status === "paused").length ?? 0, label: "진행 중" },
-              { value: sessions?.filter((s) => s.status === "completed").length ?? 0, label: "마친 학습", accent: true },
             ].map((stat) => (
               <div key={stat.label} className="px-5 py-3 min-w-[5.5rem]">
                 <dt className="text-[11px] text-[var(--subtle)] mb-0.5">{stat.label}</dt>
@@ -423,8 +422,7 @@ export default function Dashboard() {
                 <Bell size={14} className="text-[var(--warning)]" />
               </span>
               <div>
-                <p className="text-sm font-semibold text-[var(--ink)]">복습할 때가 되었어요</p>
-                <p className="text-xs text-[var(--subtle)]">시간이 지나면 기억이 흐려집니다. 짧게 다시 짚어 보세요.</p>
+                <p className="text-sm font-semibold text-[var(--ink)]">복습 알림 — 망각이 시작됩니다!</p>
               </div>
             </div>
             <div className="flex flex-wrap gap-2 sm:ml-auto">
@@ -446,7 +444,7 @@ export default function Dashboard() {
           <div className="lg:col-span-8 space-y-12">
             {/* Upload area */}
             <section>
-              <SectionTitle title="새 자료 펼치기" hint="파일이나 글을 올리면 학습 구조를 만들어 드립니다" />
+              <SectionTitle title="학습자료 등록" />
               {/* 모드 탭 */}
               <div className="flex gap-1 mb-4 bg-[var(--wash)] rounded-lg p-1 w-fit">
                 <button
@@ -493,8 +491,8 @@ export default function Dashboard() {
                         <div className="w-12 h-12 bg-[var(--surface)] border border-[var(--line)] rounded-full flex items-center justify-center mx-auto mb-4 shadow-sm">
                           <Upload size={20} className="text-[var(--navy)]" />
                         </div>
-                        <p className="q-serif text-base font-semibold text-[var(--ink)] mb-1">파일을 끌어다 놓거나 눌러서 선택하세요</p>
-                        <p className="text-xs text-[var(--subtle)]">PDF · DOC · DOCX · PPT · PPTX</p>
+                        <p className="q-serif text-base font-semibold text-[var(--ink)] mb-1">파일을 드래그하거나 클릭하여 업로드</p>
+                        <p className="text-xs text-[var(--subtle)]">PDF / DOC / DOCX / PPT / PPTX · 최대 {MAX_UPLOAD_LABEL}</p>
                       </>
                     )}
                   </div>
@@ -554,7 +552,6 @@ export default function Dashboard() {
             <section>
               <SectionTitle
                 title="학습그룹"
-                hint="여러 자료를 묶어 하나의 과목처럼 학습"
                 action={
                   <button
                     onClick={() => setShowCreateGroup(!showCreateGroup)}
@@ -714,7 +711,7 @@ export default function Dashboard() {
           <aside className="lg:col-span-4">
             <div className="lg:sticky lg:top-24">
               <SectionTitle
-                title="최근 학습"
+                title="최근 학습 세션"
                 action={
                   <button
                     onClick={() => navigate("/history")}
@@ -727,12 +724,12 @@ export default function Dashboard() {
               {recentSessions.length === 0 ? (
                 <div className="border border-dashed border-[var(--line-strong)] rounded-xl p-8 text-center">
                   <BookOpen size={22} className="mx-auto mb-2 text-[var(--faint)]" />
-                  <p className="text-sm text-[var(--subtle)]">아직 학습 기록이 없습니다.</p>
+                  <p className="text-sm text-[var(--subtle)]">학습 기록이 없습니다.</p>
                 </div>
               ) : (
                 <ol className="bg-card border border-[var(--line)] rounded-xl divide-y divide-[var(--line)] overflow-hidden">
                   {recentSessions.map((s) => {
-                    const st = s.status === "completed" ? { label: "마침", cls: "text-[var(--success)] bg-[var(--success-light)]" } : s.status === "paused" ? { label: "쉬는 중", cls: "text-[var(--subtle)] bg-[var(--wash)]" } : { label: "학습 중", cls: "text-[var(--navy)] bg-[var(--navy-light)]" };
+                    const st = s.status === "completed" ? { label: "완료", cls: "text-[var(--success)] bg-[var(--success-light)]" } : s.status === "paused" ? { label: "일시중지", cls: "text-[var(--subtle)] bg-[var(--wash)]" } : { label: "진행 중", cls: "text-[var(--navy)] bg-[var(--navy-light)]" };
                     return (
                       <li key={s.id}>
                         <button

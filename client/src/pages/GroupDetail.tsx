@@ -173,8 +173,8 @@ export default function GroupDetail() {
     const st = topicProgress[topicId];
     const sizeClass = size === "sm" ? "px-2.5 py-1 text-[11px]" : "px-3.5 py-1.5 text-xs";
     const configs = {
-      active: { cls: "bg-[var(--navy-light)] text-[var(--navy)] hover:bg-[var(--navy-tint)]", label: "이어하기" },
-      completed: { cls: "border border-[var(--line-strong)] text-[var(--ink-soft)] bg-[var(--surface)] hover:border-[var(--faint)]", label: "다시 학습" },
+      active: { cls: "bg-[var(--navy-light)] text-[var(--navy)] hover:bg-[var(--navy-tint)]", label: "진행중" },
+      completed: { cls: "border border-[var(--line-strong)] text-[var(--ink-soft)] bg-[var(--surface)] hover:border-[var(--faint)]", label: "재학습" },
       default: { cls: "border border-[var(--navy)] text-[var(--navy)] bg-[var(--surface)] hover:bg-[var(--navy)] hover:text-white", label: size === "sm" ? "학습" : "학습 시작" },
     };
     const { cls, label } = configs[st ?? "default"];
@@ -244,7 +244,6 @@ export default function GroupDetail() {
                 </div>
               ) : (
                 <>
-                  <p className="q-eyebrow mb-2">학습그룹</p>
                   <div className="flex items-center gap-3 mb-2 group">
                     <h1 className="q-page-title text-[2rem]">{groupDetail.name}</h1>
                     <button
@@ -263,7 +262,7 @@ export default function GroupDetail() {
                     </button>
                   )}
                   <div className="flex items-center gap-3">
-                    <span className="text-sm text-[var(--subtle)]">자료 {groupDetail.documents?.length ?? 0}개</span>
+                    <span className="text-sm text-[var(--subtle)]">{groupDetail.documents?.length ?? 0}개 문서</span>
                     <span className={`pm-badge ${groupDetail.analysisStatus === "done" ? "pm-badge-green" : "pm-badge-gray"}`}>
                       {groupDetail.analysisStatus === "done"
                         ? "분석 완료"
@@ -281,7 +280,7 @@ export default function GroupDetail() {
             {/* 통합 분석 섹션 */}
             <div className="mb-7">
               <div className="flex items-center justify-between mb-4">
-                <h2 className="text-xl font-semibold">통합 학습 구조</h2>
+                <h2 className="text-xl font-semibold">통합 분석</h2>
                 <button
                   onClick={() => analyzeGroupMutation.mutate({ groupId })}
                   disabled={analyzeGroupMutation.isPending || groupDetail.analysisStatus === "analyzing"}
@@ -366,7 +365,6 @@ export default function GroupDetail() {
                     {/* 요약 */}
                     {gs.summary && (
                       <div className="bg-card border border-[var(--line)] rounded-2xl px-7 py-6 mb-5">
-                        <p className="q-eyebrow mb-2">이 묶음은</p>
                         <p className="q-serif text-[15px] leading-[1.9] text-[var(--ink-soft)]">{gs.summary}</p>
                       </div>
                     )}
@@ -382,7 +380,7 @@ export default function GroupDetail() {
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
                             <Lock size={12} className="text-[var(--subtle)]" />
-                            <span className="text-xs text-[var(--subtle)]">{STRUCTURE_LABELS[selectedGroupStructure]}로 학습 중</span>
+                            <span className="text-xs text-[var(--subtle)]">{STRUCTURE_LABELS[selectedGroupStructure]} 고정됨</span>
                           </div>
                           <button
                             onClick={() => unlockGroupStructureMutation.mutate({ groupId })}
@@ -401,7 +399,7 @@ export default function GroupDetail() {
                             {gs.chapters.map((ch: any, i: number) => (
                               <section key={ch.id || i} className="bg-card border border-[var(--line)] rounded-2xl overflow-hidden">
                                 <header className="px-6 pt-5 pb-4 border-b border-[var(--line)]">
-                                  <p className="q-eyebrow mb-1">제{i + 1}장</p>
+                                  <p className="q-eyebrow mb-1">CH.{String(i + 1).padStart(2, "0")}</p>
                                   <h3 className="text-lg font-semibold">{ch.title}</h3>
                                 </header>
                                 <div className="divide-y divide-[var(--line)]">
@@ -416,6 +414,7 @@ export default function GroupDetail() {
                                            <span className="w-[17px] h-[17px] rounded-full border-[1.5px] border-[var(--line-strong)] flex-shrink-0" />}
                                           <span className="text-[var(--faint)] text-sm tabular-nums">{i + 1}.{j + 1}</span>
                                           <span className="truncate font-medium">{t.title}</span>
+                                          {st === "completed" && <span className="flex-shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--success-light)] text-[var(--success)]">완료</span>}
                                         </div>
                                         {firstDoc && <TopicButton topicId={tid} topicTitle={t.title} docId={firstDoc.id} />}
                                       </div>
@@ -493,7 +492,7 @@ export default function GroupDetail() {
                       <>
                         <div className="mb-3">
                           <div className="flex items-center justify-between mb-3">
-                            <p className="text-sm text-[var(--subtle)]">어떤 방식으로 공부할지 고르세요. 눌러서 미리 볼 수 있습니다.</p>
+                            <p className="text-sm font-semibold text-[var(--ink)]">학습 구조 선택</p>
                             {selectedGroupStructure && (
                               <span className="pm-badge pm-badge-indigo flex items-center gap-1">
                                 <Lock size={9} /> {STRUCTURE_LABELS[selectedGroupStructure]} 확정됨
@@ -519,7 +518,7 @@ export default function GroupDetail() {
                                   <div className="q-serif text-base font-semibold mb-1 text-[var(--ink)]">{s.label}</div>
                                   <div className="text-xs text-[var(--subtle)]">{s.stat}</div>
                                   {isConfirmed && <div className="mt-2 text-xs text-[var(--navy)] font-medium">✓ 확정됨</div>}
-                                  {isSelected && !isConfirmed && <div className="mt-2 text-xs text-[var(--navy)]">미리보는 중</div>}
+                                  {isSelected && !isConfirmed && <div className="mt-2 text-xs text-[var(--navy)]">미리보기 중</div>}
                                   {!s.available && <div className="mt-1 text-xs text-[var(--faint)]">데이터 없음</div>}
                                 </button>
                               );
@@ -531,7 +530,7 @@ export default function GroupDetail() {
                         {groupPreviewStructure && (
                           <div className="bg-card border border-[var(--line)] rounded-2xl overflow-hidden mt-4">
                             <div className="px-6 py-4 border-b border-[var(--line)] flex items-center justify-between gap-3">
-                              <span className="q-serif text-base font-semibold">미리보기 · {STRUCTURE_LABELS[groupPreviewStructure]}</span>
+                              <span className="q-serif text-base font-semibold">미리보기 — {STRUCTURE_LABELS[groupPreviewStructure]}</span>
                               {(groupDetail as any).selectedStructure !== groupPreviewStructure && (
                                 <button
                                   onClick={() => setGroupStructureMutation.mutate({ groupId, structure: groupPreviewStructure })}
@@ -637,7 +636,7 @@ export default function GroupDetail() {
       <Dialog open={showEvalModal} onOpenChange={(open) => { if (!open) { setShowEvalModal(false); setPendingTopic(null); } }}>
         <DialogContent className="max-w-md p-0 flex flex-col max-h-[90vh] rounded-2xl overflow-hidden">
           <DialogHeader className="px-6 py-5 border-b border-[var(--line)] shrink-0">
-            <DialogTitle className="text-lg font-semibold">학습 시작 설정</DialogTitle>
+            <DialogTitle className="text-lg font-semibold">평가 설정</DialogTitle>
           </DialogHeader>
           <div className="px-6 py-5 space-y-5 overflow-y-auto flex-1">
             {pendingTopic && (

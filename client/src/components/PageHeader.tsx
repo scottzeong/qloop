@@ -169,11 +169,11 @@ export default function PageHeader({
   const [showPwModal, setShowPwModal] = useState(false);
 
   const navItems = [
-    { path: "/history", icon: <BarChart2 size={14} />, label: "학습 기록" },
+    { path: "/history", icon: <BarChart2 size={14} />, label: "히스토리" },
     { path: "/library", icon: <Library size={14} />, label: "라이브러리" },
     { path: "/ai-connection", icon: <Cpu size={14} />, label: "AI 연결" },
     { path: "/profile/socratic", icon: <Brain size={14} />, label: "프로필" },
-    { path: "/my", icon: <User size={14} />, label: "마이" },
+    { path: "/my", icon: <User size={14} />, label: "MY" },
   ];
 
   const adminNavItem = {

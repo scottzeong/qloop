@@ -168,13 +168,13 @@ export default function AIConnection() {
 
   return (
     <div className="min-h-screen bg-[var(--paper)]">
-      <PageHeader title="AI 연결" />
+      <PageHeader title="AI CONNECTION" />
 
       <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16">
         {/* 페이지 설명 */}
         <div className="mb-10">
-          <p className="q-eyebrow mb-2">AI 연결</p>
-          <h1 className="q-page-title mb-3">내 AI 모델 연결하기</h1>
+          <p className="q-eyebrow mb-2">AI CONNECTION</p>
+          <h1 className="q-page-title mb-3">AI Provider 연결</h1>
           <p className="text-[15px] text-[var(--ink-soft)] max-w-2xl leading-relaxed">
             개인 AI Provider API Key를 등록하면 QLoop의 모든 학습 기능에서 해당 모델이 사용됩니다.
             API Key를 등록하지 않으면 QLoop 기본 AI가 사용됩니다.
@@ -222,7 +222,7 @@ export default function AIConnection() {
 
               {/* Provider 선택 */}
               <div className="mb-5">
-                <Label className="text-xs font-semibold mb-2 block">AI 제공사</Label>
+                <Label className="text-xs font-semibold mb-2 block">AI PROVIDER</Label>
                 <div className="grid grid-cols-3 gap-2">
                   {(["openai", "gemini", "claude"] as const).map((p) => (
                     <button
@@ -246,7 +246,7 @@ export default function AIConnection() {
 
               {/* 모델 선택 */}
               <div className="mb-5">
-                <Label className="text-xs font-semibold mb-2 block">모델</Label>
+                <Label className="text-xs font-semibold mb-2 block">MODEL</Label>
                 <Select value={selectedModel} onValueChange={setSelectedModel}>
                   <SelectTrigger className="border border-[var(--line)] rounded-lg text-xs h-9">
                     <SelectValue placeholder="모델 선택" />
@@ -263,7 +263,7 @@ export default function AIConnection() {
 
               {/* API Key 입력 */}
               <div className="mb-5">
-                <Label className="text-xs font-semibold mb-2 block">API 키</Label>
+                <Label className="text-xs font-semibold mb-2 block">API KEY</Label>
                 <div className="relative">
                   <Input
                     type={showKey ? "text" : "password"}
@@ -317,7 +317,7 @@ export default function AIConnection() {
           <div className="col-span-7">
             <div className="text-xs font-semibold mb-4 flex items-center gap-2">
               <Cpu size={12} />
-              등록된 연결
+              REGISTERED CONNECTIONS
             </div>
 
             {connections.length === 0 ? (
@@ -343,7 +343,7 @@ export default function AIConnection() {
                             <span className={`text-xs font-bold ${info.color}`}>{info.name}</span>
                             {conn.isDefault && (
                               <span className="text-xs font-semibold bg-[var(--navy)] text-white px-2 py-0.5 rounded-md">
-                                기본
+                                DEFAULT
                               </span>
                             )}
                             {conn.connectionStatus === "connected" && (
@@ -407,7 +407,7 @@ export default function AIConnection() {
             <div className="mt-6 border border-[var(--line)] rounded-xl p-4 bg-card">
               <p className="text-xs font-bold mb-2">AI Provider 우선순위</p>
               <ol className="text-xs text-[var(--subtle)] space-y-1 list-decimal list-inside">
-                <li>기본으로 설정된 개인 AI Provider</li>
+                <li>기본(DEFAULT)으로 설정된 개인 AI Provider</li>
                 <li>등록된 다른 AI Provider (연결 상태 정상인 것)</li>
                 <li>QLoop 기본 AI (API Key 미등록 시 자동 사용)</li>
               </ol>

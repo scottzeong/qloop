@@ -47,16 +47,16 @@ const TAB_LABELS: Record<ViewTab, string> = {
 type TopicStatus = "completed" | "active" | "none";
 
 function TopicStatusBadge({ status }: { status: TopicStatus }) {
-  if (status === "completed") return <span className="flex-shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--success-light)] text-[var(--success)]">마침</span>;
-  if (status === "active") return <span className="flex-shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--navy-light)] text-[var(--navy)]">학습 중</span>;
-  return <span className="flex-shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--wash)] text-[var(--subtle)]">시작 전</span>;
+  if (status === "completed") return <span className="flex-shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--success-light)] text-[var(--success)]">완료</span>;
+  if (status === "active") return <span className="flex-shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--navy-light)] text-[var(--navy)]">진행중</span>;
+  return <span className="flex-shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--wash)] text-[var(--subtle)]">미진행</span>;
 }
 
-/** 주제 진행 표시: 마침 = 채운 원(체크), 학습 중 = 반 채운 원, 시작 전 = 빈 원 */
+/** 토픽 진행 표시: 완료 = 채운 원(체크), 진행중 = 반 채운 원, 미진행 = 빈 원 */
 function TopicMarker({ status }: { status: TopicStatus }) {
   if (status === "completed") {
     return (
-      <svg width="18" height="18" viewBox="0 0 18 18" aria-label="마침" className="flex-shrink-0">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-label="완료" className="flex-shrink-0">
         <circle cx="9" cy="9" r="8" fill="var(--success)" />
         <path d="M5.4 9.2l2.4 2.4 4.8-5" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
@@ -64,14 +64,14 @@ function TopicMarker({ status }: { status: TopicStatus }) {
   }
   if (status === "active") {
     return (
-      <svg width="18" height="18" viewBox="0 0 18 18" aria-label="학습 중" className="flex-shrink-0">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-label="진행중" className="flex-shrink-0">
         <circle cx="9" cy="9" r="7.25" fill="none" stroke="var(--navy)" strokeWidth="1.5" />
         <path d="M9 1.75 A7.25 7.25 0 0 1 9 16.25 Z" fill="var(--navy)" />
       </svg>
     );
   }
   return (
-    <svg width="18" height="18" viewBox="0 0 18 18" aria-label="시작 전" className="flex-shrink-0">
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-label="미진행" className="flex-shrink-0">
       <circle cx="9" cy="9" r="7.25" fill="none" stroke="var(--line-strong)" strokeWidth="1.5" />
     </svg>
   );
@@ -120,7 +120,7 @@ function TopicItem({
         </div>
         {!previewOnly && (status === "active" ? (
           <span className="flex-shrink-0 mt-0.5 text-xs font-medium px-3 py-1 rounded-full bg-[var(--navy-light)] text-[var(--navy)]">
-            학습 중
+            진행 중
           </span>
         ) : (
           <button
@@ -167,12 +167,12 @@ function TreeView({
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4 text-[13px] text-[var(--subtle)]">
         <p>
-          {structure.chapters.length}개 장 · {totalTopics}개 주제{previewOnly ? "" : " — 공부할 주제를 고르세요"}
+          {structure.chapters.length}개 챕터 · {totalTopics}개 토픽 — 학습할 토픽을 선택하세요
         </p>
         {!previewOnly && totalTopics > 0 && (
           <div className="flex items-center gap-2.5">
             <span>
-              <span className="text-[var(--ink)] font-semibold">{doneCount}</span> / {totalTopics} 마침
+              <span className="text-[var(--ink)] font-semibold">{doneCount}</span> / {totalTopics} 완료
             </span>
             <span className="w-28 h-1.5 rounded-full bg-[var(--line)] overflow-hidden">
               <span className="block h-full bg-[var(--success)] rounded-full" style={{ width: `${Math.min(100, (doneCount / totalTopics) * 100)}%` }} />
@@ -186,12 +186,12 @@ function TreeView({
           <section key={ch.id} className="bg-card border border-[var(--line)] rounded-2xl overflow-hidden">
             <header className="px-5 pt-5 pb-4 flex items-end gap-4 border-b border-[var(--line)]">
               <div className="min-w-0">
-                <p className="q-eyebrow mb-1">제{ch.order}장</p>
+                <p className="q-eyebrow mb-1">CH.{String(ch.order).padStart(2, "0")}</p>
                 <h3 className="text-lg font-semibold text-[var(--ink)] leading-snug">{ch.title}</h3>
               </div>
               <span className="ml-auto flex-shrink-0 text-xs text-[var(--subtle)] tabular-nums">
                 {chDone > 0 && !previewOnly ? `${chDone}/` : ""}
-                {ch.topics.length}개 주제
+                {ch.topics.length}개 토픽
               </span>
             </header>
             <div className="divide-y divide-[var(--line)]">
@@ -1651,7 +1651,7 @@ export default function DocumentDetail() {
         {/* 자료 머리말 */}
         <header className="mb-10">
           <p className="q-eyebrow mb-2 flex items-center gap-2">
-            <span>{(doc.fileType ?? "").toUpperCase() || "자료"}</span>
+            <span>{(doc.fileType ?? "").toUpperCase()}</span>
             <span className="text-[var(--line-strong)]">·</span>
             <span>{new Date(doc.createdAt).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" })}</span>
           </p>
@@ -1697,7 +1697,7 @@ export default function DocumentDetail() {
           return (
             <div className="bg-card border border-[var(--line)] rounded-2xl px-8 py-14 text-center space-y-7">
               <div className="w-9 h-9 border-2 border-[var(--navy)] border-t-transparent rounded-full animate-spin mx-auto" />
-              <h2 className="text-xl font-semibold">자료를 읽고 학습 구조를 만들고 있습니다</h2>
+              <h2 className="text-xl font-semibold">AI가 문서를 분석하고 있습니다</h2>
               <div className="flex items-center justify-center gap-0 max-w-2xl mx-auto">
                 {steps.map((s, i) => (
                   <div key={s.key} className="flex items-center">
@@ -1800,9 +1800,8 @@ export default function DocumentDetail() {
           return (
             <div className="bg-card border border-[var(--line)] rounded-2xl overflow-hidden">
               <div className="px-7 pt-6 pb-5 border-b border-[var(--line)]">
-                <p className="q-eyebrow mb-1">한 번만 고르면 됩니다</p>
-                <h2 className="text-xl font-semibold">어떤 방식으로 공부할까요?</h2>
-                <p className="text-sm text-[var(--subtle)] mt-1">각 구조를 눌러 미리 본 뒤, 마음에 드는 구조로 확정하세요.</p>
+                <h2 className="text-xl font-semibold">학습 구조 선택</h2>
+                <p className="text-sm text-[var(--subtle)] mt-1">각 구조를 클릭해 미리본 후, 원하는 구조를 최종 확정하세요.</p>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-5 bg-[var(--wash-2)]">
                 {structures.map((s) => {
@@ -1827,7 +1826,7 @@ export default function DocumentDetail() {
                       <div className="text-[13px] leading-relaxed mb-4 text-[var(--subtle)]">{s.desc}</div>
                       <div className="text-xs font-medium text-[var(--navy)]">{s.stat}</div>
                       {isSelected && (
-                        <div className="mt-3 text-xs font-medium text-[var(--navy)]">미리보는 중</div>
+                        <div className="mt-3 text-xs font-medium text-[var(--navy)]">미리보기 중</div>
                       )}
                       {!s.available && <div className="mt-3 text-xs text-[var(--faint)]">데이터 없음</div>}
                     </button>
@@ -1896,12 +1895,12 @@ export default function DocumentDetail() {
             <ObjectivesProgress ownerType="document" ownerId={docId} locked />
             <div className="grid grid-cols-1 lg:grid-cols-12 bg-card border border-[var(--line)] rounded-2xl overflow-hidden">
               <div className="lg:col-span-8 p-7">
-                <p className="q-eyebrow mb-3">이 자료는</p>
-                <p className="q-serif text-[16px] leading-[1.9] text-[var(--ink-soft)]">{structure.summary || "요약이 없습니다."}</p>
+                <p className="q-eyebrow mb-3">문서 요약</p>
+                <p className="q-serif text-[16px] leading-[1.9] text-[var(--ink-soft)]">{structure.summary}</p>
               </div>
               <dl className="lg:col-span-4 grid grid-cols-2 border-t lg:border-t-0 lg:border-l border-[var(--line)] bg-[var(--wash-2)]">
                 {[
-                  { v: structure.chapters.length, l: "장", accent: true },
+                  { v: structure.chapters.length, l: "챕터", accent: true },
                   { v: structure.keyConceptCards?.length ?? 0, l: "개념 카드" },
                   { v: structure.timeline?.length ?? 0, l: "타임라인" },
                   { v: structure.learningPath?.length ?? 0, l: "학습 단계" },
@@ -1925,7 +1924,7 @@ export default function DocumentDetail() {
         {/* ── 구분: 자료 분석(선택) ── */}
         <div className="flex items-center gap-4 mt-16 mb-8">
           <div className="h-px flex-1 bg-[var(--line)]" />
-          <span className="q-serif text-sm text-[var(--subtle)]">부록 · 자료 심층 분석</span>
+          <span className="q-serif text-sm text-[var(--subtle)]">자료 심층 분석 · 선택</span>
           <div className="h-px flex-1 bg-[var(--line)]" />
         </div>
 

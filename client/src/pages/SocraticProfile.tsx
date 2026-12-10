@@ -105,13 +105,12 @@ export default function SocraticProfile() {
 
   return (
     <div className="min-h-screen bg-[var(--paper)]">
-      <PageHeader title="질문 응답 프로필" />
+      <PageHeader title="QLOOP PROFILE" />
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16">
         <header className="mb-8">
-          <p className="q-eyebrow mb-2">질문 응답 프로필</p>
-          <h1 className="q-page-title">어떻게 생각하고 답하는가</h1>
-          <p className="text-[15px] text-[var(--ink-soft)] mt-2">학습 중 답변 평가를 모아 사고의 강점과 보완할 점을 보여 줍니다.</p>
+          <p className="q-eyebrow mb-2">QLOOP PROFILE</p>
+          <h1 className="q-page-title">QLOOP Profile</h1>
         </header>
 
         {/* No data notice */}
