@@ -5,6 +5,8 @@ import {
   users,
   documents,
   documentGroups,
+  documentChunks,
+  documentAnalysisJobs,
   learningSessions,
   sessionMessages,
   InsertDocument,
@@ -34,6 +36,39 @@ export async function runStartupMigrations() {
   const db = await getDb();
   if (!db) return;
 
+  // 새 테이블 (이미 있으면 아무것도 하지 않음)
+  const creates = [
+    `CREATE TABLE IF NOT EXISTS \`documentChunks\` (
+      \`id\` int NOT NULL AUTO_INCREMENT,
+      \`documentId\` int NOT NULL,
+      \`idx\` int NOT NULL,
+      \`text\` text NOT NULL,
+      \`charStart\` int NOT NULL,
+      \`charEnd\` int NOT NULL,
+      \`createdAt\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (\`id\`),
+      KEY \`documentChunks_documentId_idx\` (\`documentId\`, \`idx\`)
+    )`,
+    `CREATE TABLE IF NOT EXISTS \`documentAnalysisJobs\` (
+      \`documentId\` int NOT NULL,
+      \`phase\` varchar(32) NOT NULL,
+      \`partsJson\` json NULL,
+      \`metaJson\` json NULL,
+      \`attempts\` int NOT NULL DEFAULT 0,
+      \`leaseUntil\` bigint NULL,
+      \`lastError\` text NULL,
+      \`updatedAt\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      PRIMARY KEY (\`documentId\`)
+    )`,
+  ];
+  for (const query of creates) {
+    try {
+      await db.execute(sql.raw(query));
+    } catch (e: any) {
+      console.error("[Migration] CREATE FAILED:", e?.message, "| cause:", e?.cause?.message);
+    }
+  }
+
   const alters = [
     `ALTER TABLE \`documents\` ADD COLUMN \`contextaStatus\` ENUM('pending','analyzing','done','error','skipped') NULL AFTER \`analysisError\``,
     `ALTER TABLE \`documents\` ADD COLUMN \`contextaStep\` ENUM('content','structure','logic','concept','understanding','critical','done','error') NULL AFTER \`contextaStatus\``,
@@ -52,6 +87,21 @@ export async function runStartupMigrations() {
       }
     }
   }
+}
+
+let _migrationsOnce: Promise<void> | null = null;
+/**
+ * 시작 시 마이그레이션을 프로세스당 한 번만 실행한다.
+ * 로컬 서버(server/_core/index.ts)뿐 아니라 Vercel 진입점(server-vercel.ts)에서도 호출해
+ * 운영 DB에 새 테이블이 자동으로 생기도록 한다.
+ */
+export function ensureStartupMigrations(): Promise<void> {
+  if (!_migrationsOnce) {
+    _migrationsOnce = runStartupMigrations().catch((e) => {
+      console.error("[Migration] startup migrations failed:", e);
+    });
+  }
+  return _migrationsOnce;
 }
 
 // ─── Users ────────────────────────────────────────────────────────────────────
@@ -163,7 +213,8 @@ export async function deleteDocumentGroup(id: number) {
     await db.delete(sessionMessages).where(eq(sessionMessages.sessionId, session.id));
   }
   await db.delete(learningSessions).where(eq(learningSessions.groupId, id));
-  // 4) 문서 삭제
+  // 4) 분석 청크·작업 삭제 후 문서 삭제
+  await deleteAnalysisArtifacts(docs.map((d) => d.id));
   await db.delete(documents).where(eq(documents.groupId, id));
   // 5) 그룹 삭제
   await db.delete(documentGroups).where(eq(documentGroups.id, id));
@@ -255,8 +306,22 @@ export async function deleteDocument(id: number) {
   }
   // 3) 세션 삭제
   await db.delete(learningSessions).where(eq(learningSessions.documentId, id));
-  // 4) 문서 삭제
+  // 4) 분석 청크·작업 삭제 (마이그레이션 전이라 테이블이 없으면 무시)
+  await deleteAnalysisArtifacts([id]);
+  // 5) 문서 삭제
   await db.delete(documents).where(eq(documents.id, id));
+}
+
+/** 문서의 분석 청크·분석 작업을 삭제한다 */
+export async function deleteAnalysisArtifacts(documentIds: number[]) {
+  const db = await getDb();
+  if (!db || documentIds.length === 0) return;
+  try {
+    await db.delete(documentChunks).where(inArray(documentChunks.documentId, documentIds));
+    await db.delete(documentAnalysisJobs).where(inArray(documentAnalysisJobs.documentId, documentIds));
+  } catch (e) {
+    console.warn("[DB] 분석 청크/작업 삭제 실패(무시):", e);
+  }
 }
 
 // ─── Learning Sessions ────────────────────────────────────────────────────────

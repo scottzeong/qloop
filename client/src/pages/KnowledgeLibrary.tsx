@@ -13,6 +13,7 @@ import {
   Loader2, CheckCircle2, X, ChevronDown, ChevronUp,
 } from "lucide-react";
 import { toast } from "sonner";
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL, uploadTooLargeMessage } from "@shared/uploadLimits";
 
 // ─── 파일 타입 뱃지 ──────────────────────────────────────────────────────────
 function FileTypeBadge({ fileType }: { fileType?: string | null }) {
@@ -109,8 +110,8 @@ export default function KnowledgeLibrary() {
       toast.error("PDF, DOC, DOCX, PPT, PPTX 파일만 지원합니다.");
       return;
     }
-    if (file.size > 20 * 1024 * 1024) {
-      toast.error("파일 크기가 20MB를 초과합니다.");
+    if (file.size > MAX_UPLOAD_BYTES) {
+      toast.error(uploadTooLargeMessage(file.name, file.size, file.type), { duration: 8000 });
       return;
     }
     setPendingFile(file);
@@ -202,7 +203,7 @@ export default function KnowledgeLibrary() {
                     <span key={t} className="text-xs border border-border rounded px-2 py-0.5 text-muted-foreground">{t}</span>
                   ))}
                 </div>
-                <p className="text-xs text-muted-foreground mt-2">최대 20MB</p>
+                <p className="text-xs text-muted-foreground mt-2">최대 {MAX_UPLOAD_LABEL}</p>
                 <input
                   ref={fileInputRef}
                   type="file"

@@ -8,6 +8,7 @@ import {
 } from "../../drizzle/schema";
 import { eq, and, desc, like, or, inArray } from "drizzle-orm";
 import { storagePut, storageGetSignedUrl, storageDelete } from "../storage";
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL } from "../../shared/uploadLimits";
 import { invokeLLM, type Message } from "../_core/llm";
 import { aiInvoke } from "../ai/aiRouter";
 
@@ -214,8 +215,9 @@ export const libraryRouter = router({
       if (!ALLOWED_MIME_TYPES.includes(input.mimeType as AllowedMime)) {
         throw new TRPCError({ code: "BAD_REQUEST", message: "지원하지 않는 파일 형식입니다. PDF, DOC, DOCX, PPT, PPTX만 가능합니다." });
       }
-      if (input.fileSize > 20 * 1024 * 1024) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "파일 크기가 20MB를 초과합니다." });
+      // 운영(Vercel) 요청 본문 한도 안에서 base64 전송이 가능하도록 원본 3MB로 제한
+      if (input.fileSize > MAX_UPLOAD_BYTES) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: `파일 크기가 ${MAX_UPLOAD_LABEL}를 초과합니다.` });
       }
 
       const db = await getDb();

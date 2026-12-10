@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
 import AnalysisCoverageNotice from "@/components/AnalysisCoverageNotice";
 import { hasAnalysisStatusChanged } from "@shared/analysisStatus";
+import { MAX_UPLOAD_LABEL } from "@shared/uploadLimits";
+import { useAnalysisDriver } from "@/hooks/useAnalysisDriver";
 import { Trash2, Lock, RotateCcw, CheckCircle2, AlertCircle, Search, X, Brain, ChevronDown, ChevronUp, BookOpen, BarChart2, GitBranch, Network, Lightbulb, MessageSquare, ArrowRight } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -1246,6 +1248,9 @@ export default function DocumentDetail() {
     if (hasAnalysisStatusChanged(polledStatus, doc as any)) refetch();
   }, [polledStatus, doc, refetch]);
 
+  // 학습 구조 분석을 30초 제한 안의 작은 단계로 끝까지 이어서 실행 (창을 닫아도 다시 열면 재개)
+  useAnalysisDriver(docId, isAuthenticated && doc?.analysisStatus === "analyzing", () => { refetch(); });
+
   // 구조 선택 state: null=미선택, 'tree'|'conceptMap'|'learningPath'=미리보기 중
   const [previewStructure, setPreviewStructure] = useState<"tree" | "conceptMap" | "learningPath" | null>(null);
   // 평가 선택 모달 state
@@ -1288,7 +1293,7 @@ export default function DocumentDetail() {
   });
   const reanalyzeMutation = trpc.document.reanalyze.useMutation({
     onSuccess: () => {
-      toast.success("재분석이 완료되었습니다.");
+      toast.success("학습 구조 재분석을 시작했습니다.");
       refetch();
     },
     onError: (e) => toast.error(`재분석 실패: ${e.message}`),
@@ -1686,7 +1691,7 @@ export default function DocumentDetail() {
                 <li>• <strong>Word (.docx)</strong>: 문서 내 이미지를 압축하세요. [구성요소] → [그림 압축]</li>
                 <li>• <strong>PPT (.pptx)</strong>: 슬라이드 이미지를 150dpi 이하로 줄이세요.</li>
                 <li>• <strong>PDF</strong>: 스캔 PDF는 텍스트 추출이 안 될 수 있습니다. 원본 파일로 저장하세요.</li>
-                <li>• 파일 크기가 <strong>20MB</strong>를 초과하지 않는지 확인하세요.</li>
+                <li>• 파일 크기가 <strong>{MAX_UPLOAD_LABEL}</strong>를 초과하지 않는지 확인하세요.</li>
               </ul>
             </div>
             <button

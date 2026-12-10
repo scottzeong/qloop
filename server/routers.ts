@@ -10,6 +10,21 @@ import {
   type AnalysisCoverage,
 } from "../shared/analysisCoverage";
 import { extractQuestionText, extractRecentQuestionTypes, isWeakAnswer } from "./learning/answerSignals";
+import {
+  AnalysisInputError,
+  runAnalysisStep,
+  startAnalysis,
+  type AnalysisDeps,
+  type AnalysisDocument,
+  type AnalysisMeta,
+  type PartInput,
+  type StepResult,
+  type StructurePartKind,
+} from "./analysis/documentPipeline";
+import { createAnalysisJobStore } from "./analysis/jobStore";
+import { attachTopicSources } from "../shared/structureSources";
+import type { TextChunk } from "../shared/chunking";
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL } from "../shared/uploadLimits";
 import { hashPassword, verifyPassword } from "./_core/password";
 import { sdk } from "./_core/sdk";
 import { nanoid } from "nanoid";
@@ -71,6 +86,8 @@ export interface TopicNode {
   description: string;
   order: number;
   subtopics?: TopicNode[];
+  /** 이 토픽이 설명된 원문 청크 번호 (documentChunks.idx, 0부터) */
+  sourceChunkIdx?: number[];
 }
 
 export interface ChapterNode {
@@ -281,6 +298,49 @@ function detectLangFromText(text: string): string {
 }
 
 /**
+ * 구조 분석 호출 1개 (목차 트리 / 개념맵+카드 / 학습경로).
+ * input.labeledText가 있으면 목차 트리에서 토픽마다 원문 청크 번호(sourceChunks)를 함께 받는다.
+ */
+async function runStructurePart(
+  kind: StructurePartKind,
+  input: PartInput,
+  userId: number | null
+): Promise<Record<string, unknown>> {
+  const useLabels = kind === "tree" && input.labeledText.length > 0;
+  const body = useLabels ? input.labeledText : input.plainText;
+  const userMsg = `Document title: "${input.docTitle}"\n\nContent:\n${body}${input.truncated ? "\n...[truncated]" : ""}`;
+
+  const systemPrompts: Record<StructurePartKind, string> = {
+    tree: useLabels
+      ? `You are an educational content analyzer. Extract the chapter/topic hierarchy from the document.
+The content is split into numbered sections marked [[C1]], [[C2]], ... For EVERY topic and subtopic, add "sourceChunks": the section numbers (integers) where that topic is explained.
+Return ONLY raw JSON (no markdown, no explanation):
+{"title":string,"summary":string,"documentType":"textbook"|"research"|"manual"|"report"|"narrative"|"reference"|"other","chapters":[{"id":string,"title":string,"order":number,"topics":[{"id":string,"title":string,"description":string,"order":number,"sourceChunks":[number],"subtopics":[{"id":string,"title":string,"description":string,"order":number,"sourceChunks":[number]}]}]}]}
+Use the document's language. Do not include the [[C1]] markers in titles or descriptions.`
+      : `You are an educational content analyzer. Extract the chapter/topic hierarchy from the document.
+Return ONLY raw JSON (no markdown, no explanation):
+{"title":string,"summary":string,"documentType":"textbook"|"research"|"manual"|"report"|"narrative"|"reference"|"other","chapters":[{"id":string,"title":string,"order":number,"topics":[{"id":string,"title":string,"description":string,"order":number,"subtopics":[{"id":string,"title":string,"description":string,"order":number}]}]}]}
+Use the document's language.`,
+    concepts: `You are an educational content analyzer. Extract a concept map and key concept cards from the document.
+Return ONLY raw JSON (no markdown, no explanation):
+{"conceptMap":[{"id":string,"label":string,"description":string,"type":"core"|"sub"|"related","connections":[string]}],"keyConceptCards":[{"id":string,"term":string,"definition":string,"example":string,"relatedTerms":[string],"importance":"high"|"medium"|"low"}]}
+Max 8 concept map nodes. Max 10 key concept cards. Use the document's language.`,
+    path: `You are an educational content analyzer. Create a recommended learning path for the document.
+Return ONLY raw JSON (no markdown, no explanation):
+{"learningPath":[{"id":string,"order":number,"title":string,"description":string,"topicIds":[string],"estimatedMinutes":number}]}
+3-5 steps. Use the document's language.`,
+  };
+
+  const response = await aiInvoke(userId, {
+    messages: [
+      { role: "system" as const, content: systemPrompts[kind] },
+      { role: "user" as const, content: userMsg },
+    ],
+  });
+  return parseStructureJson(response.choices[0]?.message?.content);
+}
+
+/**
  * 3개 병렬 LLM 호출로 문서 구조 분석
  * (목차 트리 / 개념맵+카드 / 학습경로) — 단일 호출 대비 ~3x 속도 개선
  */
@@ -289,54 +349,18 @@ async function analyzeContentInParallel(
   docTitle: string,
   userId: number | null = null
 ): Promise<DocumentStructure & { detectedLanguage?: string }> {
-  const truncated = docText.length > DOC_ANALYSIS_CHAR_LIMIT ? docText.slice(0, DOC_ANALYSIS_CHAR_LIMIT) + "\n...[truncated]" : docText;
-  const userMsg = `Document title: "${docTitle}"\n\nContent:\n${truncated}`;
-
-  const [r1, r2, r3] = await Promise.all([
-    // Call 1: 목차 트리 + 메타데이터
-    aiInvoke(userId, {
-      messages: [
-        {
-          role: "system" as const,
-          content: `You are an educational content analyzer. Extract the chapter/topic hierarchy from the document.
-Return ONLY raw JSON (no markdown, no explanation):
-{"title":string,"summary":string,"documentType":"textbook"|"research"|"manual"|"report"|"narrative"|"reference"|"other","chapters":[{"id":string,"title":string,"order":number,"topics":[{"id":string,"title":string,"description":string,"order":number,"subtopics":[{"id":string,"title":string,"description":string,"order":number}]}]}]}
-Use the document's language.`,
-        },
-        { role: "user" as const, content: userMsg },
-      ],
-    }),
-    // Call 2: 개념맵 + 핵심개념카드
-    aiInvoke(userId, {
-      messages: [
-        {
-          role: "system" as const,
-          content: `You are an educational content analyzer. Extract a concept map and key concept cards from the document.
-Return ONLY raw JSON (no markdown, no explanation):
-{"conceptMap":[{"id":string,"label":string,"description":string,"type":"core"|"sub"|"related","connections":[string]}],"keyConceptCards":[{"id":string,"term":string,"definition":string,"example":string,"relatedTerms":[string],"importance":"high"|"medium"|"low"}]}
-Max 8 concept map nodes. Max 10 key concept cards. Use the document's language.`,
-        },
-        { role: "user" as const, content: userMsg },
-      ],
-    }),
-    // Call 3: 학습경로
-    aiInvoke(userId, {
-      messages: [
-        {
-          role: "system" as const,
-          content: `You are an educational content analyzer. Create a recommended learning path for the document.
-Return ONLY raw JSON (no markdown, no explanation):
-{"learningPath":[{"id":string,"order":number,"title":string,"description":string,"topicIds":[string],"estimatedMinutes":number}]}
-3-5 steps. Use the document's language.`,
-        },
-        { role: "user" as const, content: userMsg },
-      ],
-    }),
+  const analyzed = docText.slice(0, DOC_ANALYSIS_CHAR_LIMIT);
+  const input: PartInput = {
+    docTitle,
+    plainText: analyzed,
+    labeledText: "",
+    truncated: docText.length > DOC_ANALYSIS_CHAR_LIMIT,
+  };
+  const [p1, p2, p3] = await Promise.all([
+    runStructurePart("tree", input, userId),
+    runStructurePart("concepts", input, userId),
+    runStructurePart("path", input, userId),
   ]);
-
-  const p1 = parseStructureJson(r1.choices[0]?.message?.content);
-  const p2 = parseStructureJson(r2.choices[0]?.message?.content);
-  const p3 = parseStructureJson(r3.choices[0]?.message?.content);
 
   if (process.env.NODE_ENV !== "production") {
     console.log(`[ANALYZE] parallel done — chapters=${Array.isArray(p1.chapters) ? (p1.chapters as unknown[]).length : 0}, concepts=${Array.isArray(p2.conceptMap) ? (p2.conceptMap as unknown[]).length : 0}, path=${Array.isArray(p3.learningPath) ? (p3.learningPath as unknown[]).length : 0}`);
@@ -352,7 +376,7 @@ Return ONLY raw JSON (no markdown, no explanation):
     timeline: [],
     comparisonTables: [],
     learningPath: Array.isArray(p3.learningPath) ? (p3.learningPath as LearningPathStep[]) : [],
-    detectedLanguage: detectLangFromText(truncated),
+    detectedLanguage: detectLangFromText(analyzed),
     analysisCoverage: computeDocumentCoverage(docText.length),
   };
 }
@@ -395,6 +419,131 @@ async function analyzeTextContent(
 ): Promise<DocumentStructure & { detectedLanguage?: string }> {
   return analyzeContentInParallel(text, docTitle, userId);
 }
+
+// ─── 문서 구조 단계 분석 (설계서 3.8 / 1a) ─────────────────────────────────────
+
+const MIME_BY_FILE_TYPE: Record<string, string> = {
+  pdf: "application/pdf",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+};
+
+/** 단계 분석 결과를 기존 structure JSON과 같은 형태로 조립한다 (+ 토픽↔원문 청크 연결, 분석 범위) */
+function buildDocumentStructure(
+  parts: Record<StructurePartKind, Record<string, unknown>>,
+  ctx: { docTitle: string; meta: AnalysisMeta; chunks: TextChunk[] }
+): DocumentStructure {
+  const p1 = parts.tree;
+  const p2 = parts.concepts;
+  const p3 = parts.path;
+  return {
+    title: (p1.title as string) || ctx.docTitle,
+    summary: (p1.summary as string) || "",
+    documentType: (p1.documentType as DocumentStructure["documentType"]) || "other",
+    chapters: attachTopicSources(p1.chapters, ctx.chunks) as unknown as ChapterNode[],
+    conceptMap: Array.isArray(p2.conceptMap) ? (p2.conceptMap as ConceptNode[]) : [],
+    keyConceptCards: Array.isArray(p2.keyConceptCards) ? (p2.keyConceptCards as ConceptCard[]) : [],
+    timeline: [],
+    comparisonTables: [],
+    learningPath: Array.isArray(p3.learningPath) ? (p3.learningPath as LearningPathStep[]) : [],
+    analysisCoverage: computeDocumentCoverage(ctx.meta.sourceChars),
+  };
+}
+
+/** 저장소의 원문을 텍스트로 추출한다. 쓸 수 없는 파일이면 AnalysisInputError */
+async function extractDocumentSourceText(doc: AnalysisDocument): Promise<string> {
+  if (doc.fileType === "text") {
+    const signedUrl = await storageGetSignedUrl(doc.storageKey);
+    const res = await fetch(signedUrl);
+    if (!res.ok) throw new Error(`텍스트 파일을 불러올 수 없습니다. (HTTP ${res.status})`);
+    return await res.text();
+  }
+  const mimeType = MIME_BY_FILE_TYPE[doc.fileType];
+  if (!mimeType) throw new AnalysisInputError("지원하지 않는 파일 형식입니다.");
+  const actualKey = doc.storageUrl.replace(/^\/r2-storage\//, "").replace(/^\/manus-storage\//, "");
+  const signedUrl = await storageGetSignedUrl(actualKey);
+  const text = mimeType === "application/pdf"
+    ? await extractTextFromPdf(signedUrl)
+    : await extractTextFromOfficeFile(signedUrl, mimeType);
+  if (!text || text.trim().length < 50) {
+    throw new AnalysisInputError(
+      mimeType === "application/pdf"
+        ? "PDF에서 텍스트를 추출할 수 없습니다. 스캔된 이미지 PDF는 지원되지 않습니다. 텍스트가 포함된 PDF를 업로드해주세요."
+        : "파일에서 텍스트를 추출할 수 없습니다. 파일이 손상되었거나 내용이 없습니다."
+    );
+  }
+  return text;
+}
+
+function makeAnalysisDeps(userId: number): AnalysisDeps {
+  return {
+    store: createAnalysisJobStore(),
+    loadDocument: async (documentId) => {
+      const doc = await getDocumentById(documentId);
+      if (!doc) return null;
+      return { id: doc.id, title: doc.title, fileType: doc.fileType, storageKey: doc.storageKey, storageUrl: doc.storageUrl };
+    },
+    extractText: extractDocumentSourceText,
+    detectLanguage: detectLangFromText,
+    runPart: (kind, input) => runStructurePart(kind, input, userId),
+    buildStructure: buildDocumentStructure,
+    markAnalyzing: (documentId, step) => updateDocumentAnalysis(documentId, "analyzing", undefined, undefined, step),
+    markDone: async (documentId, structure, meta) => {
+      const db = await getDb();
+      if (db && meta.detectedLanguage) {
+        await db.update(documents).set({ sourceLanguage: meta.detectedLanguage }).where(eq(documents.id, documentId));
+      }
+      await updateDocumentAnalysis(documentId, "done", structure, undefined, "done");
+    },
+    markError: (documentId, message) => updateDocumentAnalysis(documentId, "error", undefined, undefined, "error", message),
+    now: () => Date.now(),
+  };
+}
+
+/**
+ * 예전 방식(응답 후 백그라운드에서 한 번에 분석).
+ * 단계 분석용 테이블이 없을 때(시작 시 마이그레이션 실패 등)만 폴백으로 사용한다.
+ */
+function runLegacyAnalysisInBackground(doc: AnalysisDocument, userId: number) {
+  (async () => {
+    try {
+      const text = await extractDocumentSourceText(doc);
+      await updateDocumentAnalysis(doc.id, "analyzing", undefined, undefined, "structuring");
+      const structureResult = await analyzeContentInParallel(text, doc.title, userId);
+      const { detectedLanguage, ...structure } = structureResult;
+      if (detectedLanguage) {
+        const db = await getDb();
+        if (db) await db.update(documents).set({ sourceLanguage: detectedLanguage }).where(eq(documents.id, doc.id));
+      }
+      await updateDocumentAnalysis(doc.id, "done", structure, undefined, "done");
+    } catch (e) {
+      const errMsg = e instanceof Error ? e.message : String(e);
+      await updateDocumentAnalysis(doc.id, "error", undefined, undefined, "error", errMsg);
+    }
+  })();
+}
+
+/**
+ * 문서 구조 분석을 시작한다.
+ * - 기본: 단계 분석 작업을 만들고 바로 반환 → 화면이 analyzeStep을 이어서 호출
+ * - 단계 분석 테이블을 쓸 수 없으면 예전 방식으로 폴백
+ */
+async function beginDocumentAnalysis(doc: AnalysisDocument, userId: number): Promise<{ mode: "staged" | "legacy" }> {
+  try {
+    await startAnalysis(makeAnalysisDeps(userId), doc.id);
+    return { mode: "staged" };
+  } catch (e) {
+    console.warn("[ANALYZE] 단계 분석을 시작하지 못해 예전 방식으로 진행합니다:", e);
+    await updateDocumentAnalysis(doc.id, "analyzing", undefined, undefined, "extracting");
+    runLegacyAnalysisInBackground(doc, userId);
+    return { mode: "legacy" };
+  }
+}
+
+/** 단계 분석 작업이 없는데 "분석 중"으로 이 시간 이상 멈춰 있으면 중단된 것으로 본다 (예전 방식의 끊긴 분석 복구) */
+const STALE_LEGACY_ANALYSIS_MS = 3 * 60 * 1000;
 
 
 /**
@@ -1532,9 +1681,10 @@ Return ONLY valid JSON matching the schema exactly.`;
         }
 
         // 파일 크기 제한: 50MB
-        const MAX_FILE_SIZE = 50 * 1024 * 1024;
+        // 운영(Vercel) 요청 본문 한도 4.5MB 안에서 base64 전송이 가능하도록 원본 3MB로 제한
+        const MAX_FILE_SIZE = MAX_UPLOAD_BYTES;
         if (input.fileSize > MAX_FILE_SIZE) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "파일 크기가 너무 큽니다. 최대 50MB까지 업로드 가능합니다." });
+          throw new TRPCError({ code: "BAD_REQUEST", message: `파일 크기가 너무 큽니다. 최대 ${MAX_UPLOAD_LABEL}까지 업로드할 수 있습니다.` });
         }
 
         // 사용자당 문서 수 제한
@@ -1548,7 +1698,7 @@ Return ONLY valid JSON matching the schema exactly.`;
 
         // 실제 버퍼 크기 재검증 (클라이언트가 fileSize를 속일 수 있으므로)
         if (buffer.length > MAX_FILE_SIZE) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "파일 크기가 너무 큽니다. 최대 50MB까지 업로드 가능합니다." });
+          throw new TRPCError({ code: "BAD_REQUEST", message: `파일 크기가 너무 큽니다. 최대 ${MAX_UPLOAD_LABEL}까지 업로드할 수 있습니다.` });
         }
 
         // magic bytes로 실제 파일 형식 검증
@@ -1624,73 +1774,47 @@ Return ONLY valid JSON matching the schema exactly.`;
       .mutation(async ({ ctx, input }) => {
         const doc = await getDocumentById(input.documentId);
         if (!doc || doc.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "문서를 찾을 수 없습니다." });
-        await updateDocumentAnalysis(input.documentId, "analyzing", undefined, undefined, "structuring");
-        // 분석을 백그라운드에서 실행하고 즉시 반환
-        (async () => { try {
-          const structureResult = await analyzeContentInParallel(input.text, doc.title, ctx.user.id);
-          const { detectedLanguage, ...structure } = structureResult;
-          if (detectedLanguage) {
-            const db2 = await getDb();
-            if (db2) await db2.update(documents).set({ sourceLanguage: detectedLanguage }).where(eq(documents.id, input.documentId));
-          }
-          await updateDocumentAnalysis(input.documentId, "done", structure, undefined, "done");
-        } catch (e) {
-          const errMsg = e instanceof Error ? e.message : String(e);
-          await updateDocumentAnalysis(input.documentId, "error", undefined, undefined, "error", errMsg);
-        }
-        })();
-        return { success: true };
+        // 원문은 uploadText에서 저장소에 저장되어 있으므로 단계 분석이 저장소에서 읽는다 (input.text는 하위 호환용)
+        const { mode } = await beginDocumentAnalysis(doc, ctx.user.id);
+        return { success: true, mode };
       }),
 
     // AI 구조 분석 시작
-     analyze: protectedProcedure
+    analyze: protectedProcedure
       .input(z.object({ documentId: z.number() }))
       .mutation(async ({ ctx, input }) => {
         const doc = await getDocumentById(input.documentId);
         if (!doc || doc.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "문서를 찾을 수 없습니다." });
-        // 단계 1: extracting (파일 접근 중)
-        await updateDocumentAnalysis(input.documentId, "analyzing", undefined, undefined, "extracting");
-        // 분석을 백그라운드에서 실행하고 즉시 반환
-        (async () => { try {
-          // 텍스트 타입 문서: S3에서 텍스트 읽어서 분석
-          if (doc.fileType === "text") {
-            const signedUrl = await storageGetSignedUrl(doc.storageKey);
-            const res = await fetch(signedUrl);
-            if (!res.ok) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "텍스트 파일을 불러올 수 없습니다." });
-            const text = await res.text();
-            await updateDocumentAnalysis(input.documentId, "analyzing", undefined, undefined, "structuring");
-            const structureResult = await analyzeTextContent(text, doc.title, ctx.user.id);
-            const { detectedLanguage, ...structure } = structureResult;
-            if (detectedLanguage) {
-              const db2 = await getDb();
-              if (db2) await db2.update(documents).set({ sourceLanguage: detectedLanguage }).where(eq(documents.id, input.documentId));
-            }
-            await updateDocumentAnalysis(input.documentId, "done", structure, undefined, "done");
-            return { success: true, structure, detectedLanguage };
-          }
-          const actualKey = doc.storageUrl.replace(/^\/r2-storage\//, "").replace(/^\/manus-storage\//, "");
-          if (process.env.NODE_ENV !== "production") console.log("[ANALYZE] storageUrl:", doc.storageUrl, "=> actualKey:", actualKey);
-          const signedUrl = await storageGetSignedUrl(actualKey);
-          if (process.env.NODE_ENV !== "production") console.log("[ANALYZE] signedUrl:", signedUrl.slice(0, 100));
-          const mimeForAnalysis = doc.fileType === "pdf" ? "application/pdf" : doc.fileType === "doc" ? "application/msword" : doc.fileType === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : doc.fileType === "ppt" ? "application/vnd.ms-powerpoint" : doc.fileType === "pptx" ? "application/vnd.openxmlformats-officedocument.presentationml.presentation" : "application/pdf";
-          // 단계 2: structuring (AI 구조 분석 중)
-          await updateDocumentAnalysis(input.documentId, "analyzing", undefined, undefined, "structuring");
-          const structureResult = await analyzeDocumentStructure(signedUrl, doc.title, mimeForAnalysis, ctx.user.id);
-          const { detectedLanguage, ...structure } = structureResult;
-          // 원문 언어 저장
-          if (detectedLanguage) {
-            const db2 = await getDb();
-            if (db2) {
-              await db2.update(documents).set({ sourceLanguage: detectedLanguage }).where(eq(documents.id, input.documentId));
-            }
-          }
-          await updateDocumentAnalysis(input.documentId, "done", structure, undefined, "done");
+        const { mode } = await beginDocumentAnalysis(doc, ctx.user.id);
+        return { success: true, mode };
+      }),
+
+    // 구조 분석 한 단계 실행 (화면이 완료될 때까지 이어서 호출)
+    analyzeStep: protectedProcedure
+      .input(z.object({ documentId: z.number() }))
+      .mutation(async ({ ctx, input }): Promise<StepResult> => {
+        const doc = await getDocumentById(input.documentId);
+        if (!doc || doc.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "문서를 찾을 수 없습니다." });
+
+        let result: StepResult;
+        try {
+          result = await runAnalysisStep(makeAnalysisDeps(ctx.user.id), input.documentId);
         } catch (e) {
-          const errMsg = e instanceof Error ? e.message : String(e);
-          await updateDocumentAnalysis(input.documentId, "error", undefined, undefined, "error", errMsg);
+          // 저장소 오류 등 예상치 못한 실패: 화면이 잠시 후 다시 시도하도록 busy로 응답
+          console.error("[ANALYZE] analyzeStep 실패:", e);
+          return { status: "busy" };
         }
-        })();
-        return { success: true };
+
+        // 단계 작업이 없는데 오래 "분석 중"이면 예전 방식 분석이 끊긴 것 → 재시도할 수 있게 오류로 전환
+        if (result.status === "none" && doc.analysisStatus === "analyzing") {
+          const updatedAt = doc.updatedAt instanceof Date ? doc.updatedAt.getTime() : new Date(doc.updatedAt as any).getTime();
+          if (Number.isFinite(updatedAt) && Date.now() - updatedAt > STALE_LEGACY_ANALYSIS_MS) {
+            const message = "분석이 중간에 중단되었습니다. '분석 재시도'를 눌러 주세요.";
+            await updateDocumentAnalysis(input.documentId, "error", undefined, undefined, "error", message);
+            return { status: "error", error: message };
+          }
+        }
+        return result;
       }),
     // 문서 목록 조회 (단독 문서만)
     list: protectedProcedure.query(async ({ ctx }) => {
@@ -1813,40 +1937,8 @@ Return ONLY valid JSON matching the schema exactly.`;
           analysisStep: "extracting",
           structure: null,
         }).where(eq(documents.id, input.documentId));
-        // 분석을 백그라운드에서 실행하고 즉시 반환 (Vercel 타임아웃 방지)
-        (async () => { try {
-          if (doc.fileType === "text") {
-            const signedUrl = await storageGetSignedUrl(doc.storageKey);
-            const res = await fetch(signedUrl);
-            if (!res.ok) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "텍스트 파일을 불러올 수 없습니다." });
-            const text = await res.text();
-            await updateDocumentAnalysis(input.documentId, "analyzing", undefined, undefined, "structuring");
-            const structureResult = await analyzeTextContent(text, doc.title, ctx.user.id);
-            const { detectedLanguage, ...structure } = structureResult;
-            if (detectedLanguage) {
-              const db3 = await getDb();
-              if (db3) await db3.update(documents).set({ sourceLanguage: detectedLanguage }).where(eq(documents.id, input.documentId));
-            }
-            await updateDocumentAnalysis(input.documentId, "done", structure, undefined, "done");
-            return;
-          }
-          const actualKey = doc.storageUrl.replace(/^\/r2-storage\//, "").replace(/^\/manus-storage\//, "");
-          const signedUrl = await storageGetSignedUrl(actualKey);
-          const mimeForAnalysis = doc.fileType === "pdf" ? "application/pdf" : doc.fileType === "doc" ? "application/msword" : doc.fileType === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : doc.fileType === "ppt" ? "application/vnd.ms-powerpoint" : doc.fileType === "pptx" ? "application/vnd.openxmlformats-officedocument.presentationml.presentation" : "application/pdf";
-          await updateDocumentAnalysis(input.documentId, "analyzing", undefined, undefined, "structuring");
-          const structureResult = await analyzeDocumentStructure(signedUrl, doc.title, mimeForAnalysis, ctx.user.id);
-          const { detectedLanguage, ...structure } = structureResult;
-          if (detectedLanguage) {
-            const dbLang = await getDb();
-            if (dbLang) await dbLang.update(documents).set({ sourceLanguage: detectedLanguage }).where(eq(documents.id, input.documentId));
-          }
-          await updateDocumentAnalysis(input.documentId, "done", structure, undefined, "done");
-        } catch (e) {
-          const errMsg = e instanceof Error ? e.message : String(e);
-          await updateDocumentAnalysis(input.documentId, "error", undefined, undefined, "error", errMsg);
-        }
-        })();
-        return { success: true };
+        const { mode } = await beginDocumentAnalysis(doc, ctx.user.id);
+        return { success: true, mode };
       }),
   }),
 

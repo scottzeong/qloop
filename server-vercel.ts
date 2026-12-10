@@ -5,6 +5,7 @@ import { appRouter } from "./server/routers";
 import { createContext } from "./server/_core/context";
 import { storageGetSignedUrl } from "./server/storage";
 import { sdk } from "./server/_core/sdk";
+import { ensureStartupMigrations } from "./server/db";
 
 const app = express();
 app.use(express.json({ limit: "50mb" }));
@@ -12,6 +13,12 @@ app.use(express.urlencoded({ limit: "50mb", extended: true }));
 
 app.get("/api/health", (_req: Request, res: Response) => {
   res.json({ ok: true, ts: Date.now() });
+});
+
+// 운영(Vercel)에서도 새 테이블이 자동으로 생기도록 인스턴스당 한 번 마이그레이션 실행
+app.use(async (_req: Request, _res: Response, next) => {
+  await ensureStartupMigrations();
+  next();
 });
 
 app.use("/api/trpc", createExpressMiddleware({ router: appRouter, createContext }));

@@ -9,6 +9,8 @@ import {
   float,
   boolean,
   tinyint,
+  bigint,
+  index,
 } from "drizzle-orm/mysql-core";
 
 export const users = mysqlTable("users", {
@@ -393,3 +395,36 @@ export const aiConnections = mysqlTable("aiConnections", {
 });
 export type AiConnection = typeof aiConnections.$inferSelect;
 export type InsertAiConnection = typeof aiConnections.$inferInsert;
+
+// ─── 문서 분석 단계 실행 (설계서 3.8 / 1a) ─────────────────────────────────────
+// documents 테이블은 건드리지 않고 별도 테이블로 둔다.
+// (시작 시 마이그레이션이 실패해도 기존 문서 조회가 깨지지 않도록)
+
+// 분석에 반영된 원문 청크 (학습목표·질문 근거용)
+export const documentChunks = mysqlTable(
+  "documentChunks",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    documentId: int("documentId").notNull(),
+    idx: int("idx").notNull(),
+    text: text("text").notNull(),
+    charStart: int("charStart").notNull(),
+    charEnd: int("charEnd").notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  (t) => ({ documentIdx: index("documentChunks_documentId_idx").on(t.documentId, t.idx) })
+);
+export type DocumentChunk = typeof documentChunks.$inferSelect;
+
+// 문서별 분석 작업 상태 (단계, 부분 결과, 리스, 시도 횟수)
+export const documentAnalysisJobs = mysqlTable("documentAnalysisJobs", {
+  documentId: int("documentId").primaryKey(),
+  phase: varchar("phase", { length: 32 }).notNull(),
+  partsJson: json("partsJson"),
+  metaJson: json("metaJson"),
+  attempts: int("attempts").default(0).notNull(),
+  leaseUntil: bigint("leaseUntil", { mode: "number" }),
+  lastError: text("lastError"),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+export type DocumentAnalysisJob = typeof documentAnalysisJobs.$inferSelect;

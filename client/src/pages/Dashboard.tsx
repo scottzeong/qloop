@@ -6,6 +6,8 @@ import { useRef, useState, useCallback } from "react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
 import AnalysisCoverageNotice from "@/components/AnalysisCoverageNotice";
+import { useAnalysisDriver } from "@/hooks/useAnalysisDriver";
+import { MAX_UPLOAD_BYTES, uploadTooLargeMessage } from "@shared/uploadLimits";
 import {
   FileText,
   Upload,
@@ -43,6 +45,12 @@ const ALLOWED_TYPES: Record<string, string> = {
 };
 
 const FILE_ACCEPT = ".pdf,.doc,.docx,.ppt,.pptx";
+
+/** 화면에 아무것도 그리지 않고, 해당 문서의 구조 분석을 끝까지 이어서 실행한다 */
+function AnalysisDriver({ documentId, onProgress }: { documentId: number; onProgress: () => void }) {
+  useAnalysisDriver(documentId, true, onProgress);
+  return null;
+}
 
 function FileTypeBadge({ fileType }: { fileType?: string }) {
   const colors: Record<string, string> = {
@@ -129,14 +137,8 @@ export default function Dashboard() {
         toast.error("PDF, DOC, DOCX, PPT, PPTX 파일만 업로드할 수 있습니다.");
         return;
       }
-      if (file.size > 20 * 1024 * 1024) {
-        const fileMB = (file.size / 1024 / 1024).toFixed(1);
-        const hint = file.type.includes("word") || file.name.endsWith(".docx") || file.name.endsWith(".doc")
-          ? " Word 파일은 [구성요소] → [그림 압축]으로 이미지를 줄이세요."
-          : file.type.includes("presentation") || file.name.endsWith(".pptx") || file.name.endsWith(".ppt")
-          ? " PPT 파일은 슬라이드 이미지를 150dpi 이하로 줄이세요."
-          : " 파일을 압축하거나 분할하여 업로드하세요.";
-        toast.error(`파일 크기 초과 (${fileMB}MB / 제한 20MB).${hint}`, { duration: 6000 });
+      if (file.size > MAX_UPLOAD_BYTES) {
+        toast.error(uploadTooLargeMessage(file.name, file.size, file.type), { duration: 8000 });
         return;
       }
 
@@ -647,6 +649,10 @@ export default function Dashboard() {
                             <div className="flex items-center gap-2 mb-0.5">
                               <p className="text-sm font-semibold text-[#0F0F0F]">{doc.title}</p>
                               <FileTypeBadge fileType={doc.fileType} />
+                              {/* 목록 화면에 있어도 분석이 계속 진행되도록 단계 실행 */}
+                              {doc.analysisStatus === "analyzing" && (
+                                <AnalysisDriver documentId={doc.id} onProgress={refetchDocs} />
+                              )}
                               {doc.analysisStatus === "done" && (
                                 <AnalysisCoverageNotice structure={(doc as any).structure} compact />
                               )}
