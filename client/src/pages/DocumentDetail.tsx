@@ -9,7 +9,7 @@ import ObjectivesProgress from "@/components/ObjectivesProgress";
 import { hasAnalysisStatusChanged } from "@shared/analysisStatus";
 import { MAX_UPLOAD_LABEL } from "@shared/uploadLimits";
 import { useAnalysisDriver } from "@/hooks/useAnalysisDriver";
-import { Trash2, Lock, RotateCcw, CheckCircle2, AlertCircle, Search, X, Brain, ChevronDown, ChevronUp, BookOpen, BarChart2, GitBranch, Network, Lightbulb, MessageSquare, ArrowRight } from "lucide-react";
+import { Trash2, Lock, RotateCcw, CheckCircle2, AlertCircle, Search, X, Brain, ChevronDown, ChevronUp, BookOpen, BarChart2, GitBranch, Network, Lightbulb, MessageSquare, ArrowRight, ChevronRight, FileText } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   AlertDialog,
@@ -47,9 +47,34 @@ const TAB_LABELS: Record<ViewTab, string> = {
 type TopicStatus = "completed" | "active" | "none";
 
 function TopicStatusBadge({ status }: { status: TopicStatus }) {
-  if (status === "completed") return <span className="flex-shrink-0 text-xs font-bold px-1.5 py-0.5 bg-red-600 text-white">완료</span>;
-  if (status === "active") return <span className="flex-shrink-0 text-xs font-bold px-1.5 py-0.5 bg-yellow-400 text-black">진행중</span>;
-  return <span className="flex-shrink-0 text-xs font-bold px-1.5 py-0.5 bg-gray-100 text-gray-400">미진행</span>;
+  if (status === "completed") return <span className="flex-shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--success-light)] text-[var(--success)]">완료</span>;
+  if (status === "active") return <span className="flex-shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--navy-light)] text-[var(--navy)]">진행중</span>;
+  return <span className="flex-shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--wash)] text-[var(--subtle)]">미진행</span>;
+}
+
+/** 토픽 진행 표시: 완료 = 채운 원(체크), 진행중 = 반 채운 원, 미진행 = 빈 원 */
+function TopicMarker({ status }: { status: TopicStatus }) {
+  if (status === "completed") {
+    return (
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-label="완료" className="flex-shrink-0">
+        <circle cx="9" cy="9" r="8" fill="var(--success)" />
+        <path d="M5.4 9.2l2.4 2.4 4.8-5" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (status === "active") {
+    return (
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-label="진행중" className="flex-shrink-0">
+        <circle cx="9" cy="9" r="7.25" fill="none" stroke="var(--navy)" strokeWidth="1.5" />
+        <path d="M9 1.75 A7.25 7.25 0 0 1 9 16.25 Z" fill="var(--navy)" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-label="미진행" className="flex-shrink-0">
+      <circle cx="9" cy="9" r="7.25" fill="none" stroke="var(--line-strong)" strokeWidth="1.5" />
+    </svg>
+  );
 }
 
 function TopicItem({
@@ -68,43 +93,42 @@ function TopicItem({
   const [expanded, setExpanded] = useState(depth < 1);
   const hasSubs = topic.subtopics && topic.subtopics.length > 0;
   const status: TopicStatus = topicProgress[topic.id] ?? "none";
-  // 완성도별 배경색: 미진행=흰색, 진행중=회색, 완료=dark gray
-  const bgClass = status === "completed" ? "bg-gray-500" : status === "active" ? "bg-gray-200" : "bg-white";
-  const textClass = status === "completed" ? "text-white" : "text-black";
-  const subTextClass = status === "completed" ? "text-white/70" : "text-black/50";
 
   return (
-    <div className={`border-l-2 border-black/10 ${depth > 0 ? "ml-5" : ""}`}>
-      <div className={`flex items-start gap-2 py-2 px-3 group transition-colors ${bgClass} hover:brightness-95`}>
-        {hasSubs ? (
-          <button
-            onClick={() => setExpanded(!expanded)}
-            className={`mt-0.5 w-4 h-4 flex-shrink-0 text-xs font-mono hover:opacity-80 ${status === "completed" ? "text-white/60" : "text-black/40"}`}
-          >
-            {expanded ? "▾" : "▸"}
-          </button>
-        ) : (
-          <span className="mt-1.5 w-4 flex-shrink-0 flex items-center justify-center">
-            <span className={`w-1.5 h-1.5 block ${status === "completed" ? "bg-white" : "bg-red-600"}`} />
-          </span>
-        )}
+    <div className={depth > 0 ? "ml-8 border-l border-[var(--line)]" : ""}>
+      <div className={`flex items-start gap-3.5 py-3.5 px-5 group transition-colors hover:bg-[var(--wash-2)] ${depth > 0 ? "pl-5" : ""}`}>
+        <div className="mt-0.5 flex items-center gap-1.5">
+          {hasSubs && (
+            <button
+              onClick={() => setExpanded(!expanded)}
+              className="w-4 h-4 flex items-center justify-center text-[var(--faint)] hover:text-[var(--ink)]"
+              aria-label={expanded ? "접기" : "펼치기"}
+            >
+              <ChevronRight size={14} className={`transition-transform ${expanded ? "rotate-90" : ""}`} />
+            </button>
+          )}
+          <TopicMarker status={status} />
+        </div>
         <div className="flex-1 min-w-0">
-          <p className={`text-sm font-bold leading-snug ${textClass}`}>{topic.title}</p>
+          <p className={`text-[15px] font-medium leading-snug ${status === "completed" ? "text-[var(--ink-soft)]" : "text-[var(--ink)]"}`}>
+            <span className="text-[var(--faint)] font-normal mr-2 tabular-nums">{topic.id}</span>
+            {topic.title}
+          </p>
           {topic.description && (
-            <p className={`text-xs mt-0.5 leading-relaxed ${subTextClass}`}>{topic.description}</p>
+            <p className="text-[13px] mt-1 leading-relaxed text-[var(--subtle)]">{topic.description}</p>
           )}
         </div>
         {!previewOnly && (status === "active" ? (
-          <span className="flex-shrink-0 text-xs font-bold uppercase tracking-widest px-2 py-0.5 text-gray-500 border border-gray-400">
+          <span className="flex-shrink-0 mt-0.5 text-xs font-medium px-3 py-1 rounded-full bg-[var(--navy-light)] text-[var(--navy)]">
             진행 중
           </span>
         ) : (
           <button
             onClick={() => onSelect(topic)}
-            className={`flex-shrink-0 text-xs font-bold uppercase tracking-widest px-2 py-0.5 transition-colors ${
+            className={`flex-shrink-0 mt-0.5 text-xs font-semibold px-3 py-1 rounded-full transition-colors ${
               status === "completed"
-                ? "text-white border border-white hover:bg-white hover:text-gray-700"
-                : "text-red-600 border border-red-600 hover:bg-red-600 hover:text-white"
+                ? "text-[var(--subtle)] border border-[var(--line-strong)] hover:border-[var(--ink-soft)] hover:text-[var(--ink)]"
+                : "text-[var(--navy)] border border-[var(--navy)]/40 hover:bg-[var(--navy)] hover:border-[var(--navy)] hover:text-white"
             }`}
           >
             {status === "completed" ? "다시 학습" : "학습 시작"}
@@ -137,26 +161,57 @@ function TreeView({
     (acc, ch) => acc + ch.topics.length + ch.topics.reduce((a, t) => a + (t.subtopics?.length ?? 0), 0),
     0
   );
+  const doneCount = Object.values(topicProgress).filter((v) => v === "completed").length;
 
   return (
-    <div className="space-y-4">
-      <p className="text-xs text-black/40 font-bold uppercase tracking-widest">
-        {structure.chapters.length}개 챕터 · {totalTopics}개 토픽 — 학습할 토픽을 선택하세요
-      </p>
-      {structure.chapters.map((ch) => (
-        <div key={ch.id} className="border border-black">
-          <div className="bg-black text-white px-4 py-2.5 flex items-center gap-3">
-            <span className="text-xs font-mono text-white/40">CH.{String(ch.order).padStart(2, "0")}</span>
-            <span className="font-bold text-sm tracking-wide uppercase">{ch.title}</span>
-            <span className="ml-auto text-xs text-white/40">{ch.topics.length}개 토픽</span>
+    <div className="space-y-6">
+      <div className="flex items-center justify-between gap-4 text-[13px] text-[var(--subtle)]">
+        <p>
+          {structure.chapters.length}개 챕터 · {totalTopics}개 토픽 — 학습할 토픽을 선택하세요
+        </p>
+        {!previewOnly && totalTopics > 0 && (
+          <div className="flex items-center gap-2.5">
+            <span>
+              <span className="text-[var(--ink)] font-semibold">{doneCount}</span> / {totalTopics} 완료
+            </span>
+            <span className="w-28 h-1.5 rounded-full bg-[var(--line)] overflow-hidden">
+              <span className="block h-full bg-[var(--success)] rounded-full" style={{ width: `${Math.min(100, (doneCount / totalTopics) * 100)}%` }} />
+            </span>
           </div>
-          <div className="divide-y divide-black/10">
-            {ch.topics.map((t) => (
-              <TopicItem key={t.id} topic={t} depth={0} onSelect={onSelectTopic} topicProgress={topicProgress} previewOnly={previewOnly} />
-            ))}
-          </div>
-        </div>
-      ))}
+        )}
+      </div>
+      {structure.chapters.map((ch) => {
+        const chDone = ch.topics.filter((t) => topicProgress[t.id] === "completed").length;
+        return (
+          <section key={ch.id} className="q-panel">
+            <header className="px-5 py-4 flex items-center gap-4 border-b border-[var(--line)] bg-[var(--wash-2)]">
+              <span className="flex-shrink-0 w-11 h-11 rounded-xl bg-[var(--navy)] text-white flex flex-col items-center justify-center leading-none shadow-[0_4px_12px_-4px_rgba(31,58,95,0.5)]">
+                  <span className="text-[8.5px] font-semibold tracking-[0.12em] opacity-70">CH.</span>
+                  <span className="text-[15px] font-bold mt-0.5 tabular-nums">{String(ch.order).padStart(2, "0")}</span>
+                </span>
+              <div className="min-w-0">
+                <h3 className="text-[17px] font-semibold text-[var(--ink)] leading-snug">{ch.title}</h3>
+              </div>
+              <div className="ml-auto flex-shrink-0 flex flex-col items-end gap-1.5">
+                <span className="text-xs text-[var(--subtle)] tabular-nums">
+                  {chDone > 0 && !previewOnly ? `${chDone}/` : ""}
+                  {ch.topics.length}개 토픽
+                </span>
+                {!previewOnly && ch.topics.length > 0 && (
+                  <span className="w-20 h-1 rounded-full bg-[var(--line)] overflow-hidden">
+                    <span className="block h-full bg-[var(--success)] rounded-full" style={{ width: `${(chDone / ch.topics.length) * 100}%` }} />
+                  </span>
+                )}
+              </div>
+            </header>
+            <div className="divide-y divide-[var(--line)]">
+              {ch.topics.map((t) => (
+                <TopicItem key={t.id} topic={t} depth={0} onSelect={onSelectTopic} topicProgress={topicProgress} previewOnly={previewOnly} />
+              ))}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }
@@ -261,7 +316,7 @@ function ConceptMapView({
     positions[n.id] = { x: cx + 330 * Math.cos(angle), y: cy + 330 * Math.sin(angle) };
   });
 
-  const nodeColor: Record<string, string> = { core: "#dc2626", sub: "#000000", related: "#6b7280" };
+  const nodeColor: Record<string, string> = { core: "var(--navy)", sub: "var(--ink-soft)", related: "var(--faint)" };
 
   const edgeSet = new Set<string>();
   const edges: Array<{ from: string; to: string }> = [];
@@ -284,18 +339,18 @@ function ConceptMapView({
   return (
     <div className="space-y-4">
       {/* 레전드 */}
-      <div className="flex gap-6 text-xs font-bold uppercase tracking-widest">
+      <div className="flex gap-6 text-xs font-semibold">
         {([["core", "핵심 개념"], ["sub", "하위 개념"], ["related", "연관 개념"]] as const).map(([type, label]) => (
           <span key={type} className="flex items-center gap-1.5">
-            <span className="w-3 h-3 inline-block" style={{ background: nodeColor[type] }} />
+            <span className="w-3 h-3 rounded-full inline-block" style={{ background: nodeColor[type] }} />
             {label}
           </span>
         ))}
-        <span className="ml-auto text-black/30">● 클릭하여 선택</span>
+        <span className="ml-auto text-[var(--faint)]">● 클릭하여 선택</span>
       </div>
 
       {/* SVG 개념맵 */}
-      <div className="border border-black overflow-auto bg-white">
+      <div className="rounded-lg border border-[var(--line-strong)] overflow-auto bg-card">
         <svg
           viewBox={`0 0 ${W} ${H}`}
           className="w-full"
@@ -310,7 +365,7 @@ function ConceptMapView({
               <line
                 key={`${e.from}-${e.to}`}
                 x1={from.x} y1={from.y} x2={to.x} y2={to.y}
-                stroke={isActive ? "#dc2626" : "#000"}
+                stroke={isActive ? "var(--navy)" : "var(--line-strong)"}
                 strokeWidth={isActive ? 2 : 0.8}
                 strokeOpacity={isActive ? 0.9 : 0.18}
               />
@@ -330,9 +385,9 @@ function ConceptMapView({
             // 노드 완성도 (topicProgress 역매핑)
             const nodeStatus = getNodeProgress(n.label, structure, topicProgress);
             // 완성도별 노드 배경색: 미진행=흰색, 진행중=연회색, 완료=dark gray
-            const nodeFillDefault = nodeStatus === "completed" ? "#6b7280" : nodeStatus === "active" ? "#e5e7eb" : "white";
-            const nodeStrokeDefault = nodeStatus === "completed" ? "#374151" : color;
-            const nodeTextDefault = nodeStatus === "completed" ? "white" : nodeStatus === "active" ? "#374151" : color;
+            const nodeFillDefault = nodeStatus === "completed" ? "var(--success-light)" : nodeStatus === "active" ? "var(--navy-light)" : "var(--surface)";
+            const nodeStrokeDefault = nodeStatus === "completed" ? "var(--success)" : color;
+            const nodeTextDefault = nodeStatus === "completed" ? "var(--success)" : nodeStatus === "active" ? "var(--navy)" : color;
             // 텍스트 래핑: 노드 지름에 따라 한 줄 최대 글자 수 조정
             const charsPerLine = n.type === "core" ? 6 : n.type === "sub" ? 5 : 4;
             const lines = wrapText(n.label, charsPerLine);
@@ -368,7 +423,7 @@ function ConceptMapView({
                     fontSize={fontSize}
                     fontWeight="bold"
                     fill={isSel || isConnected ? "white" : nodeTextDefault}
-                    style={{ userSelect: "none", fontFamily: "Helvetica Neue, Inter, Arial, sans-serif" }}
+                    style={{ userSelect: "none", fontFamily: "var(--font-sans)" }}
                   >
                     {line}
                   </text>
@@ -381,7 +436,7 @@ function ConceptMapView({
 
       {/* 선택된 노드 상세 패널 (클릭 후 고정, 다른 노드 선택 전까지 유지) */}
       {selectedNode ? (
-        <div className="border-l-4 border-red-600 pl-5 py-4 bg-black/[0.02] border border-black/10">
+        <div className="border-l-4 border-[var(--navy)] pl-5 py-4 bg-[var(--wash-2)] rounded-lg border border-[var(--line)]">
           <div className="flex items-start justify-between gap-4">
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 mb-2">
@@ -389,15 +444,15 @@ function ConceptMapView({
                   className="w-3 h-3 flex-shrink-0 inline-block"
                   style={{ background: nodeColor[selectedNode.type] }}
                 />
-                <p className="font-black text-base tracking-tight">{selectedNode.label}</p>
-                <span className="text-xs font-bold uppercase tracking-widest text-black/30 ml-1">
+                <p className="font-bold text-base tracking-tight">{selectedNode.label}</p>
+                <span className="text-xs font-semibold text-[var(--faint)] ml-1">
                   {selectedNode.type === "core" ? "핵심" : selectedNode.type === "sub" ? "하위" : "연관"}
                 </span>
               </div>
-              <p className="text-sm text-black/70 leading-relaxed">{selectedNode.description}</p>
+              <p className="text-sm text-[var(--subtle)] leading-relaxed">{selectedNode.description}</p>
               {selectedNode.connections.length > 0 && (
-                <p className="text-xs text-black/40 mt-2">
-                  <span className="font-bold uppercase tracking-widest">연결 </span>
+                <p className="text-xs text-[var(--faint)] mt-2">
+                  <span className="font-semibold">연결 </span>
                   {selectedNode.connections
                     .map((cid) => nodes.find((n) => n.id === cid)?.label)
                     .filter(Boolean)
@@ -419,7 +474,7 @@ function ConceptMapView({
                 const nodeStatus = getNodeProgress(selectedNode.label, structure, topicProgress);
                 if (nodeStatus === "active") {
                   return (
-                    <span className="text-xs font-bold uppercase tracking-widest text-gray-500 border border-gray-400 px-4 py-2 whitespace-nowrap text-center">
+                    <span className="text-xs font-semibold text-[var(--subtle)] rounded-lg border border-[var(--line-strong)] px-4 py-2 whitespace-nowrap text-center">
                       진행 중
                     </span>
                   );
@@ -429,14 +484,14 @@ function ConceptMapView({
                 return relatedTopic ? (
                   <button
                     onClick={() => onSelectTopic(relatedTopic)}
-                    className="text-xs font-bold uppercase tracking-widest text-white bg-red-600 border border-red-600 px-4 py-2 hover:bg-red-700 transition-colors whitespace-nowrap"
+                    className="text-xs font-semibold text-white bg-[var(--navy)] rounded-lg border border-[var(--navy)] px-4 py-2 hover:bg-[var(--navy-dark)] transition-colors whitespace-nowrap"
                   >
                     {btnLabel}
                   </button>
                 ) : (
                   <button
                     onClick={() => onStartFromNode(selectedNode.label, selectedNode.description)}
-                    className="text-xs font-bold uppercase tracking-widest text-white bg-red-600 border border-red-600 px-4 py-2 hover:bg-red-700 transition-colors whitespace-nowrap"
+                    className="text-xs font-semibold text-white bg-[var(--navy)] rounded-lg border border-[var(--navy)] px-4 py-2 hover:bg-[var(--navy-dark)] transition-colors whitespace-nowrap"
                   >
                     {btnLabel}
                   </button>
@@ -444,7 +499,7 @@ function ConceptMapView({
               })()}
               <button
                 onClick={() => setSelected(null)}
-                className="text-xs font-bold uppercase tracking-widest text-black/40 border border-black/20 px-4 py-2 hover:border-black hover:text-black transition-colors whitespace-nowrap"
+                className="text-xs font-semibold text-[var(--faint)] rounded-lg border border-[var(--line-strong)] px-4 py-2 hover:border-[var(--ink-soft)] hover:text-[var(--ink)] transition-colors whitespace-nowrap"
               >
                 닫기
               </button>
@@ -452,8 +507,8 @@ function ConceptMapView({
           </div>
         </div>
       ) : (
-        <div className="border border-dashed border-black/20 py-5 text-center">
-          <p className="text-sm text-black/30 font-bold uppercase tracking-widest">개념맵에서 원하는 노드를 클릭하세요</p>
+        <div className="rounded-lg border border-dashed border-[var(--line-strong)] py-5 text-center">
+          <p className="text-sm text-[var(--faint)] font-semibold">개념맵에서 원하는 노드를 클릭하세요</p>
         </div>
       )}
     </div>
@@ -482,9 +537,9 @@ function ConceptCardsView({
   const filtered = filter === "all" ? cards : cards.filter((c) => c.importance === filter);
   const importanceLabel: Record<string, string> = { high: "필수", medium: "중요", low: "참고" };
   const importanceStyle: Record<string, string> = {
-    high: "bg-red-600 text-white",
-    medium: "bg-black text-white",
-    low: "bg-black/15 text-black",
+    high: "bg-[var(--navy-light)] text-[var(--navy)]",
+    medium: "bg-[var(--wash)] text-[var(--ink-soft)]",
+    low: "bg-[var(--wash-2)] text-[var(--subtle)] border border-[var(--line)]",
   };
 
   return (
@@ -494,8 +549,8 @@ function ConceptCardsView({
           <button
             key={f}
             onClick={() => setFilter(f)}
-            className={`text-xs font-bold uppercase tracking-widest px-3 py-1 border transition-colors ${
-              filter === f ? "bg-black text-white border-black" : "border-black/30 hover:border-black"
+            className={`text-xs font-medium px-3 py-1.5 rounded-full border transition-colors ${
+              filter === f ? "bg-[var(--navy)] text-white border-[var(--navy)]" : "border-[var(--line-strong)] text-[var(--ink-soft)] hover:border-[var(--ink-soft)]"
             }`}
           >
             {f === "all" ? `전체 (${cards.length})` : `${importanceLabel[f]} (${cards.filter((c) => c.importance === f).length})`}
@@ -505,25 +560,25 @@ function ConceptCardsView({
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {filtered.map((card) => (
-          <div key={card.id} className="border border-black flex flex-col">
-            <div className="bg-black px-3 py-2.5 flex items-center justify-between gap-2">
-              <span className="font-bold text-white text-sm leading-tight">{card.term}</span>
-              <span className={`text-xs font-bold px-2 py-0.5 flex-shrink-0 ${importanceStyle[card.importance]}`}>
+          <div key={card.id} className="rounded-xl border border-[var(--line)] bg-card flex flex-col overflow-hidden">
+            <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2">
+              <span className="q-serif font-semibold text-[var(--ink)] text-base leading-tight">{card.term}</span>
+              <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full flex-shrink-0 ${importanceStyle[card.importance]}`}>
                 {importanceLabel[card.importance]}
               </span>
             </div>
-            <div className="p-3 flex-1 space-y-2.5">
-              <p className="text-xs leading-relaxed text-black/80">{card.definition}</p>
+            <div className="px-4 pb-4 flex-1 space-y-2.5">
+              <p className="text-[13px] leading-relaxed text-[var(--ink-soft)]">{card.definition}</p>
               {card.example && (
-                <div className="border-l-2 border-red-600 pl-2">
-                  <p className="text-xs text-black/40 font-bold uppercase tracking-wider mb-0.5">예시</p>
-                  <p className="text-xs text-black/70 leading-relaxed">{card.example}</p>
+                <div className="border-l-2 border-[var(--navy)] pl-2">
+                  <p className="text-xs text-[var(--faint)] font-semibold mb-0.5">예시</p>
+                  <p className="text-xs text-[var(--subtle)] leading-relaxed">{card.example}</p>
                 </div>
               )}
               {card.relatedTerms.length > 0 && (
-                <div className="flex flex-wrap gap-1 pt-1 border-t border-black/10">
+                <div className="flex flex-wrap gap-1 pt-1 border-t border-[var(--line)]">
                   {card.relatedTerms.map((t) => (
-                    <span key={t} className="text-xs border border-black/20 px-1.5 py-0.5 text-black/50">
+                    <span key={t} className="text-xs rounded-lg border border-[var(--line-strong)] px-1.5 py-0.5 text-[var(--faint)]">
                       {t}
                     </span>
                   ))}
@@ -542,14 +597,14 @@ function ConceptCardsView({
                 return relatedTopic ? (
                   <button
                     onClick={() => onSelectTopic(relatedTopic)}
-                    className="mt-1 w-full text-xs font-bold uppercase tracking-widest text-red-600 border border-red-600 py-1 hover:bg-red-600 hover:text-white transition-colors"
+                    className="mt-1 w-full text-xs font-semibold text-[var(--navy)] rounded-lg border border-[var(--navy)] py-1 hover:bg-[var(--navy)] hover:text-white transition-colors"
                   >
                     학습 시작
                   </button>
                 ) : (
                   <button
                     onClick={() => onStartFromNode(card.term, card.definition)}
-                    className="mt-1 w-full text-xs font-bold uppercase tracking-widest text-red-600 border border-red-600 py-1 hover:bg-red-600 hover:text-white transition-colors"
+                    className="mt-1 w-full text-xs font-semibold text-[var(--navy)] rounded-lg border border-[var(--navy)] py-1 hover:bg-[var(--navy)] hover:text-white transition-colors"
                   >
                     학습 시작
                   </button>
@@ -585,20 +640,20 @@ function TimelineView({
         {items.map((item, idx) => (
           <div key={item.id} className="flex group">
             <div className="w-[80px] flex-shrink-0 text-right pr-4 pt-3">
-              <span className="text-xs font-bold text-black/50 leading-tight block">{item.period}</span>
+              <span className="text-xs font-bold text-[var(--faint)] leading-tight block">{item.period}</span>
             </div>
             <div className="flex-shrink-0 w-[16px] flex flex-col items-center">
               <div
-                className={`w-3 h-3 border-2 mt-3.5 flex-shrink-0 transition-colors ${
-                  idx === 0 ? "bg-red-600 border-red-600" : "bg-white border-black group-hover:bg-black"
+                className={`w-3 h-3 rounded-lg border-2 mt-3.5 flex-shrink-0 transition-colors ${
+                  idx === 0 ? "bg-[var(--navy)] border-[var(--navy)]" : "bg-card border-[var(--line-strong)] group-hover:bg-[var(--ink)]"
                 }`}
               />
             </div>
             <div className="flex-1 pl-4 pb-8 pt-2">
-              <p className="font-bold text-sm text-black">{item.title}</p>
-              <p className="text-xs text-black/60 mt-1 leading-relaxed">{item.description}</p>
+              <p className="font-bold text-sm text-[var(--ink)]">{item.title}</p>
+              <p className="text-xs text-[var(--subtle)] mt-1 leading-relaxed">{item.description}</p>
               {item.significance && (
-                <p className="text-xs text-red-600 mt-1.5 font-medium">{item.significance}</p>
+                <p className="text-xs text-[var(--navy)] mt-1.5 font-medium">{item.significance}</p>
               )}
               {(() => {
                 const allTopics = structure.chapters.flatMap((ch) => [
@@ -613,7 +668,7 @@ function TimelineView({
                 return relatedTopic ? (
                   <button
                     onClick={() => onSelectTopic(relatedTopic)}
-                    className="mt-2 text-xs font-bold uppercase tracking-widest text-red-600 border border-red-600 px-2 py-0.5 hover:bg-red-600 hover:text-white transition-colors"
+                    className="mt-2 text-xs font-semibold text-[var(--navy)] rounded-lg border border-[var(--navy)] px-2 py-0.5 hover:bg-[var(--navy)] hover:text-white transition-colors"
                   >
                     관련 토픽 학습
                   </button>
@@ -645,21 +700,21 @@ function ComparisonView({
   return (
     <div className="space-y-8">
       {tables.map((table, ti) => (
-        <div key={ti} className="border border-black">
-          <div className="bg-black text-white px-4 py-2.5">
-            <span className="font-bold text-sm uppercase tracking-wide">{table.title}</span>
+        <div key={ti} className="rounded-lg border border-[var(--line-strong)]">
+          <div className="px-5 pt-4 pb-3 border-b border-[var(--line)]">
+            <span className="q-serif font-semibold text-base text-[var(--ink)]">{table.title}</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm border-collapse">
               <thead>
-                <tr className="border-b border-black">
-                  <th className="text-left px-4 py-2.5 font-bold text-xs uppercase tracking-widest bg-black/5 w-36">구분</th>
+                <tr className="border-b border-[var(--line-strong)]">
+                  <th className="text-left px-4 py-2.5 font-bold text-xs tracking-wide bg-[var(--wash)] w-36">구분</th>
                   {table.headers.map((h) => (
-                    <th key={h} className="text-left px-4 py-2.5 font-bold text-xs uppercase tracking-widest bg-black/5 border-l border-black/10">
+                    <th key={h} className="text-left px-4 py-2.5 font-bold text-xs tracking-wide bg-[var(--wash)] border-l border-[var(--line)]">
                       {h}
                     </th>
                   ))}
-                  <th className="text-left px-4 py-2.5 font-bold text-xs uppercase tracking-widest bg-black/5 border-l border-black/10 w-24">학습</th>
+                  <th className="text-left px-4 py-2.5 font-bold text-xs tracking-wide bg-[var(--wash)] border-l border-[var(--line)] w-24">학습</th>
                 </tr>
               </thead>
               <tbody>
@@ -674,18 +729,18 @@ function ComparisonView({
                       row.subject.toLowerCase().includes(t.title.toLowerCase())
                   );
                   return (
-                    <tr key={row.id} className={`border-b border-black/10 ${ri % 2 === 0 ? "" : "bg-black/[0.02]"}`}>
+                    <tr key={row.id} className={`border-b border-[var(--line)] ${ri % 2 === 0 ? "" : "bg-[var(--wash-2)]"}`}>
                       <td className="px-4 py-3 font-bold text-xs">{row.subject}</td>
                       {table.headers.map((h, hi) => (
-                        <td key={h} className="px-4 py-3 text-xs text-black/70 border-l border-black/10 leading-relaxed">
+                        <td key={h} className="px-4 py-3 text-xs text-[var(--subtle)] border-l border-[var(--line)] leading-relaxed">
                           {(row.values?.[hi]) ?? (row as unknown as Record<string, Record<string, string>>).attributes?.[h] ?? "—"}
                         </td>
                       ))}
-                      <td className="px-4 py-3 border-l border-black/10">
+                      <td className="px-4 py-3 border-l border-[var(--line)]">
                         {relatedTopic ? (
                           <button
                             onClick={() => onSelectTopic(relatedTopic)}
-                            className="text-xs font-bold uppercase tracking-widest text-red-600 border border-red-600 px-2 py-0.5 hover:bg-red-600 hover:text-white transition-colors whitespace-nowrap"
+                            className="text-xs font-semibold text-[var(--navy)] rounded-lg border border-[var(--navy)] px-2 py-0.5 hover:bg-[var(--navy)] hover:text-white transition-colors whitespace-nowrap"
                           >
                             학습
                           </button>
@@ -722,15 +777,15 @@ function LearningPathView({
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-black/40 font-bold uppercase tracking-widest">
+      <p className="text-xs text-[var(--faint)] font-semibold">
         {steps.length}단계
       </p>
       <div className="space-y-0">
         {steps.map((step, idx) => (
           <div key={step.id}>
-            <div className="border border-black group hover:border-red-600 transition-colors flex items-stretch">
-              <div className="w-14 bg-black text-white flex items-center justify-center flex-shrink-0 group-hover:bg-red-600 transition-colors">
-                <span className="font-bold text-lg">{String(step.order).padStart(2, "0")}</span>
+            <div className="rounded-xl border border-[var(--line)] bg-card group hover:border-[var(--line-strong)] hover:shadow-sm transition-all flex items-stretch overflow-hidden">
+              <div className="w-16 border-r border-[var(--line)] bg-[var(--wash-2)] flex items-center justify-center flex-shrink-0">
+                <span className="q-serif font-semibold text-xl text-[var(--navy)]">{step.order}</span>
               </div>
               <div className="flex-1 p-4">
                 {(() => {
@@ -740,19 +795,19 @@ function LearningPathView({
                     <div className="flex items-start justify-between gap-4">
                       <div>
                         <p className="font-bold text-sm">{step.title}</p>
-                        <p className="text-xs text-black/60 mt-1 leading-relaxed">{step.description}</p>
+                        <p className="text-xs text-[var(--subtle)] mt-1 leading-relaxed">{step.description}</p>
                         <div className="flex items-center gap-2 mt-2">
                           <TopicStatusBadge status={stepStatus} />
                         </div>
                       </div>
                       {!previewOnly && (stepStatus === "active" ? (
-                        <span className="flex-shrink-0 text-xs font-bold uppercase tracking-widest text-gray-500 border border-gray-400 px-3 py-1.5 whitespace-nowrap">
+                        <span className="flex-shrink-0 text-xs font-semibold text-[var(--subtle)] rounded-lg border border-[var(--line-strong)] px-3 py-1.5 whitespace-nowrap">
                           진행 중
                         </span>
                       ) : (
                         <button
                           onClick={() => onStartStep(step)}
-                          className="flex-shrink-0 text-xs font-bold uppercase tracking-widest text-red-600 border border-red-600 px-3 py-1.5 hover:bg-red-600 hover:text-white transition-colors whitespace-nowrap"
+                          className="flex-shrink-0 text-xs font-semibold text-[var(--navy)] rounded-lg border border-[var(--navy)] px-3 py-1.5 hover:bg-[var(--navy)] hover:text-white transition-colors whitespace-nowrap"
                         >
                           {stepStatus === "completed" ? "다시 학습" : "학습 시작"}
                         </button>
@@ -774,8 +829,8 @@ function LearningPathView({
 
 function EmptyState({ message }: { message: string }) {
   return (
-    <div className="border border-dashed border-black/20 py-16 text-center">
-      <p className="text-sm text-black/40">{message}</p>
+    <div className="rounded-lg border border-dashed border-[var(--line-strong)] py-16 text-center">
+      <p className="text-sm text-[var(--faint)]">{message}</p>
     </div>
   );
 }
@@ -824,19 +879,19 @@ function LanguageBadge({ doc, docId }: { doc: any; docId: number }) {
       <button
         onClick={() => setOpen((v) => !v)}
         title="학습 언어 설정"
-        className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border border-[#E5E5E3] bg-white hover:bg-[#F8F7F5] text-[#525252] transition-colors"
+        className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border border-[var(--line)] bg-card hover:bg-[var(--wash-2)] text-[var(--ink-soft)] transition-colors"
       >
         <span>{shortSrc}</span>
         {isForeign && (
           <>
-            <span className="text-[#D4D4D2]">→</span>
+            <span className="text-[var(--line-strong)]">→</span>
             <span>{shortLearn}</span>
           </>
         )}
       </button>
       {open && (
-        <div className="absolute right-0 top-full mt-1 bg-white border border-[#E5E5E3] rounded-xl shadow-lg z-50 min-w-[160px] overflow-hidden">
-          <p className="px-3 py-2 text-xs font-medium text-[#A3A3A3] border-b border-[#F0EFED]">
+        <div className="absolute right-0 top-full mt-1 bg-card border border-[var(--line)] rounded-xl shadow-lg z-50 min-w-[160px] overflow-hidden">
+          <p className="px-3 py-2 text-xs font-medium text-[var(--faint)] border-b border-[var(--wash)]">
             학습 언어 선택
           </p>
           {LEARNING_LANG_OPTIONS.map((opt) => (
@@ -844,8 +899,8 @@ function LanguageBadge({ doc, docId }: { doc: any; docId: number }) {
               key={opt.value}
               onClick={() => setLangMutation.mutate({ documentId: docId, learningLanguage: opt.value })}
               disabled={setLangMutation.isPending}
-              className={`w-full text-left px-3 py-2.5 text-xs font-medium hover:bg-[#F8F7F5] transition-colors border-b border-[#F0EFED] last:border-b-0 ${
-                learnLang === opt.value ? "text-[#5B5BD6] font-semibold" : "text-[#525252]"
+              className={`w-full text-left px-3 py-2.5 text-xs font-medium hover:bg-[var(--wash-2)] transition-colors border-b border-[var(--wash)] last:border-b-0 ${
+                learnLang === opt.value ? "text-[var(--navy)] font-semibold" : "text-[var(--ink-soft)]"
               }`}
             >
               {opt.label} {learnLang === opt.value && "✓"}
@@ -865,18 +920,18 @@ function AccordionCard({
 }: { title: string; icon: React.ReactNode; children: React.ReactNode; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="border border-[#E5E5E3] rounded-lg overflow-hidden">
+    <div className="border border-[var(--line)] rounded-lg overflow-hidden">
       <button
         onClick={() => setOpen(v => !v)}
-        className="w-full flex items-center justify-between px-5 py-3.5 bg-white hover:bg-[#F8F7F5] transition-colors text-left"
+        className="w-full flex items-center justify-between px-5 py-3.5 bg-card hover:bg-[var(--wash-2)] transition-colors text-left"
       >
         <div className="flex items-center gap-2.5">
-          <span className="text-[#5B5BD6]">{icon}</span>
+          <span className="text-[var(--navy)]">{icon}</span>
           <span className="font-bold text-sm">{title}</span>
         </div>
-        {open ? <ChevronUp size={14} className="text-black/40" /> : <ChevronDown size={14} className="text-black/40" />}
+        {open ? <ChevronUp size={14} className="text-[var(--faint)]" /> : <ChevronDown size={14} className="text-[var(--faint)]" />}
       </button>
-      {open && <div className="px-5 py-4 bg-[#FAFAFA] border-t border-[#E5E5E3] text-sm space-y-3">{children}</div>}
+      {open && <div className="px-5 py-4 bg-[var(--wash-2)] border-t border-[var(--line)] text-sm space-y-3">{children}</div>}
     </div>
   );
 }
@@ -886,7 +941,7 @@ function TagList({ items }: { items: string[] }) {
   return (
     <div className="flex flex-wrap gap-1.5">
       {items.map((item, i) => (
-        <span key={i} className="text-xs bg-[#5B5BD6]/10 text-[#5B5BD6] px-2.5 py-1 rounded-full font-medium">{item}</span>
+        <span key={i} className="text-xs bg-[var(--navy)]/10 text-[var(--navy)] px-2.5 py-1 rounded-full font-medium">{item}</span>
       ))}
     </div>
   );
@@ -897,8 +952,8 @@ function BulletList({ items }: { items: unknown[] }) {
   return (
     <ul className="space-y-1.5">
       {items.map((item, i) => (
-        <li key={i} className="flex gap-2 text-sm text-black/70">
-          <span className="text-[#5B5BD6] font-bold mt-0.5">·</span>
+        <li key={i} className="flex gap-2 text-sm text-[var(--subtle)]">
+          <span className="text-[var(--navy)] font-bold mt-0.5">·</span>
           <span>{typeof item === "string" ? item : JSON.stringify(item)}</span>
         </li>
       ))}
@@ -939,10 +994,10 @@ function ContextaResultPanel({
       {/* ── 헤더: 타이틀 + 서브타이틀 + 재분석 버튼 ── */}
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div className="flex items-start gap-2.5">
-          <Brain className="w-5 h-5 text-[#5B5BD6] mt-0.5 flex-shrink-0" />
+          <Brain className="w-5 h-5 text-[var(--navy)] mt-0.5 flex-shrink-0" />
           <div>
             <h2 className="font-bold text-lg leading-tight">자료 분석 결과</h2>
-            <p className="text-[11px] text-black/40 mt-0.5 leading-snug">
+            <p className="text-[11px] text-[var(--faint)] mt-0.5 leading-snug">
               6개의 자료분석으로 자료의 내용을 깊이 파악하세요 (학습 진행에는 영향을 주지 않습니다)
             </p>
           </div>
@@ -950,7 +1005,7 @@ function ContextaResultPanel({
         <button
           onClick={onRerunContexta}
           disabled={isRerunning}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[#E5E5E3] bg-white hover:bg-[#F8F7F5] text-[#525252] transition-colors flex-shrink-0 disabled:opacity-50"
+          className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--line)] bg-card hover:bg-[var(--wash-2)] text-[var(--ink-soft)] transition-colors flex-shrink-0 disabled:opacity-50"
         >
           <RotateCcw size={11} /> 자료 재분석
         </button>
@@ -958,8 +1013,8 @@ function ContextaResultPanel({
 
       {/* ── 핵심 요약 카드 (항상 상단 표시) ── */}
       {ca && (
-        <div className="bg-[#5B5BD6] text-white rounded-xl p-5 space-y-2.5">
-          <p className="text-xs font-bold uppercase tracking-widest opacity-70">핵심 요약</p>
+        <div className="bg-[var(--navy)] text-white rounded-xl p-5 space-y-2.5">
+          <p className="text-xs font-semibold opacity-70">핵심 요약</p>
           <p className="text-base font-bold leading-snug">{ca.one_sentence_summary as string}</p>
           <div className="flex flex-wrap gap-2 pt-0.5">
             {ca.difficulty_level && <span className="text-xs bg-white/20 px-2.5 py-1 rounded-full font-medium">{ca.difficulty_level as string}</span>}
@@ -970,14 +1025,14 @@ function ContextaResultPanel({
       )}
 
       {/* ── 탭 바 ── */}
-      <div className="border border-[#E5E5E3] rounded-xl overflow-hidden">
-        <div className="flex border-b border-[#E5E5E3] overflow-x-auto">
+      <div className="border border-[var(--line)] rounded-xl overflow-hidden">
+        <div className="flex border-b border-[var(--line)] overflow-x-auto">
 
           {/* ════ 자료분석 그룹 ════ */}
-          <div className="flex bg-[#F8F7F5]">
+          <div className="flex bg-[var(--wash-2)]">
             {/* 그룹 레이블 */}
-            <div className="flex items-center px-2.5 border-r border-[#E5E5E3]">
-              <div className="bg-black text-white text-[9px] font-black uppercase tracking-widest px-2 py-1 rounded whitespace-nowrap">자료분석</div>
+            <div className="flex items-center px-2.5 border-r border-[var(--line)]">
+              <div className="bg-[var(--ink)] text-white text-[9px] font-semibold px-2 py-1 rounded whitespace-nowrap">자료분석</div>
             </div>
             {tabs.map(tab => (
               <button
@@ -985,12 +1040,12 @@ function ContextaResultPanel({
                 onClick={() => setActiveTab(tab.key)}
                 className={`flex items-center gap-1.5 px-3.5 py-3 text-xs font-semibold whitespace-nowrap transition-colors border-b-2 -mb-px ${
                   activeTab === tab.key
-                    ? "border-[#5B5BD6] text-[#5B5BD6] bg-white"
-                    : "border-transparent text-black/45 hover:text-black/70 hover:bg-white/50"
+                    ? "border-[var(--navy)] text-[var(--navy)] bg-card"
+                    : "border-transparent text-[var(--faint)] hover:text-[var(--subtle)] hover:bg-white/50"
                 } ${!tab.data ? "opacity-30 cursor-not-allowed pointer-events-none" : ""}`}
                 disabled={!tab.data}
               >
-                <span className={activeTab === tab.key ? "text-[#5B5BD6]" : "text-black/35"}>{tab.icon}</span>
+                <span className={activeTab === tab.key ? "text-[var(--navy)]" : "text-[var(--faint)]"}>{tab.icon}</span>
                 {tab.label}
               </button>
             ))}
@@ -999,26 +1054,26 @@ function ContextaResultPanel({
         </div>
 
         {/* ── 탭 콘텐츠 ── */}
-        <div className="p-5 bg-white min-h-[260px]">
+        <div className="p-5 bg-card min-h-[260px]">
 
           {/* ① 내용 분석 */}
           {activeTab === "content" && ca && (
             <div className="space-y-4">
               {ca.core_claims && (
                 <div>
-                  <p className="text-xs font-bold text-black/40 uppercase tracking-wider mb-2">핵심 주장</p>
+                  <p className="text-xs font-semibold text-[var(--subtle)] mb-2">핵심 주장</p>
                   <BulletList items={ca.core_claims as unknown[]} />
                 </div>
               )}
               {ca.key_concepts && Array.isArray(ca.key_concepts) && ca.key_concepts.length > 0 && (
                 <div>
-                  <p className="text-xs font-bold text-black/40 uppercase tracking-wider mb-2">핵심 개념</p>
+                  <p className="text-xs font-semibold text-[var(--subtle)] mb-2">핵심 개념</p>
                   <div className="space-y-2">
                     {(ca.key_concepts as Array<{name:string;definition:string;importance:string}>).map((c, i) => (
-                      <div key={i} className="bg-[#FAFAFA] border border-[#E5E5E3] rounded-lg p-3">
+                      <div key={i} className="bg-[var(--wash-2)] border border-[var(--line)] rounded-lg p-3">
                         <p className="font-bold text-sm">{c.name}</p>
-                        <p className="text-xs text-black/60 mt-1">{c.definition}</p>
-                        {c.importance && <p className="text-xs text-[#5B5BD6] mt-1">{c.importance}</p>}
+                        <p className="text-xs text-[var(--subtle)] mt-1">{c.definition}</p>
+                        {c.importance && <p className="text-xs text-[var(--navy)] mt-1">{c.importance}</p>}
                       </div>
                     ))}
                   </div>
@@ -1026,7 +1081,7 @@ function ContextaResultPanel({
               )}
               {ca.important_facts && (
                 <div>
-                  <p className="text-xs font-bold text-black/40 uppercase tracking-wider mb-2">중요 사실</p>
+                  <p className="text-xs font-semibold text-[var(--subtle)] mb-2">중요 사실</p>
                   <BulletList items={ca.important_facts as unknown[]} />
                 </div>
               )}
@@ -1038,18 +1093,18 @@ function ContextaResultPanel({
             <div className="space-y-4">
               {sa.structure_type && (
                 <div>
-                  <p className="text-xs font-bold text-black/40 uppercase tracking-wider mb-2">구조 유형</p>
-                  <span className="text-sm font-semibold bg-[#5B5BD6]/10 text-[#5B5BD6] px-3 py-1.5 rounded-lg">{sa.structure_type as string}</span>
+                  <p className="text-xs font-semibold text-[var(--subtle)] mb-2">구조 유형</p>
+                  <span className="text-sm font-semibold bg-[var(--navy)]/10 text-[var(--navy)] px-3 py-1.5 rounded-lg">{sa.structure_type as string}</span>
                 </div>
               )}
               {sa.flow && Array.isArray(sa.flow) && (
                 <div>
-                  <p className="text-xs font-bold text-black/40 uppercase tracking-wider mb-2">전개 흐름</p>
+                  <p className="text-xs font-semibold text-[var(--subtle)] mb-2">전개 흐름</p>
                   <div className="flex flex-wrap gap-2 items-center">
                     {(sa.flow as string[]).map((f, i) => (
                       <div key={i} className="flex items-center gap-1">
-                        <span className="text-xs bg-[#FAFAFA] border border-[#E5E5E3] px-2.5 py-1.5 rounded-md">{f}</span>
-                        {i < (sa.flow as string[]).length - 1 && <ArrowRight size={10} className="text-black/30" />}
+                        <span className="text-xs bg-[var(--wash-2)] border border-[var(--line)] px-2.5 py-1.5 rounded-md">{f}</span>
+                        {i < (sa.flow as string[]).length - 1 && <ArrowRight size={10} className="text-[var(--faint)]" />}
                       </div>
                     ))}
                   </div>
@@ -1057,12 +1112,12 @@ function ContextaResultPanel({
               )}
               {sa.section_roles && Array.isArray(sa.section_roles) && (
                 <div>
-                  <p className="text-xs font-bold text-black/40 uppercase tracking-wider mb-2">섹션 역할</p>
+                  <p className="text-xs font-semibold text-[var(--subtle)] mb-2">섹션 역할</p>
                   <div className="space-y-2">
                     {(sa.section_roles as Array<{title:string;role:string;summary:string}>).slice(0, 5).map((s, i) => (
-                      <div key={i} className="flex gap-2.5 bg-[#FAFAFA] border border-[#E5E5E3] rounded-lg p-3">
-                        <span className="text-xs font-bold text-[#5B5BD6] bg-[#5B5BD6]/10 px-2 py-0.5 rounded h-fit mt-0.5 whitespace-nowrap">{s.role}</span>
-                        <div><p className="text-xs font-semibold">{s.title}</p><p className="text-xs text-black/50 mt-0.5">{s.summary}</p></div>
+                      <div key={i} className="flex gap-2.5 bg-[var(--wash-2)] border border-[var(--line)] rounded-lg p-3">
+                        <span className="text-xs font-bold text-[var(--navy)] bg-[var(--navy)]/10 px-2 py-0.5 rounded h-fit mt-0.5 whitespace-nowrap">{s.role}</span>
+                        <div><p className="text-xs font-semibold">{s.title}</p><p className="text-xs text-[var(--faint)] mt-0.5">{s.summary}</p></div>
                       </div>
                     ))}
                   </div>
@@ -1075,21 +1130,21 @@ function ContextaResultPanel({
           {activeTab === "logic" && la && (
             <div className="space-y-4">
               {la.overall_logic_summary && (
-                <p className="text-sm text-black/70 bg-[#FAFAFA] border border-[#E5E5E3] rounded-lg p-3">{la.overall_logic_summary as string}</p>
+                <p className="text-sm text-[var(--subtle)] bg-[var(--wash-2)] border border-[var(--line)] rounded-lg p-3">{la.overall_logic_summary as string}</p>
               )}
               {la.arguments && Array.isArray(la.arguments) && (
                 <div className="space-y-3">
                   {(la.arguments as Array<{claim:string;grounds:unknown[];weaknesses:unknown[];strength:string}>).map((arg, i) => (
-                    <div key={i} className="bg-[#FAFAFA] border border-[#E5E5E3] rounded-lg p-4 space-y-2">
+                    <div key={i} className="bg-[var(--wash-2)] border border-[var(--line)] rounded-lg p-4 space-y-2">
                       <div className="flex items-start gap-2">
                         <span className={`text-xs font-bold px-2 py-0.5 rounded whitespace-nowrap ${
-                          arg.strength === "strong" ? "bg-green-100 text-green-700" :
-                          arg.strength === "medium" ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700"
+                          arg.strength === "strong" ? "bg-[var(--success-light)] text-[var(--success)]" :
+                          arg.strength === "medium" ? "bg-[var(--warning-light)] text-[var(--warning)]" : "bg-[var(--danger-light)] text-[var(--danger)]"
                         }`}>{arg.strength === "strong" ? "강" : arg.strength === "medium" ? "중" : "약"}</span>
                         <p className="text-sm font-semibold">{arg.claim}</p>
                       </div>
-                      {arg.grounds && arg.grounds.length > 0 && <div><p className="text-xs text-black/40 mb-1">근거</p><BulletList items={arg.grounds} /></div>}
-                      {arg.weaknesses && arg.weaknesses.length > 0 && <div><p className="text-xs text-black/40 mb-1">약점</p><BulletList items={arg.weaknesses} /></div>}
+                      {arg.grounds && arg.grounds.length > 0 && <div><p className="text-xs text-[var(--faint)] mb-1">근거</p><BulletList items={arg.grounds} /></div>}
+                      {arg.weaknesses && arg.weaknesses.length > 0 && <div><p className="text-xs text-[var(--faint)] mb-1">약점</p><BulletList items={arg.weaknesses} /></div>}
                     </div>
                   ))}
                 </div>
@@ -1102,10 +1157,10 @@ function ContextaResultPanel({
             <div className="space-y-3">
               {cs.concepts && Array.isArray(cs.concepts) &&
                 (cs.concepts as Array<{name:string;definition:string;why_it_matters:string;examples:string[]}>).map((c, i) => (
-                  <div key={i} className="bg-[#FAFAFA] border border-[#E5E5E3] rounded-lg p-4 space-y-1.5">
+                  <div key={i} className="bg-[var(--wash-2)] border border-[var(--line)] rounded-lg p-4 space-y-1.5">
                     <p className="font-bold text-sm">{c.name}</p>
-                    <p className="text-xs text-black/70">{c.definition}</p>
-                    {c.why_it_matters && <p className="text-xs text-[#5B5BD6]">왜 중요한가: {c.why_it_matters}</p>}
+                    <p className="text-xs text-[var(--subtle)]">{c.definition}</p>
+                    {c.why_it_matters && <p className="text-xs text-[var(--navy)]">왜 중요한가: {c.why_it_matters}</p>}
                     {c.examples && c.examples.length > 0 && <TagList items={c.examples.slice(0, 3)} />}
                   </div>
                 ))
@@ -1117,16 +1172,16 @@ function ContextaResultPanel({
           {activeTab === "understanding" && us && (
             <div className="space-y-4">
               {us.plain_language_summary && (
-                <p className="text-sm text-black/70 bg-[#FAFAFA] border border-[#E5E5E3] rounded-lg p-4 leading-relaxed">{us.plain_language_summary as string}</p>
+                <p className="text-sm text-[var(--subtle)] bg-[var(--wash-2)] border border-[var(--line)] rounded-lg p-4 leading-relaxed">{us.plain_language_summary as string}</p>
               )}
               {us.learning_path && Array.isArray(us.learning_path) && (
                 <div>
-                  <p className="text-xs font-bold text-black/40 uppercase tracking-wider mb-2">권장 학습 순서</p>
+                  <p className="text-xs font-semibold text-[var(--subtle)] mb-2">권장 학습 순서</p>
                   <div className="space-y-2">
                     {(us.learning_path as Array<{step:number;title:string;explanation:string}>).map((s, i) => (
-                      <div key={i} className="flex gap-3 bg-[#FAFAFA] border border-[#E5E5E3] rounded-lg p-3">
-                        <span className="w-6 h-6 rounded-full bg-[#5B5BD6] text-white text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">{i + 1}</span>
-                        <div><p className="text-sm font-semibold">{s.title}</p><p className="text-xs text-black/60 mt-0.5">{s.explanation}</p></div>
+                      <div key={i} className="flex gap-3 bg-[var(--wash-2)] border border-[var(--line)] rounded-lg p-3">
+                        <span className="w-6 h-6 rounded-full bg-[var(--navy)] text-white text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">{i + 1}</span>
+                        <div><p className="text-sm font-semibold">{s.title}</p><p className="text-xs text-[var(--subtle)] mt-0.5">{s.explanation}</p></div>
                       </div>
                     ))}
                   </div>
@@ -1134,11 +1189,11 @@ function ContextaResultPanel({
               )}
               {us.check_questions && Array.isArray(us.check_questions) && (us.check_questions as string[]).length > 0 && (
                 <div>
-                  <p className="text-xs font-bold text-black/40 uppercase tracking-wider mb-2">이해 확인 질문</p>
+                  <p className="text-xs font-semibold text-[var(--subtle)] mb-2">이해 확인 질문</p>
                   <div className="space-y-1.5">
                     {(us.check_questions as string[]).map((q, i) => (
-                      <div key={i} className="bg-[#FAFAFA] border border-[#E5E5E3] rounded-lg px-3.5 py-2.5 text-sm text-black/70 flex gap-2">
-                        <span className="text-[#5B5BD6] font-bold">Q{i + 1}.</span><span>{q}</span>
+                      <div key={i} className="bg-[var(--wash-2)] border border-[var(--line)] rounded-lg px-3.5 py-2.5 text-sm text-[var(--subtle)] flex gap-2">
+                        <span className="text-[var(--navy)] font-bold">Q{i + 1}.</span><span>{q}</span>
                       </div>
                     ))}
                   </div>
@@ -1151,33 +1206,33 @@ function ContextaResultPanel({
           {activeTab === "critical" && ct && (
             <div className="space-y-4">
               <div className="flex items-center gap-3">
-                <span className="text-xs font-bold uppercase tracking-wider text-black/40">신뢰도</span>
+                <span className="text-xs font-semibold text-[var(--faint)]">신뢰도</span>
                 <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${
-                  ct.reliability_score === "높음" ? "bg-green-100 text-green-700" :
-                  ct.reliability_score === "보통" ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700"
+                  ct.reliability_score === "높음" ? "bg-[var(--success-light)] text-[var(--success)]" :
+                  ct.reliability_score === "보통" ? "bg-[var(--warning-light)] text-[var(--warning)]" : "bg-[var(--danger-light)] text-[var(--danger)]"
                 }`}>{ct.reliability_score as string}</span>
-                {ct.reliability_reason && <span className="text-xs text-black/50">{ct.reliability_reason as string}</span>}
+                {ct.reliability_reason && <span className="text-xs text-[var(--faint)]">{ct.reliability_reason as string}</span>}
               </div>
               {ct.overall_assessment && (
-                <p className="text-sm text-black/70 bg-[#FAFAFA] border border-[#E5E5E3] rounded-lg p-3">{ct.overall_assessment as string}</p>
+                <p className="text-sm text-[var(--subtle)] bg-[var(--wash-2)] border border-[var(--line)] rounded-lg p-3">{ct.overall_assessment as string}</p>
               )}
               <div className="grid grid-cols-2 gap-3">
                 {ct.strengths && (ct.strengths as string[]).length > 0 && (
-                  <div className="bg-green-50 border border-green-200 rounded-lg p-3">
-                    <p className="text-xs font-bold text-green-700 mb-2">강점</p>
+                  <div className="bg-[var(--success-light)] border border-[var(--success)]/25 rounded-lg p-3">
+                    <p className="text-xs font-bold text-[var(--success)] mb-2">강점</p>
                     <BulletList items={(ct.strengths as unknown[]).slice(0, 3)} />
                   </div>
                 )}
                 {ct.weaknesses && (ct.weaknesses as string[]).length > 0 && (
-                  <div className="bg-red-50 border border-red-200 rounded-lg p-3">
-                    <p className="text-xs font-bold text-red-700 mb-2">약점</p>
+                  <div className="bg-[var(--danger-light)] border border-[var(--danger)]/25 rounded-lg p-3">
+                    <p className="text-xs font-bold text-[var(--danger)] mb-2">약점</p>
                     <BulletList items={(ct.weaknesses as unknown[]).slice(0, 3)} />
                   </div>
                 )}
               </div>
               {ct.unanswered_questions && Array.isArray(ct.unanswered_questions) && (ct.unanswered_questions as string[]).length > 0 && (
                 <div>
-                  <p className="text-xs font-bold text-black/40 uppercase tracking-wider mb-2">미답 질문</p>
+                  <p className="text-xs font-semibold text-[var(--subtle)] mb-2">미답 질문</p>
                   <BulletList items={(ct.unanswered_questions as unknown[]).slice(0, 4)} />
                 </div>
               )}
@@ -1206,10 +1261,10 @@ function OpenQloopToggle({ documentId }: { documentId: number }) {
       onClick={() => setOpenQloop.mutate({ documentId, enabled: !enabled })}
       disabled={setOpenQloop.isPending}
       title={enabled ? "Open QLoop 비활성화: 인터넷 검색 기반 확장 학습 모드 끄기" : "Open QLoop 활성화: 인터넷 검색 기반 확장 학습 모드 켜기"}
-      className={`text-xs font-bold uppercase tracking-widest px-3 py-1.5 border transition-colors ${
+      className={`text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors ${
         enabled
-          ? "bg-black text-white border-black hover:bg-black/80"
-          : "border-black/30 text-black/50 hover:border-black hover:text-black"
+          ? "bg-[var(--navy)] text-white border-[var(--line-strong)] hover:bg-[var(--navy-dark)]"
+          : "border-[var(--line-strong)] text-[var(--faint)] hover:border-[var(--ink-soft)] hover:text-[var(--ink)]"
       }`}
     >
       Open QLoop {enabled ? "ON" : "OFF"}
@@ -1411,10 +1466,10 @@ export default function DocumentDetail() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#EDECEA] flex items-center justify-center">
+      <div className="min-h-screen bg-[var(--paper)] flex items-center justify-center">
         <div className="text-center space-y-3">
-          <div className="w-8 h-8 border-2 border-black border-t-transparent animate-spin mx-auto" />
-          <p className="text-xs font-bold uppercase tracking-widest text-black/40">로딩 중</p>
+          <div className="w-8 h-8 rounded-lg border-2 border-[var(--line-strong)] border-t-transparent animate-spin mx-auto" />
+          <p className="text-xs font-semibold text-[var(--faint)]">로딩 중</p>
         </div>
       </div>
     );
@@ -1422,10 +1477,10 @@ export default function DocumentDetail() {
 
   if (!doc) {
     return (
-      <div className="min-h-screen bg-[#EDECEA] flex items-center justify-center">
+      <div className="min-h-screen bg-[var(--paper)] flex items-center justify-center">
         <div className="text-center space-y-4">
           <p className="font-bold">문서를 찾을 수 없습니다.</p>
-          <button onClick={() => navigate("/dashboard")} className="text-xs font-bold uppercase tracking-widest border border-black px-4 py-2 hover:bg-black hover:text-white transition-colors">
+          <button onClick={() => navigate("/dashboard")} className="text-xs font-semibold rounded-lg border border-[var(--line-strong)] px-4 py-2 hover:bg-[var(--ink)] hover:text-white transition-colors">
             대시보드로
           </button>
         </div>
@@ -1444,17 +1499,17 @@ export default function DocumentDetail() {
   if (structure?.learningPath && structure.learningPath.length > 0) availableTabs.push("path");
 
   return (
-    <div className="min-h-screen bg-[#EDECEA] flex flex-col">
+    <div className="min-h-screen bg-[var(--paper)] flex flex-col">
       <PageHeader title={doc.title} />
 
       {/* Document control sub-bar */}
-      <div className="sticky top-14 z-40 bg-white border-b border-[#E5E5E3]">
-        <div className="max-w-7xl mx-auto px-6 h-10 flex items-center justify-between gap-4">
+      <div className="sticky top-16 z-40 bg-[var(--paper)]/92 backdrop-blur-md border-b border-[var(--line)]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-11 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2">
             {(doc as any).structureLocked === 1 && (
-              <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#F0EFED]">
-                <Lock size={10} className="text-[#737373]" />
-                <span className="text-xs font-medium text-[#737373]">
+              <div className="hidden sm:flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--wash)] whitespace-nowrap">
+                <Lock size={10} className="text-[var(--subtle)]" />
+                <span className="text-xs font-medium text-[var(--subtle)]">
                   {(doc as any).selectedStructure === 'tree' ? '목차 트리' : (doc as any).selectedStructure === 'conceptMap' ? '개념 맵' : '학습 경로'} 고정
                 </span>
               </div>
@@ -1473,9 +1528,9 @@ export default function DocumentDetail() {
                   }
                 }}
                 disabled={reanalyzeMutation.isPending}
-                className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border border-[#E5E5E3] bg-white hover:bg-[#F8F7F5] text-[#525252] transition-colors disabled:opacity-50"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap rounded-full border border-[var(--line-strong)] bg-[var(--surface)] hover:border-[var(--faint)] hover:text-[var(--ink)] text-[var(--ink-soft)] transition-colors disabled:opacity-50"
               >
-                <RotateCcw size={11} /> 학습구조 재분석
+                <RotateCcw size={11} /> <span className="hidden sm:inline">학습구조 </span>재분석
               </button>
             )}
             {/* ⑦ 원문 보기 버튼 */}
@@ -1485,7 +1540,7 @@ export default function DocumentDetail() {
                   setShowPdfViewer(true);
                   await refetchViewUrl();
                 }}
-                className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border border-[#E5E5E3] bg-white hover:bg-[#F8F7F5] text-[#525252] transition-colors"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap rounded-full border border-[var(--line-strong)] bg-[var(--surface)] hover:border-[var(--faint)] hover:text-[var(--ink)] text-[var(--ink-soft)] transition-colors"
                 title="원문 미리보기"
               >
                 <Search size={11} /> 원문 보기
@@ -1493,7 +1548,7 @@ export default function DocumentDetail() {
             )}
             <button
               onClick={() => setShowDeleteConfirm(true)}
-              className="p-1.5 rounded-lg text-[#A3A3A3] hover:text-red-500 hover:bg-red-50 transition-colors"
+              className="p-1.5 rounded-lg text-[var(--faint)] hover:text-[var(--danger)] hover:bg-[var(--danger-light)] transition-colors"
               title="문서 삭제"
             >
               <Trash2 size={13} />
@@ -1515,7 +1570,7 @@ export default function DocumentDetail() {
             <AlertDialogTitle>학습자료 삭제</AlertDialogTitle>
             <AlertDialogDescription>
               <strong>"{doc.title}"</strong>을(를) 삭제하시겠습니까?<br />
-              <span className="text-red-600 font-medium">관련 학습이력도 모두 함께 삭제됩니다.</span>
+              <span className="text-[var(--danger)] font-medium">관련 학습이력도 모두 함께 삭제됩니다.</span>
               <br />이 작업은 되돌릴 수 없습니다.
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -1531,7 +1586,7 @@ export default function DocumentDetail() {
                   toast.error("삭제에 실패했습니다.");
                 }
               }}
-              className="bg-red-600 hover:bg-red-700 text-white"
+              className="bg-[var(--danger)] hover:bg-[#8A2F23] text-white"
             >
               삭제
             </AlertDialogAction>
@@ -1558,7 +1613,7 @@ export default function DocumentDetail() {
                 if (resumeSessionId) navigate(`/sessions/${resumeSessionId}`);
                 setShowResumeDialog(false);
               }}
-              className="bg-black text-white hover:bg-black/80"
+              className="bg-[var(--navy)] text-white hover:bg-[var(--navy-dark)]"
             >
               이어서 학습하기
             </AlertDialogAction>
@@ -1569,7 +1624,7 @@ export default function DocumentDetail() {
       {/* ⑦ PDF 미리보기 모달 */}
       <Dialog open={showPdfViewer} onOpenChange={setShowPdfViewer}>
         <DialogContent className="max-w-5xl w-full h-[85vh] flex flex-col p-0 gap-0">
-          <DialogHeader className="px-5 py-3 border-b border-[#E5E5E3] flex-shrink-0">
+          <DialogHeader className="px-5 py-3 border-b border-[var(--line)] flex-shrink-0">
             <DialogTitle className="text-sm font-bold">{doc?.title} — 원문 보기</DialogTitle>
           </DialogHeader>
           <div className="flex-1 overflow-hidden">
@@ -1581,12 +1636,12 @@ export default function DocumentDetail() {
                   title="문서 미리보기"
                 />
               ) : (
-                <div className="flex flex-col items-center justify-center h-full gap-4 text-sm text-[#737373]">
+                <div className="flex flex-col items-center justify-center h-full gap-4 text-sm text-[var(--subtle)]">
                   <p>이 파일 형식({doc?.fileType?.toUpperCase()})은 브라우저 미리보기를 지원하지 않습니다.</p>
                   <a
                     href={viewUrlData.url}
                     download
-                    className="px-4 py-2 bg-black text-white text-xs font-bold uppercase tracking-widest hover:bg-black/80"
+                    className="px-4 py-2 bg-[var(--navy)] text-white text-xs font-semibold hover:bg-[var(--navy-dark)]"
                   >
                     파일 다운로드
                   </a>
@@ -1594,33 +1649,42 @@ export default function DocumentDetail() {
               )
             ) : (
               <div className="flex items-center justify-center h-full gap-3">
-                <div className="w-3 h-3 rounded-full animate-pulse bg-[#5B5BD6]" />
-                <span className="text-sm text-[#737373]">파일 로딩 중...</span>
+                <div className="w-3 h-3 rounded-full animate-pulse bg-[var(--navy)]" />
+                <span className="text-sm text-[var(--subtle)]">파일 로딩 중...</span>
               </div>
             )}
           </div>
         </DialogContent>
       </Dialog>
 
-      <main className="flex-1 max-w-7xl mx-auto px-8 py-10 w-full">
+      <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16 w-full">
+        {/* 자료 머리말 */}
+        <header className="mb-10">
+          <p className="q-eyebrow mb-2 flex items-center gap-2">
+            <span>{(doc.fileType ?? "").toUpperCase()}</span>
+            <span className="text-[var(--line-strong)]">·</span>
+            <span>{new Date(doc.createdAt).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" })}</span>
+          </p>
+          <h1 className="q-page-title text-[2rem] max-w-4xl">{doc.title}</h1>
+        </header>
 
         {/* ══ 학습 구조 분석 (QLOOP) — 업로드 시 자동 실행, 자료 분석(CONTEXTA)과 독립 ══ */}
 
         {/* 학습 구조 분석 전 (그룹에 올린 문서 등 자동 분석이 실행되지 않은 경우) */}
         {doc.analysisStatus === "pending" && !isAnalyzing && (
-          <div className="border border-black p-8 text-center space-y-4 mb-8">
-            <div className="flex items-center justify-center gap-2">
-              <GitBranch className="w-6 h-6 text-black" />
-              <p className="font-bold text-xl">학습 구조 분석</p>
+          <div className="q-panel p-10 text-center space-y-4 mb-8">
+            <div className="flex flex-col items-center gap-3">
+              <span className="w-12 h-12 rounded-full border border-[var(--line-strong)] flex items-center justify-center"><GitBranch className="w-5 h-5 text-[var(--navy)]" /></span>
+              <h2 className="text-xl font-semibold">학습 구조 분석</h2>
             </div>
-            <p className="text-sm text-black/50 max-w-lg mx-auto leading-relaxed">
+            <p className="text-sm text-[var(--faint)] max-w-lg mx-auto leading-relaxed">
               자료에서 목차 트리 · 개념 맵 · 학습 경로를 추출합니다.<br />
               분석이 끝나면 바로 학습 구조를 선택해 학습을 시작할 수 있습니다.
             </p>
             <button
               onClick={() => analyzeMutation.mutate({ documentId: docId })}
               disabled={analyzeMutation.isPending}
-              className="bg-black text-white font-bold uppercase tracking-widest px-8 py-3 hover:bg-black/80 transition-colors text-sm disabled:opacity-50"
+              className="bg-[var(--navy)] text-white font-semibold px-7 py-3 rounded-lg hover:bg-[var(--navy-dark)] transition-colors text-sm disabled:opacity-50"
             >
               학습 구조 분석 시작
             </button>
@@ -1641,54 +1705,54 @@ export default function DocumentDetail() {
           const currentIdx = steps.findIndex(s => s.key === step);
           const activeIdx = currentIdx >= 0 ? currentIdx : 1;
           return (
-            <div className="border border-black p-12 text-center space-y-6">
-              <div className="w-8 h-8 border-2 border-black border-t-transparent animate-spin mx-auto" />
-              <p className="font-bold text-lg">AI가 문서를 분석하고 있습니다</p>
+            <div className="q-panel px-8 py-14 text-center space-y-7">
+              <div className="w-9 h-9 border-2 border-[var(--navy)] border-t-transparent rounded-full animate-spin mx-auto" />
+              <h2 className="text-xl font-semibold">AI가 문서를 분석하고 있습니다</h2>
               <div className="flex items-center justify-center gap-0 max-w-2xl mx-auto">
                 {steps.map((s, i) => (
                   <div key={s.key} className="flex items-center">
                     <div className="flex flex-col items-center gap-1">
                       <div className={`w-8 h-8 rounded-full border-2 flex items-center justify-center text-xs font-bold transition-all ${
-                        i < activeIdx ? "bg-black border-black text-white" :
-                        i === activeIdx ? "bg-red-600 border-red-600 text-white animate-pulse" :
-                        "bg-white border-gray-300 text-gray-400"
+                        i < activeIdx ? "bg-[var(--success)] border-[var(--success)] text-white" :
+                        i === activeIdx ? "bg-[var(--navy)] border-[var(--navy)] text-white animate-pulse" :
+                        "bg-card border-[var(--line-strong)] text-[var(--faint)]"
                       }`}>
                         {i < activeIdx ? "✓" : i + 1}
                       </div>
-                      <span className={`text-xs font-bold uppercase tracking-wider whitespace-nowrap ${
-                        i === activeIdx ? "text-red-600" : i < activeIdx ? "text-black" : "text-gray-400"
+                      <span className={`text-xs font-medium whitespace-nowrap ${
+                        i === activeIdx ? "text-[var(--navy)]" : i < activeIdx ? "text-[var(--ink)]" : "text-[var(--faint)]"
                       }`}>{s.label}</span>
                     </div>
                     {i < steps.length - 1 && (
-                      <div className={`w-12 h-0.5 mx-1 mb-5 ${i < activeIdx ? "bg-black" : "bg-gray-200"}`} />
+                      <div className={`w-12 h-px mx-2 mb-5 ${i < activeIdx ? "bg-[var(--success)]" : "bg-[var(--line-strong)]"}`} />
                     )}
                   </div>
                 ))}
               </div>
-              <p className="text-sm text-black/60">{steps[activeIdx]?.desc}</p>
+              <p className="text-sm text-[var(--subtle)]">{steps[activeIdx]?.desc}</p>
             </div>
           );
         })()}
 
         {/* 분석 오류 */}
         {doc.analysisStatus === "error" && !isAnalyzing && (
-          <div className="border border-red-600 p-6 space-y-4">
+          <div className="bg-card border border-[var(--danger)]/30 rounded-2xl p-7 space-y-4">
             <div className="flex items-start gap-3">
-              <AlertCircle className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" />
+              <AlertCircle className="w-5 h-5 text-[var(--danger)] flex-shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <p className="font-bold text-red-600">분석 중 오류가 발생했습니다.</p>
-                <p className="text-sm text-black/60">아래 안내를 확인하고 분석 재시도해 주세요.</p>
+                <p className="font-semibold text-[var(--danger)]">분석 중 오류가 발생했습니다.</p>
+                <p className="text-sm text-[var(--subtle)]">아래 안내를 확인하고 분석 재시도해 주세요.</p>
               </div>
             </div>
             {(doc as any).analysisError && (
-              <div className="bg-red-50 border border-red-300 p-3 rounded">
-                <p className="text-xs font-bold text-red-700 mb-1">오류 상세:</p>
-                <p className="text-xs text-red-600 font-mono break-all">{(doc as any).analysisError}</p>
+              <div className="bg-[var(--danger-light)] border border-[var(--danger)]/25 p-3 rounded-lg">
+                <p className="text-xs font-bold text-[var(--danger)] mb-1">오류 상세:</p>
+                <p className="text-xs text-[var(--danger)] font-mono break-all">{(doc as any).analysisError}</p>
               </div>
             )}
-            <div className="bg-red-50 border border-red-200 p-4 rounded space-y-2 text-sm">
-              <p className="font-bold text-red-700">파일 크기 또는 형식 문제일 수 있습니다:</p>
-              <ul className="space-y-1 text-red-600">
+            <div className="bg-[var(--danger-light)] border border-[var(--danger)]/25 p-4 rounded-lg space-y-2 text-sm">
+              <p className="font-bold text-[var(--danger)]">파일 크기 또는 형식 문제일 수 있습니다:</p>
+              <ul className="space-y-1 text-[var(--ink-soft)]">
                 <li>• <strong>Word (.docx)</strong>: 문서 내 이미지를 압축하세요. [구성요소] → [그림 압축]</li>
                 <li>• <strong>PPT (.pptx)</strong>: 슬라이드 이미지를 150dpi 이하로 줄이세요.</li>
                 <li>• <strong>PDF</strong>: 스캔 PDF는 텍스트 추출이 안 될 수 있습니다. 원본 파일로 저장하세요.</li>
@@ -1698,7 +1762,7 @@ export default function DocumentDetail() {
             <button
               onClick={() => analyzeMutation.mutate({ documentId: docId })}
               disabled={analyzeMutation.isPending}
-              className="flex items-center gap-2 bg-red-600 text-white text-xs font-bold uppercase tracking-widest px-4 py-2 hover:bg-red-700 transition-colors disabled:opacity-50"
+              className="flex items-center gap-2 bg-[var(--navy)] text-white text-sm font-semibold px-5 py-2.5 rounded-lg hover:bg-[var(--navy-dark)] transition-colors disabled:opacity-50"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               분석 재시도
@@ -1744,15 +1808,12 @@ export default function DocumentDetail() {
           ];
 
           return (
-            <div className="space-y-0 border-2 border-red-600">
-              <div className="px-8 py-5 border-b-2 border-red-600 flex items-center gap-4">
-                <div className="w-4 h-4 bg-red-600 flex-shrink-0" />
-                <div className="flex-1">
-                  <p className="font-black text-lg uppercase tracking-widest">학습 구조 선택</p>
-                  <p className="text-sm text-black/50 mt-0.5">각 구조를 클릭해 미리본 후, 원하는 구조를 최종 확정하세요.</p>
-                </div>
+            <div className="q-panel">
+              <div className="px-7 pt-6 pb-5 border-b border-[var(--line)]">
+                <h2 className="text-xl font-semibold">학습 구조 선택</h2>
+                <p className="text-sm text-[var(--subtle)] mt-1">각 구조를 클릭해 미리본 후, 원하는 구조를 최종 확정하세요.</p>
               </div>
-              <div className="grid grid-cols-3 divide-x-2 divide-black/10">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-5 bg-[var(--wash-2)]">
                 {structures.map((s) => {
                   const isSelected = previewStructure === s.key;
                   return (
@@ -1760,41 +1821,41 @@ export default function DocumentDetail() {
                       key={s.key}
                       onClick={() => s.available && setPreviewStructure(isSelected ? null : s.key)}
                       disabled={!s.available}
-                      className={`p-6 text-left transition-all ${
+                      className={`p-6 text-left rounded-xl border transition-all ${
                         !s.available
-                          ? "opacity-40 cursor-not-allowed bg-white"
+                          ? "opacity-45 cursor-not-allowed bg-[var(--surface)] border-[var(--line)]"
                           : isSelected
-                          ? "bg-black text-white"
-                          : "bg-white hover:bg-black/5"
+                          ? "bg-[var(--surface)] border-[var(--navy)] ring-2 ring-[var(--navy)]/15 shadow-sm"
+                          : "bg-[var(--surface)] border-[var(--line)] hover:border-[var(--line-strong)] hover:shadow-sm"
                       }`}
                     >
-                      <div className={`text-2xl font-black mb-2 ${isSelected ? "text-white" : "text-black"}`}>{s.shortLabel}</div>
-                      <div className={`text-sm font-bold uppercase tracking-widest mb-2 ${isSelected ? "text-white" : "text-black"}`}>{s.label}</div>
-                      <div className={`text-xs leading-relaxed mb-3 ${isSelected ? "text-white/70" : "text-black/50"}`}>{s.desc}</div>
-                      <div className={`text-xs font-bold ${isSelected ? "text-red-300" : "text-red-600"}`}>{s.stat}</div>
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="q-serif text-lg font-semibold text-[var(--ink)]">{s.label}</div>
+                        <span className={`w-4 h-4 rounded-full border-2 ${isSelected ? "border-[var(--navy)] bg-[var(--navy)] shadow-[inset_0_0_0_2px_var(--surface)]" : "border-[var(--line-strong)]"}`} />
+                      </div>
+                      <div className="text-[13px] leading-relaxed mb-4 text-[var(--subtle)]">{s.desc}</div>
+                      <div className="text-xs font-medium text-[var(--navy)]">{s.stat}</div>
                       {isSelected && (
-                        <div className="mt-3 text-xs font-bold uppercase tracking-widest text-white/60 flex items-center gap-1">
-                          <span className="w-2 h-2 bg-red-400 inline-block" /> 미리보기 중
-                        </div>
+                        <div className="mt-3 text-xs font-medium text-[var(--navy)]">미리보기 중</div>
                       )}
-                      {!s.available && <div className="mt-3 text-xs text-black/30">데이터 없음</div>}
+                      {!s.available && <div className="mt-3 text-xs text-[var(--faint)]">데이터 없음</div>}
                     </button>
                   );
                 })}
               </div>
               {previewStructure && (
-                <div className="border-t-2 border-black/10">
-                  <div className="px-8 py-4 bg-black/[0.03] border-b border-black/10 flex items-center justify-between gap-4">
+                <div className="border-t border-[var(--line)]">
+                  <div className="px-7 py-4 border-b border-[var(--line)] flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                      <span className="text-xs font-bold uppercase tracking-widest text-black/40">미리보기</span>
-                      <span className="text-sm font-black uppercase tracking-widest">
+                      <span className="text-xs text-[var(--subtle)]">미리보기</span>
+                      <span className="q-serif text-base font-semibold">
                         {structures.find(s => s.key === previewStructure)?.label}
                       </span>
                     </div>
                     <button
                       onClick={() => setStructureMutation.mutate({ documentId: docId, structure: previewStructure })}
                       disabled={setStructureMutation.isPending}
-                      className="flex items-center gap-2 bg-red-600 text-white text-xs font-bold uppercase tracking-widest px-5 py-2.5 hover:bg-red-700 transition-colors disabled:opacity-50"
+                      className="flex items-center gap-2 bg-[var(--navy)] text-white text-sm font-semibold px-5 py-2.5 rounded-lg hover:bg-[var(--navy-dark)] transition-colors disabled:opacity-50"
                     >
                       {setStructureMutation.isPending ? (
                         <><span className="w-3 h-3 border border-white border-t-transparent animate-spin rounded-full" /> 확정 중…</>
@@ -1803,7 +1864,7 @@ export default function DocumentDetail() {
                       )}
                     </button>
                   </div>
-                  <div className="px-8 py-6 max-h-[60vh] overflow-y-auto">
+                  <div className="px-7 py-6 max-h-[60vh] overflow-y-auto bg-[var(--paper)]">
                     {previewStructure === "tree" && (
                       <TreeView structure={structure} onSelectTopic={() => {}} topicProgress={{}} previewOnly={true} />
                     )}
@@ -1829,8 +1890,8 @@ export default function DocumentDetail() {
                 </div>
               )}
               {!previewStructure && (
-                <div className="px-8 py-10 text-center border-t-2 border-black/10">
-                  <p className="text-sm text-black/40">위 카드를 클릭하면 해당 구조의 전체 내용을 미리볼 수 있습니다.</p>
+                <div className="px-8 py-8 text-center border-t border-[var(--line)]">
+                  <p className="text-sm text-[var(--faint)]">위 카드를 클릭하면 해당 구조의 전체 내용을 미리볼 수 있습니다.</p>
                 </div>
               )}
             </div>
@@ -1842,29 +1903,24 @@ export default function DocumentDetail() {
           <div className="space-y-6">
             {/* 학습 기준(학습목표·루브릭) 생성 진행 — 설계서 1c */}
             <ObjectivesProgress ownerType="document" ownerId={docId} locked />
-            <div className="grid grid-cols-12 gap-0 border border-black">
-              <div className="col-span-8 p-5 border-r border-black">
-                <p className="text-xs font-bold uppercase tracking-widest text-black/40 mb-2">문서 요약</p>
-                <p className="text-sm text-black/70 leading-relaxed">{structure.summary}</p>
+            <div className="grid grid-cols-1 lg:grid-cols-12 q-panel">
+              <div className="lg:col-span-8 p-6 sm:p-7">
+                <p className="q-panel-title mb-3"><span className="q-tile q-tile-sm"><FileText size={14} /></span>문서 요약</p>
+                <p className="q-serif text-[16px] leading-[1.9] text-[var(--ink-soft)]">{structure.summary}</p>
               </div>
-              <div className="col-span-4 grid grid-cols-2 divide-x divide-y divide-black">
-                <div className="p-4 text-center">
-                  <div className="text-2xl font-black text-red-600">{structure.chapters.length}</div>
-                  <div className="text-xs font-bold uppercase tracking-widest text-black/40 mt-1">챕터</div>
-                </div>
-                <div className="p-4 text-center">
-                  <div className="text-2xl font-black">{structure.keyConceptCards?.length ?? 0}</div>
-                  <div className="text-xs font-bold uppercase tracking-widest text-black/40 mt-1">개념 카드</div>
-                </div>
-                <div className="p-4 text-center">
-                  <div className="text-2xl font-black">{structure.timeline?.length ?? 0}</div>
-                  <div className="text-xs font-bold uppercase tracking-widest text-black/40 mt-1">타임라인</div>
-                </div>
-                <div className="p-4 text-center">
-                  <div className="text-2xl font-black">{structure.learningPath?.length ?? 0}</div>
-                  <div className="text-xs font-bold uppercase tracking-widest text-black/40 mt-1">학습 단계</div>
-                </div>
-              </div>
+              <dl className="lg:col-span-4 grid grid-cols-2 gap-2.5 p-4 border-t lg:border-t-0 lg:border-l border-[var(--line)] bg-[var(--paper)]">
+                {[
+                  { v: structure.chapters.length, l: "챕터", accent: true },
+                  { v: structure.keyConceptCards?.length ?? 0, l: "개념 카드" },
+                  { v: structure.timeline?.length ?? 0, l: "타임라인" },
+                  { v: structure.learningPath?.length ?? 0, l: "학습 단계" },
+                ].map((x, k) => (
+                  <div key={x.l} className="rounded-xl bg-[var(--surface)] border border-[var(--line)] px-4 py-3">
+                    <dd className={`text-2xl font-bold tabular-nums ${x.accent ? "text-[var(--navy)]" : "text-[var(--ink)]"}`}>{x.v}</dd>
+                    <dt className="text-xs text-[var(--subtle)] mt-0.5">{x.l}</dt>
+                  </div>
+                ))}
+              </dl>
             </div>
             <div>
               {(doc as any).selectedStructure === "tree" && <TreeView structure={structure} onSelectTopic={handleSelectTopic} topicProgress={topicProgress} />}
@@ -1876,29 +1932,29 @@ export default function DocumentDetail() {
 
 
         {/* ── 구분: 자료 분석(선택) ── */}
-        <div className="flex items-center gap-3 mt-12 mb-6">
-          <div className="h-px flex-1 bg-[#E5E5E3]" />
-          <span className="text-[11px] font-bold uppercase tracking-widest text-black/40">자료 심층 분석 · 선택</span>
-          <div className="h-px flex-1 bg-[#E5E5E3]" />
+        <div className="flex items-center gap-4 mt-16 mb-8">
+          <div className="h-px flex-1 bg-[var(--line)]" />
+          <span className="q-serif text-sm text-[var(--subtle)]">자료 심층 분석 · 선택</span>
+          <div className="h-px flex-1 bg-[var(--line)]" />
         </div>
 
         {/* ══ 자료 분석 (CONTEXTA, 선택) — 학습 구조와 독립적으로 실행 ══════════ */}
 
         {/* 자료 분석 시작 전 */}
         {showContextaStart && !isContextaAnalyzing && (
-          <div className="border border-black p-8 text-center space-y-4 mb-8">
-            <div className="flex items-center justify-center gap-2">
-              <Brain className="w-7 h-7 text-[#5B5BD6]" />
-              <p className="font-bold text-xl">자료 분석</p>
+          <div className="q-panel p-10 text-center space-y-4 mb-8">
+            <div className="flex flex-col items-center gap-3">
+              <span className="w-12 h-12 rounded-full border border-[var(--line-strong)] flex items-center justify-center"><Brain className="w-5 h-5 text-[var(--navy)]" /></span>
+              <h2 className="text-xl font-semibold">자료 분석</h2>
             </div>
-            <p className="text-sm text-black/50 max-w-lg mx-auto leading-relaxed">
+            <p className="text-sm text-[var(--faint)] max-w-lg mx-auto leading-relaxed">
               AI가 자료의 내용 · 구조 · 논리 · 개념 · 이해 · 비판적 사고를 6단계로 분석합니다.<br />
               학습 진행에는 필요하지 않으며, 자료를 깊이 이해하고 싶을 때 실행하세요.
             </p>
             <button
               onClick={() => contextaRunMutation.mutate({ documentId: docId })}
               disabled={contextaRunMutation.isPending}
-              className="bg-[#5B5BD6] text-white font-bold uppercase tracking-widest px-8 py-3 hover:bg-[#4747B5] transition-colors text-sm disabled:opacity-50"
+              className="bg-[var(--navy)] text-white font-semibold px-8 py-3 hover:bg-[var(--navy)] transition-colors text-sm disabled:opacity-50"
             >
               자료 분석 시작
             </button>
@@ -1918,9 +1974,9 @@ export default function DocumentDetail() {
           const currentIdx = ctxSteps.findIndex(s => s.key === contextaStep);
           const activeIdx = currentIdx >= 0 ? currentIdx : 0;
           return (
-            <div className="border border-[#5B5BD6] p-10 text-center space-y-8 mb-8">
+            <div className="rounded-lg border border-[var(--navy)] p-10 text-center space-y-8 mb-8">
               <div className="flex items-center justify-center gap-2">
-                <div className="w-5 h-5 border-2 border-[#5B5BD6] border-t-transparent animate-spin" />
+                <div className="w-5 h-5 rounded-lg border-2 border-[var(--navy)] border-t-transparent animate-spin" />
                 <p className="font-bold text-lg">자료를 분석하고 있습니다</p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2 max-w-3xl mx-auto">
@@ -1932,39 +1988,39 @@ export default function DocumentDetail() {
                     <div key={s.key} className="flex items-center">
                       <div className="flex flex-col items-center gap-1.5">
                         <div className={`w-9 h-9 rounded-full border-2 flex items-center justify-center transition-all ${
-                          done ? "bg-[#5B5BD6] border-[#5B5BD6] text-white" :
-                          active ? "bg-[#5B5BD6]/10 border-[#5B5BD6] text-[#5B5BD6] animate-pulse" :
-                          "bg-white border-gray-200 text-gray-300"
+                          done ? "bg-[var(--navy)] border-[var(--navy)] text-white" :
+                          active ? "bg-[var(--navy)]/10 border-[var(--navy)] text-[var(--navy)] animate-pulse" :
+                          "bg-card border-[var(--line)] text-[var(--faint)]"
                         }`}>
                           {done ? <CheckCircle2 size={15} /> : <Icon size={15} />}
                         </div>
                         <span className={`text-xs font-semibold whitespace-nowrap ${
-                          active ? "text-[#5B5BD6]" : done ? "text-black/70" : "text-gray-300"
+                          active ? "text-[var(--navy)]" : done ? "text-[var(--subtle)]" : "text-[var(--faint)]"
                         }`}>{s.label}</span>
                       </div>
                       {i < ctxSteps.length - 1 && (
-                        <div className={`w-8 h-0.5 mx-1 mb-5 ${i < activeIdx ? "bg-[#5B5BD6]" : "bg-gray-200"}`} />
+                        <div className={`w-8 h-0.5 mx-1 mb-5 ${i < activeIdx ? "bg-[var(--navy)]" : "bg-[var(--wash)]"}`} />
                       )}
                     </div>
                   );
                 })}
               </div>
-              <p className="text-xs text-black/40">6개 분석 병렬 진행 중 · 약 15~25초 소요</p>
+              <p className="text-xs text-[var(--faint)]">6개 분석 병렬 진행 중 · 약 15~25초 소요</p>
             </div>
           );
         })()}
 
         {/* 자료 분석 오류 */}
         {contextaStatus === "error" && !isContextaAnalyzing && (
-          <div className="border border-red-600 p-6 space-y-4 mb-8">
+          <div className="rounded-lg border border-[var(--navy)] p-6 space-y-4 mb-8">
             <div className="flex items-center gap-3">
-              <AlertCircle className="w-5 h-5 text-red-600" />
-              <p className="font-bold text-red-600">자료 분석 중 오류가 발생했습니다.</p>
+              <AlertCircle className="w-5 h-5 text-[var(--navy)]" />
+              <p className="font-bold text-[var(--navy)]">자료 분석 중 오류가 발생했습니다.</p>
             </div>
             <button
               onClick={() => contextaRunMutation.mutate({ documentId: docId })}
               disabled={contextaRunMutation.isPending}
-              className="flex items-center gap-2 bg-red-600 text-white text-xs font-bold uppercase tracking-widest px-4 py-2 hover:bg-red-700 transition-colors"
+              className="flex items-center gap-2 bg-[var(--navy)] text-white text-xs font-semibold px-4 py-2 hover:bg-[var(--navy-dark)] transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" /> 자료 분석 재시도
             </button>
@@ -1984,41 +2040,41 @@ export default function DocumentDetail() {
 
       {/* 평가 선택 모달 */}
       <Dialog open={showEvalModal} onOpenChange={(open) => { if (!open) { setShowEvalModal(false); setPendingTopic(null); } }}>
-        <DialogContent className="max-w-lg border-2 border-black rounded-none p-0 flex flex-col max-h-[90vh]">
-          <DialogHeader className="px-6 py-4 border-b border-black shrink-0">
-            <DialogTitle className="text-sm font-black uppercase tracking-widest">평가 설정</DialogTitle>
+        <DialogContent className="max-w-lg border-2 border-[var(--line-strong)] rounded-none p-0 flex flex-col max-h-[90vh]">
+          <DialogHeader className="px-6 py-4 border-b border-[var(--line-strong)] shrink-0">
+            <DialogTitle className="text-sm font-semibold">평가 설정</DialogTitle>
           </DialogHeader>
           <div className="px-6 py-5 space-y-5 overflow-y-auto flex-1">
             {/* 구조 미리보기 */}
             {pendingTopic && (
-              <div className="border border-black/10 bg-black/[0.02] px-4 py-3 space-y-2">
+              <div className="rounded-lg border border-[var(--line)] bg-[var(--wash-2)] px-4 py-3 space-y-2">
                 <div className="flex items-center justify-between">
-                  <p className="text-xs text-black/40 font-bold uppercase tracking-widest">학습 구조 미리보기</p>
+                  <p className="text-xs text-[var(--faint)] font-semibold">학습 구조 미리보기</p>
                   {(doc as any)?.selectedStructure && (
-                    <span className="text-xs font-bold px-2 py-0.5 bg-black text-white">
+                    <span className="pm-badge pm-badge-indigo">
                       {(doc as any).selectedStructure === 'tree' ? '목차 트리' : (doc as any).selectedStructure === 'conceptMap' ? '개념 맵' : '학습 경로'}
                     </span>
                   )}
                 </div>
                 <p className="text-sm font-bold">{pendingTopic.title}</p>
                 {pendingTopic.description && (
-                  <p className="text-xs text-black/50 leading-relaxed">{pendingTopic.description}</p>
+                  <p className="text-xs text-[var(--faint)] leading-relaxed">{pendingTopic.description}</p>
                 )}
                 {/* 구조별 요약 정보 */}
                 {structure && (doc as any)?.selectedStructure === 'tree' && structure.chapters && (
-                  <p className="text-xs text-black/30">전체 {structure.chapters.length}개 챕터 · {structure.chapters.reduce((a: number, c: any) => a + (c.topics?.length ?? 0), 0)}개 토픽</p>
+                  <p className="text-xs text-[var(--faint)]">전체 {structure.chapters.length}개 챕터 · {structure.chapters.reduce((a: number, c: any) => a + (c.topics?.length ?? 0), 0)}개 토픽</p>
                 )}
                 {structure && (doc as any)?.selectedStructure === 'conceptMap' && structure.conceptMap && (
-                  <p className="text-xs text-black/30">전체 {structure.conceptMap.length}개 개념 노드</p>
+                  <p className="text-xs text-[var(--faint)]">전체 {structure.conceptMap.length}개 개념 노드</p>
                 )}
                 {structure && (doc as any)?.selectedStructure === 'learningPath' && structure.learningPath && (
-                  <p className="text-xs text-black/30">전체 {structure.learningPath.length}단계</p>
+                  <p className="text-xs text-[var(--faint)]">전체 {structure.learningPath.length}단계</p>
                 )}
               </div>
             )}
             {/* 학습자 레벨 선택 */}
             <div>
-              <p className="text-xs font-bold uppercase tracking-widest text-black/50 mb-3">학습자 레벨 선택 <span className="text-red-600">*필수</span></p>
+              <p className="text-xs font-semibold text-[var(--faint)] mb-3">학습자 레벨 선택 <span className="text-[var(--navy)]">*필수</span></p>
               <div className="grid grid-cols-3 gap-2">
                 {([
                   { key: "student", label: "Student", age: "13세 이하", desc: "쉬운 말과 친근한 예시로 설명해요" },
@@ -2028,13 +2084,13 @@ export default function DocumentDetail() {
                   <button
                     key={key}
                     onClick={() => setLearnerLevel(key)}
-                    className={`border-2 p-3 text-left transition-colors ${
-                      learnerLevel === key ? "border-[#5B5BD6] bg-[#5B5BD6] text-white" : "border-black/20 hover:border-[#5B5BD6]/50"
+                    className={`rounded-lg border-2 p-3 text-left transition-colors ${
+                      learnerLevel === key ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line-strong)] hover:border-[var(--navy)]/50"
                     }`}
                   >
-                    <div className={`text-sm font-black mb-0.5 ${learnerLevel === key ? "" : "text-black"}`}>{label}</div>
-                    <div className={`text-[10px] font-bold mb-1 ${learnerLevel === key ? "opacity-80" : "text-[#5B5BD6]"}`}>{age}</div>
-                    <div className={`text-[10px] leading-tight ${learnerLevel === key ? "opacity-70" : "text-black/40"}`}>{desc}</div>
+                    <div className={`text-sm font-bold mb-0.5 ${learnerLevel === key ? "" : "text-[var(--ink)]"}`}>{label}</div>
+                    <div className={`text-[10px] font-bold mb-1 ${learnerLevel === key ? "opacity-80" : "text-[var(--navy)]"}`}>{age}</div>
+                    <div className={`text-[10px] leading-tight ${learnerLevel === key ? "opacity-70" : "text-[var(--faint)]"}`}>{desc}</div>
                   </button>
                 ))}
               </div>
@@ -2042,41 +2098,41 @@ export default function DocumentDetail() {
 
             {/* QLoop 모델 선택 */}
             <div>
-              <p className="text-xs font-bold uppercase tracking-widest text-black/50 mb-3">QLoop 모델 선택 <span className="text-red-600">*필수</span></p>
+              <p className="text-xs font-semibold text-[var(--faint)] mb-3">QLoop 모델 선택 <span className="text-[var(--navy)]">*필수</span></p>
               <div className="space-y-2">
                 {/* Core QLoop */}
                 <button
                   onClick={() => setQloopModel("core")}
-                  className={`w-full border-2 p-3 text-left transition-colors ${
-                    qloopModel === "core" ? "border-black bg-black text-white" : "border-black/20 hover:border-black"
+                  className={`w-full rounded-lg border-2 p-3 text-left transition-colors ${
+                    qloopModel === "core" ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line-strong)] hover:border-[var(--navy)]"
                   }`}
                 >
                   <div className="flex items-start gap-2">
-                    <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex-shrink-0 flex items-center justify-center ${qloopModel === "core" ? "border-white" : "border-black/30"}`}>
-                      {qloopModel === "core" && <div className="w-2 h-2 rounded-full bg-white" />}
+                    <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex-shrink-0 flex items-center justify-center ${qloopModel === "core" ? "border-white" : "border-[var(--line-strong)]"}`}>
+                      {qloopModel === "core" && <div className="w-2 h-2 rounded-full bg-card" />}
                     </div>
                     <div>
-                      <div className="text-sm font-black">Core QLoop</div>
-                      <div className={`text-xs mt-0.5 ${qloopModel === "core" ? "opacity-70" : "text-black/40"}`}>업로드한 학습자료 또는 학습그룹만으로 학습합니다</div>
+                      <div className="text-sm font-bold">Core QLoop</div>
+                      <div className={`text-xs mt-0.5 ${qloopModel === "core" ? "opacity-70" : "text-[var(--faint)]"}`}>업로드한 학습자료 또는 학습그룹만으로 학습합니다</div>
                     </div>
                   </div>
                 </button>
                 {/* Curated QLoop */}
                 <button
                   onClick={() => setQloopModel("curated")}
-                  className={`w-full border-2 p-3 text-left transition-colors ${
-                    qloopModel === "curated" ? "border-red-600 bg-red-600 text-white" : "border-black/20 hover:border-red-400"
+                  className={`w-full rounded-lg border-2 p-3 text-left transition-colors ${
+                    qloopModel === "curated" ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line-strong)] hover:border-[var(--navy)]"
                   }`}
                 >
                   <div className="flex items-start gap-2">
-                    <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex-shrink-0 flex items-center justify-center ${qloopModel === "curated" ? "border-white" : "border-black/30"}`}>
-                      {qloopModel === "curated" && <div className="w-2 h-2 rounded-full bg-white" />}
+                    <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex-shrink-0 flex items-center justify-center ${qloopModel === "curated" ? "border-white" : "border-[var(--line-strong)]"}`}>
+                      {qloopModel === "curated" && <div className="w-2 h-2 rounded-full bg-card" />}
                     </div>
                     <div>
-                      <div className="text-sm font-black">Curated QLoop</div>
-                      <div className={`text-xs mt-0.5 ${qloopModel === "curated" ? "opacity-70" : "text-black/40"}`}>
+                      <div className="text-sm font-bold">Curated QLoop</div>
+                      <div className={`text-xs mt-0.5 ${qloopModel === "curated" ? "opacity-70" : "text-[var(--faint)]"}`}>
                         Core QLoop + 내 Knowledge Library 자료 자동 참조
-                        {myLibraryItems.length > 0 && <span className={`ml-1 font-bold ${qloopModel === "curated" ? "opacity-90" : "text-red-600"}`}>({myLibraryItems.length}개 등록됨)</span>}
+                        {myLibraryItems.length > 0 && <span className={`ml-1 font-bold ${qloopModel === "curated" ? "opacity-90" : "text-[var(--navy)]"}`}>({myLibraryItems.length}개 등록됨)</span>}
                       </div>
                     </div>
                   </div>
@@ -2084,29 +2140,29 @@ export default function DocumentDetail() {
                 {/* Open QLoop */}
                 <button
                   onClick={() => setQloopModel("open")}
-                  className={`w-full border-2 p-3 text-left transition-colors ${
-                    qloopModel === "open" ? "border-blue-600 bg-blue-600 text-white" : "border-black/20 hover:border-blue-400"
+                  className={`w-full rounded-lg border-2 p-3 text-left transition-colors ${
+                    qloopModel === "open" ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line-strong)] hover:border-[var(--navy-mid)]"
                   }`}
                 >
                   <div className="flex items-start gap-2">
-                    <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex-shrink-0 flex items-center justify-center ${qloopModel === "open" ? "border-white" : "border-black/30"}`}>
-                      {qloopModel === "open" && <div className="w-2 h-2 rounded-full bg-white" />}
+                    <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex-shrink-0 flex items-center justify-center ${qloopModel === "open" ? "border-white" : "border-[var(--line-strong)]"}`}>
+                      {qloopModel === "open" && <div className="w-2 h-2 rounded-full bg-card" />}
                     </div>
                     <div>
-                      <div className="text-sm font-black">Open QLoop</div>
-                      <div className={`text-xs mt-0.5 ${qloopModel === "open" ? "opacity-70" : "text-black/40"}`}>Curated QLoop + 인터넷 검색으로 최신 정보까지 참조</div>
+                      <div className="text-sm font-bold">Open QLoop</div>
+                      <div className={`text-xs mt-0.5 ${qloopModel === "open" ? "opacity-70" : "text-[var(--faint)]"}`}>Curated QLoop + 인터넷 검색으로 최신 정보까지 참조</div>
                     </div>
                   </div>
                 </button>
               </div>
             </div>
                         <div>
-              <p className="text-xs font-bold uppercase tracking-widest text-black/50 mb-3">평가 여부 선택 <span className="text-red-600">*필수</span></p>
+              <p className="text-xs font-semibold text-[var(--faint)] mb-3">평가 여부 선택 <span className="text-[var(--navy)]">*필수</span></p>
               <div className="grid grid-cols-2 gap-3">
                 <button
                   onClick={() => { setEvalEnabled(false); setSelectedPolicyId(null); }}
-                  className={`border-2 p-4 text-left transition-colors ${
-                    evalEnabled === false ? "border-black bg-black text-white" : "border-black/30 hover:border-black"
+                  className={`rounded-lg border-2 p-4 text-left transition-colors ${
+                    evalEnabled === false ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line-strong)] hover:border-[var(--navy)]"
                   }`}
                 >
                   <div className="text-sm font-bold mb-1">평가 없이 학습</div>
@@ -2114,8 +2170,8 @@ export default function DocumentDetail() {
                 </button>
                 <button
                   onClick={() => setEvalEnabled(true)}
-                  className={`border-2 p-4 text-left transition-colors ${
-                    evalEnabled === true ? "border-red-600 bg-red-600 text-white" : "border-black/30 hover:border-black"
+                  className={`rounded-lg border-2 p-4 text-left transition-colors ${
+                    evalEnabled === true ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line-strong)] hover:border-[var(--ink-soft)]"
                   }`}
                 >
                   <div className="text-sm font-bold mb-1">평가 포함 학습</div>
@@ -2125,9 +2181,9 @@ export default function DocumentDetail() {
             </div>
             {evalEnabled === true && (
               <div>
-                <p className="text-xs font-bold uppercase tracking-widest text-black/50 mb-3">평가 정책 선택 <span className="text-red-600">*필수</span></p>
+                <p className="text-xs font-semibold text-[var(--faint)] mb-3">평가 정책 선택 <span className="text-[var(--navy)]">*필수</span></p>
                 {!policies || policies.length === 0 ? (
-                  <div className="flex items-center gap-2 text-sm text-black/50 border border-black/20 p-3">
+                  <div className="flex items-center gap-2 text-sm text-[var(--faint)] rounded-lg border border-[var(--line-strong)] p-3">
                     <AlertCircle size={14} />
                     <span>등록된 평가 정책이 없습니다. 관리자에게 평가 정책 설정을 요청하세요.</span>
                   </div>
@@ -2137,16 +2193,16 @@ export default function DocumentDetail() {
                       <button
                         key={policy.id}
                         onClick={() => setSelectedPolicyId(policy.id)}
-                        className={`w-full border-2 p-3 text-left transition-colors ${
-                          selectedPolicyId === policy.id ? "border-red-600 bg-red-50" : "border-black/20 hover:border-black"
+                        className={`w-full rounded-lg border-2 p-3 text-left transition-colors ${
+                          selectedPolicyId === policy.id ? "border-[var(--navy)] bg-[var(--navy-light)]" : "border-[var(--line-strong)] hover:border-[var(--ink-soft)]"
                         }`}
                       >
                         <div className="flex items-center gap-2">
-                          {selectedPolicyId === policy.id && <CheckCircle2 size={14} className="text-red-600 flex-shrink-0" />}
+                          {selectedPolicyId === policy.id && <CheckCircle2 size={14} className="text-[var(--navy)] flex-shrink-0" />}
                           <div>
                             <div className="text-sm font-bold">{policy.name}</div>
-                            {policy.description && <div className="text-xs text-black/50 mt-0.5">{policy.description}</div>}
-                            <div className="text-xs text-black/30 mt-0.5">모드: {policy.mode}</div>
+                            {policy.description && <div className="text-xs text-[var(--faint)] mt-0.5">{policy.description}</div>}
+                            <div className="text-xs text-[var(--faint)] mt-0.5">모드: {policy.mode}</div>
                           </div>
                         </div>
                       </button>
@@ -2158,14 +2214,14 @@ export default function DocumentDetail() {
             <div className="flex gap-3 pt-2">
               <button
                 onClick={() => { setShowEvalModal(false); setPendingTopic(null); }}
-                className="flex-1 border border-black/30 py-2.5 text-xs font-bold uppercase tracking-widest hover:border-black transition-colors"
+                className="flex-1 rounded-lg border border-[var(--line-strong)] py-2.5 text-xs font-semibold hover:border-[var(--ink-soft)] transition-colors"
               >
                 취소
               </button>
               <button
                 onClick={handleConfirmStart}
                 disabled={evalEnabled === null || (evalEnabled === true && !selectedPolicyId)}
-                className="flex-1 bg-red-600 text-white py-2.5 text-xs font-bold uppercase tracking-widest hover:bg-red-700 transition-colors disabled:opacity-40"
+                className="flex-1 bg-[var(--navy)] text-white py-2.5 text-xs font-semibold hover:bg-[var(--navy-dark)] transition-colors disabled:opacity-40"
               >
                 학습 시작
               </button>
@@ -2177,11 +2233,11 @@ export default function DocumentDetail() {
       {/* 세션 시작 로딩 오버레이 */}
       {starting && (
         <div className="fixed inset-0 bg-white/80 flex items-center justify-center z-50">
-          <div className="flex items-center gap-4 border-2 border-black px-8 py-6 bg-white">
-            <div className="w-4 h-4 bg-red-600 animate-pulse" />
+          <div className="flex items-center gap-4 rounded-lg border-2 border-[var(--line-strong)] px-8 py-6 bg-card">
+            <div className="w-4 h-4 bg-[var(--navy)] animate-pulse" />
             <div>
-              <p className="font-bold text-sm uppercase tracking-widest">학습 세션 준비 중</p>
-              <p className="text-xs text-black/50 mt-1">AI가 첫 번째 질문을 생성하고 있습니다…</p>
+              <p className="font-bold text-sm tracking-wide">학습 세션 준비 중</p>
+              <p className="text-xs text-[var(--faint)] mt-1">AI가 첫 번째 질문을 생성하고 있습니다…</p>
             </div>
           </div>
         </div>

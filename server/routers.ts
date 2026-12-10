@@ -1113,7 +1113,7 @@ async function runSocraticEvaluation(opts: {
       const w = weights.find((ww) => ww.evaluationDimensionId === d.id);
       return `- ${d.displayName} (가중치: ${w?.weight ?? 0}%): ${d.description}`;
     }).join("\n");
-    const prompt = `답변 평가\n질문유형: ${questionType?.displayName ?? ""}\n질문: ${question.questionText}\n학습자 답변: ${responseText}\n평가 요소:\n${dimensionDescriptions}\n\n각 요소 0-5점 평가. JSON만 출력:\n{"dimension_scores":{"accuracy":0,"reasoning":0,"evidence":0,"clarity":0,"depth":0,"application":0},"level":"Developing","strengths":[],"weaknesses":[],"detected_gaps":[],"misconceptions":[],"recommended_followup_question":"","short_feedback":"","evaluation_comment":"","confidence":0.8}`;
+    const prompt = `답변 평가\n질문유형: ${questionType?.displayName ?? ""}\n질문: ${question.questionText}\n학습자 답변: ${responseText}\n평가 요소:\n${dimensionDescriptions}\n\n각 요소 0-5점 평가. strengths, weaknesses, detected_gaps, misconceptions, recommended_followup_question, short_feedback, evaluation_comment는 모두 한국어로 작성. level 값만 영어 그대로. JSON만 출력:\n{"dimension_scores":{"accuracy":0,"reasoning":0,"evidence":0,"clarity":0,"depth":0,"application":0},"level":"Developing","strengths":[],"weaknesses":[],"detected_gaps":[],"misconceptions":[],"recommended_followup_question":"","short_feedback":"","evaluation_comment":"","confidence":0.8}`;
     const response = await aiInvoke(opts.userId ?? null, {
       messages: [
         { role: "system" as const, content: "You are a Socratic evaluation engine. Always respond with valid JSON only." },

@@ -18,6 +18,7 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { toast } from "sonner";
+import Wordmark from "./Wordmark";
 
 interface PageHeaderProps {
   title?: string;
@@ -56,17 +57,17 @@ function ChangePasswordModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-[200] flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
+    <div className="fixed inset-0 bg-[#1D1B17]/35 backdrop-blur-[2px] z-[200] flex items-center justify-center p-4">
+      <div className="bg-card border border-[var(--line)] rounded-2xl shadow-[0_24px_60px_-20px_rgba(40,30,10,0.35)] w-full max-w-sm overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-[#F0EFED]">
+        <div className="flex items-center justify-between px-6 pt-6 pb-4 border-b border-[var(--wash)]">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ backgroundColor: "var(--pm-indigo-light)" }}>
               <KeyRound size={15} style={{ color: "var(--pm-indigo)" }} />
             </div>
-            <h2 className="text-sm font-semibold text-[#0F0F0F]">비밀번호 변경</h2>
+            <h2 className="text-base font-semibold text-[var(--ink)]">비밀번호 변경</h2>
           </div>
-          <button onClick={onClose} className="text-[#A3A3A3] hover:text-[#0F0F0F] transition-colors p-1 rounded-md hover:bg-[#F8F7F5]">
+          <button onClick={onClose} className="text-[var(--faint)] hover:text-[var(--ink)] transition-colors p-1 rounded-md hover:bg-[var(--wash-2)]">
             <X size={16} />
           </button>
         </div>
@@ -89,7 +90,7 @@ function ChangePasswordModal({ onClose }: { onClose: () => void }) {
               <button
                 type="button"
                 onClick={() => setShowCurrent((v) => !v)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A3A3A3] hover:text-[#525252]"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--faint)] hover:text-[var(--ink-soft)]"
               >
                 {showCurrent ? <EyeOff size={14} /> : <Eye size={14} />}
               </button>
@@ -111,7 +112,7 @@ function ChangePasswordModal({ onClose }: { onClose: () => void }) {
               <button
                 type="button"
                 onClick={() => setShowNext((v) => !v)}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#A3A3A3] hover:text-[#525252]"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--faint)] hover:text-[var(--ink-soft)]"
               >
                 {showNext ? <EyeOff size={14} /> : <Eye size={14} />}
               </button>
@@ -135,7 +136,7 @@ function ChangePasswordModal({ onClose }: { onClose: () => void }) {
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 px-4 py-2.5 rounded-xl border border-[#E5E5E3] text-sm font-medium text-[#525252] hover:bg-[#F8F7F5] transition-colors"
+              className="flex-1 px-4 py-2.5 rounded-xl border border-[var(--line)] text-sm font-medium text-[var(--ink-soft)] hover:bg-[var(--wash-2)] transition-colors"
             >
               취소
             </button>
@@ -168,16 +169,16 @@ export default function PageHeader({
   const [showPwModal, setShowPwModal] = useState(false);
 
   const navItems = [
-    { path: "/history", icon: <BarChart2 size={13} />, label: "히스토리" },
-    { path: "/library", icon: <Library size={13} />, label: "라이브러리" },
-    { path: "/ai-connection", icon: <Cpu size={13} />, label: "AI 연결" },
-    { path: "/profile/socratic", icon: <Brain size={13} />, label: "프로필" },
-    { path: "/my", icon: <User size={13} />, label: "MY" },
+    { path: "/history", icon: <BarChart2 size={14} />, label: "히스토리" },
+    { path: "/library", icon: <Library size={14} />, label: "라이브러리" },
+    { path: "/ai-connection", icon: <Cpu size={14} />, label: "AI 연결" },
+    { path: "/profile/socratic", icon: <Brain size={14} />, label: "프로파일" },
+    { path: "/my", icon: <User size={14} />, label: "MY" },
   ];
 
   const adminNavItem = {
     path: "/admin/socratic",
-    icon: <Settings size={13} />,
+    icon: <Settings size={14} />,
     label: "시스템 설정",
   };
 
@@ -193,109 +194,114 @@ export default function PageHeader({
   return (
     <>
       <header
-        className={`bg-[#1C1C1C] border-b border-[#333333] z-50 ${
+        className={`bg-[var(--surface)]/95 backdrop-blur-md border-b border-[var(--line)] shadow-[0_1px_0_rgba(40,30,10,0.02),0_4px_16px_-12px_rgba(40,30,10,0.18)] z-50 ${
           sticky ? "sticky top-0" : ""
         }`}
       >
-        <div className="max-w-7xl mx-auto px-6 h-14 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div
-              className="flex items-center cursor-pointer flex-shrink-0"
+            <button
+              type="button"
+              className="flex items-center flex-shrink-0 rounded-md"
               onClick={() => navigate("/dashboard")}
+              title="대시보드"
             >
-              <img
-                src="/logo.png"
-                alt="QLoop"
-                className="h-7 w-auto"
-                style={{ filter: "brightness(0) saturate(100%) invert(27%) sepia(89%) saturate(1500%) hue-rotate(340deg) brightness(105%)" }}
-              />
-            </div>
+              <Wordmark />
+            </button>
 
+            {isSubPage && (
+              <button
+                onClick={() => navigate(backTo)}
+                aria-label={backLabel}
+                className="sm:hidden flex items-center justify-center w-8 h-8 rounded-md text-[var(--subtle)] hover:bg-[var(--wash)] hover:text-[var(--ink)] transition-colors"
+              >
+                <ArrowLeft size={16} />
+              </button>
+            )}
             {isSubPage && title && (
-              <>
-                <span className="text-white/30 text-sm">/</span>
+              <nav aria-label="현재 위치" className="hidden sm:flex items-center gap-2 min-w-0 pl-3 ml-1 border-l border-[var(--line)]">
                 <button
                   onClick={() => navigate(backTo)}
-                  className="flex items-center gap-1 text-xs text-white/50 hover:text-white transition-colors font-medium"
+                  className="flex items-center gap-1 text-[13px] text-[var(--subtle)] hover:text-[var(--ink)] transition-colors flex-shrink-0"
                 >
-                  <ArrowLeft size={11} />
-                  {backLabel === "대시보드" ? "대시보드" : backLabel}
+                  <ArrowLeft size={13} />
+                  {backLabel}
                 </button>
-                <span className="text-white/30 text-sm">/</span>
-                <span className="text-sm font-semibold text-white truncate max-w-xs">
-                  {title}
-                </span>
-              </>
+                <span className="text-[var(--line-strong)]">/</span>
+                <span className="q-serif text-[15px] font-semibold text-[var(--ink)] truncate max-w-[22rem]">{title}</span>
+              </nav>
             )}
-
           </div>
 
           <div className="flex items-center gap-1 flex-shrink-0">
-            {/* 메인/대시보드 페이지: 전체 nav 탭 표시 */}
+            {/* 대시보드: 전체 메뉴 */}
             {!isSubPage && (
-              <nav className="flex items-center">
-                {navItems.map((item) => (
+              <nav className="hidden md:flex items-center gap-0.5">
+                {[...navItems, ...(isAdminOrAbove ? [adminNavItem] : [])].map((item) => (
                   <button
                     key={item.path}
                     onClick={() => navigate(item.path)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
-                      isActive(item.path)
-                        ? "bg-white/15 text-white"
-                        : "text-white/60 hover:text-white hover:bg-white/10"
+                    className={`flex items-center gap-1.5 px-3 h-9 rounded-lg text-[13px] font-medium transition-colors ${
+                      isActive(item.path) ? "bg-[var(--navy-light)] text-[var(--navy)]" : "text-[var(--subtle)] hover:text-[var(--ink)] hover:bg-[var(--wash)]"
                     }`}
                   >
                     {item.icon}
                     {item.label}
                   </button>
                 ))}
-                {isAdminOrAbove && (
-                  <button
-                    onClick={() => navigate(adminNavItem.path)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all ${
-                      isActive(adminNavItem.path)
-                        ? "bg-white/15 text-white"
-                        : "text-white/60 hover:text-white hover:bg-white/10"
-                    }`}
-                  >
-                    {adminNavItem.icon}
-                    {adminNavItem.label}
-                  </button>
-                )}
               </nav>
             )}
 
-            {/* 세부 페이지: page-specific actions만 표시 */}
-            {actions && (
-              <>
-                {!isSubPage && <div className="w-px h-4 bg-white/20 mx-1" />}
-                {actions}
-              </>
-            )}
+            {/* 세부 페이지: 페이지별 동작 */}
+            {actions && <div className="flex items-center gap-1.5">{actions}</div>}
 
-            <div className="flex items-center gap-2 pl-3 ml-1 border-l border-white/20">
-              <span className="text-xs font-semibold text-white/70">
-                {user?.name}
+            <div className="flex items-center gap-1 pl-2 ml-1">
+              <span className="hidden sm:flex items-center gap-2 pl-1 pr-3 py-1 mr-1 rounded-full border border-[var(--line)] bg-[var(--paper)]">
+                <span className="w-6 h-6 rounded-full bg-[var(--navy)] text-white text-[11px] font-semibold flex items-center justify-center">
+                  {(user?.name ?? "?").slice(0, 1)}
+                </span>
+                <span className="text-[13px] font-medium text-[var(--ink-soft)] max-w-[8rem] truncate">{user?.name}</span>
               </span>
               <button
                 onClick={() => setShowPwModal(true)}
                 title="비밀번호 변경"
-                className="flex items-center gap-1 text-xs text-white/50 hover:text-white transition-colors px-2 py-1 rounded-md hover:bg-white/10"
+                className="p-2 rounded-md text-[var(--faint)] hover:text-[var(--ink)] hover:bg-[var(--wash)] transition-colors"
               >
-                <KeyRound size={11} />
+                <KeyRound size={14} />
               </button>
               <button
                 onClick={async () => {
                   await logout();
                   window.location.href = "https://www.qloop.kr";
                 }}
-                className="flex items-center gap-1 text-xs text-white/50 hover:text-white transition-colors px-2 py-1 rounded-md hover:bg-white/10"
+                title="로그아웃"
+                className="flex items-center gap-1.5 px-2 py-1.5 rounded-md text-[13px] text-[var(--subtle)] hover:text-[var(--ink)] hover:bg-[var(--wash)] transition-colors"
               >
-                <LogOut size={11} />
-                로그아웃
+                <LogOut size={14} />
+                <span className="hidden lg:inline">로그아웃</span>
               </button>
             </div>
           </div>
         </div>
+        {/* 모바일: 대시보드 메뉴를 가로 스크롤 줄로 */}
+        {!isSubPage && (
+          <nav className="md:hidden border-t border-[var(--line)] overflow-x-auto [scrollbar-width:none]">
+            <div className="flex items-center gap-1 px-3 h-11 w-max">
+              {[...navItems, ...(isAdminOrAbove ? [adminNavItem] : [])].map((item) => (
+                <button
+                  key={item.path}
+                  onClick={() => navigate(item.path)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[13px] whitespace-nowrap transition-colors ${
+                    isActive(item.path) ? "bg-[var(--navy-light)] text-[var(--navy)] font-medium" : "text-[var(--subtle)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  {item.icon}
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </nav>
+        )}
       </header>
 
       {showPwModal && <ChangePasswordModal onClose={() => setShowPwModal(false)} />}
