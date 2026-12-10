@@ -1,0 +1,251 @@
+/**
+ * 질문 계획기 (설계서 3.4) — 순수 함수. 같은 입력이면 항상 같은 계획을 돌려준다.
+ * AI는 질문 유형·수준을 고르지 않는다. 여기서 정한 {학습목표, 수준, 유형, 대상 체크포인트}로 문장만 만든다.
+ *
+ * 우선순위
+ *   1. 확인(confirm)   : 직전 답이 판정 보류 → 같은 칸, 다른 유형으로 1회
+ *   2. 재질문(remediate): 직전 답이 실패, 시도 < 상한 → 같은 칸, 다른 유형 (같은 학습목표 연속 2회까지만)
+ *   3. 스윕(sweep)     : 수평 진행 — 모든 목표의 L1 → (L1 통과한 목표의) L2 → (L3가 필요한 목표의) L3
+ *   4. 통합(synthesis) : 스윕이 끝나면 여러 목표를 잇는 L3 질문 1개 (목표 2개 이상)
+ *   5. 복습(review)    : gap 칸을 새로운 각도로 1회 더 (정책)
+ *   6. 완료            : mastered | completed_with_gaps
+ *   세션 질문 수 상한에 닿으면 완료·실패가 아니라 일시중지(pause)
+ */
+import { RUBRIC_LEVELS, type RubricLevel } from "../../shared/objectives";
+import {
+  DEFAULT_MASTERY_POLICY,
+  computeProgress,
+  initialObjectiveState,
+  isObjectiveMastered,
+  lowerLevelsPassed,
+  requiredLevels,
+  type AnswerOutcome,
+  type MasteryObjective,
+  type MasteryPolicy,
+  type ObjectiveState,
+  type SynthesisState,
+} from "./rules";
+
+/** 인지 수준별 질문 유형 (설계서 3.2 — 각 유형은 한 수준에만 속함) */
+export const LEVEL_QUESTION_TYPES: Record<RubricLevel, string[]> = {
+  L1: ["definition", "clarification"],
+  L2: ["justification", "assumption", "consistency", "perspective", "value"],
+  L3: ["application", "implication", "counterexample", "synthesis", "reflection"],
+};
+
+export type PlanMode = "confirm" | "remediate" | "sweep" | "synthesis" | "review";
+
+export type HistoryItem = {
+  /** null = 통합 질문 */
+  objectiveId: string | null;
+  level: RubricLevel;
+  questionType: string;
+  mode: PlanMode;
+};
+
+export type LastOutcome = { objectiveId: string | null; level: RubricLevel; result: AnswerOutcome } | null;
+
+export type PlannerInput = {
+  /** 학습목표 (구조 순서대로) */
+  objectives: MasteryObjective[];
+  states: Record<string, ObjectiveState>;
+  synthesis: SynthesisState;
+  /** 이 세션에서 지금까지 한 질문 (오래된 것 → 최근) */
+  history: HistoryItem[];
+  /** 마지막으로 판정된 답변의 결과 (마지막 history 항목에 대한 것) */
+  lastOutcome: LastOutcome;
+  /** 이 세션에서 한 질문 수 */
+  questionsAsked: number;
+  policy?: MasteryPolicy;
+  /** 정책에서 켠 질문 유형 (없으면 전부) */
+  enabledTypes?: string[];
+};
+
+export type Plan =
+  | {
+      action: "ask";
+      objectiveId: string | null;
+      level: RubricLevel;
+      questionType: string;
+      mode: PlanMode;
+      /** 대상 체크포인트 ID (통합 질문은 "학습목표ID:체크포인트ID") */
+      targetCheckpointIds: string[];
+    }
+  | { action: "complete"; topicStatus: "mastered" | "completed_with_gaps" }
+  | { action: "pause"; reason: "session_cap" };
+
+/** 같은 학습목표를 연속으로 묻는 최대 횟수 (스윕·재질문) */
+export const MAX_CONSECUTIVE_SAME_OBJECTIVE = 2;
+/** 통합 질문에 넣는 학습목표 수 */
+const SYNTHESIS_MAX_OBJECTIVES = 3;
+
+type Cell = { objectiveId: string; level: RubricLevel; position: number };
+
+function trailingSameObjective(history: HistoryItem[], objectiveId: string): number {
+  let n = 0;
+  for (let i = history.length - 1; i >= 0 && history[i].objectiveId === objectiveId; i--) n++;
+  return n;
+}
+
+/**
+ * 수준에 맞는 유형 중 하나를 고른다.
+ * 최근 2개 유형과 이 칸에서 이미 쓴 유형을 피하고(없으면 단계적으로 완화), 이 세션에서 덜 쓴 유형을 우선한다.
+ */
+export function chooseQuestionType(
+  level: RubricLevel,
+  history: HistoryItem[],
+  opts: { cell?: { objectiveId: string | null; level: RubricLevel }; enabledTypes?: string[]; prefer?: string } = {}
+): string {
+  const all = LEVEL_QUESTION_TYPES[level];
+  const enabled = opts.enabledTypes ? all.filter((t) => opts.enabledTypes!.includes(t)) : all;
+  let base = enabled.length > 0 ? enabled : all; // 한 수준의 유형을 모두 끈 정책은 무시 (그 수준을 물을 수 없게 되므로)
+  if (opts.prefer && base.includes(opts.prefer)) return opts.prefer;
+  // 통합 유형은 통합 질문용 — 다른 L3 유형이 있으면 단일 목표 질문에는 쓰지 않는다
+  if (base.length > 1) base = base.filter((t) => t !== "synthesis");
+
+  const recent = history.slice(-2).map((h) => h.questionType);
+  const last = recent.slice(-1);
+  const cellUsed = opts.cell
+    ? history.filter((h) => h.objectiveId === opts.cell!.objectiveId && h.level === opts.cell!.level).map((h) => h.questionType)
+    : [];
+  const tiers = [new Set([...recent, ...cellUsed]), new Set([...last, ...cellUsed]), new Set(last), new Set<string>()];
+  const usage = new Map<string, number>();
+  for (const h of history) usage.set(h.questionType, (usage.get(h.questionType) ?? 0) + 1);
+
+  for (const excluded of tiers) {
+    const pool = base.filter((t) => !excluded.has(t));
+    if (pool.length === 0) continue;
+    // 덜 쓴 유형 우선, 같으면 정의된 순서 (결정적)
+    return pool.reduce((a, b) => ((usage.get(b) ?? 0) < (usage.get(a) ?? 0) ? b : a));
+  }
+  return base[0];
+}
+
+/** 이 칸에서 아직 충족되지 않은 체크포인트 (critical 먼저). 모두 충족됐으면 전체 */
+export function targetCheckpoints(o: MasteryObjective, state: ObjectiveState, level: RubricLevel): string[] {
+  const ls = state.levels[level];
+  const invalid = new Set(ls.invalid);
+  const cps = o.rubric[level].filter((c) => !invalid.has(c.id));
+  const open = cps.filter((c) => ls.best[c.id] !== "met" || ls.misconceptions.includes(c.id));
+  const list = open.length > 0 ? open : cps;
+  return [...list.filter((c) => c.critical), ...list.filter((c) => !c.critical)].map((c) => c.id);
+}
+
+/** 통합 질문의 대상: 통과한 수준이 있는 목표(핵심 먼저)마다 가장 높은 통과 수준의 핵심 체크포인트 1개 */
+export function synthesisTargets(objectives: MasteryObjective[], states: Record<string, ObjectiveState>): string[] {
+  const ordered = [...objectives.filter((o) => o.importance === "core"), ...objectives.filter((o) => o.importance !== "core")];
+  const out: string[] = [];
+  for (const o of ordered) {
+    const st = states[o.id] ?? initialObjectiveState();
+    const passed = RUBRIC_LEVELS.filter((lv) => st.levels[lv].status === "passed");
+    if (passed.length === 0) continue;
+    const top = passed[passed.length - 1];
+    const cps = o.rubric[top].filter((c) => !st.levels[top].invalid.includes(c.id));
+    const cp = cps.find((c) => c.critical) ?? cps[0];
+    if (cp) out.push(`${o.id}:${cp.id}`);
+    if (out.length >= SYNTHESIS_MAX_OBJECTIVES) break;
+  }
+  return out;
+}
+
+export function planNext(input: PlannerInput): Plan {
+  const policy = input.policy ?? DEFAULT_MASTERY_POLICY;
+  const { objectives, history, lastOutcome } = input;
+  const stateOf = (id: string) => input.states[id] ?? initialObjectiveState();
+  const byId = new Map(objectives.map((o, i) => [o.id, { o, position: i }]));
+  const typeOpts = { enabledTypes: input.enabledTypes };
+
+  const ask = (cell: { objectiveId: string; level: RubricLevel }, mode: PlanMode): Plan => {
+    const o = byId.get(cell.objectiveId)!.o;
+    return {
+      action: "ask",
+      objectiveId: cell.objectiveId,
+      level: cell.level,
+      questionType: chooseQuestionType(cell.level, history, { ...typeOpts, cell }),
+      mode,
+      targetCheckpointIds: targetCheckpoints(o, stateOf(cell.objectiveId), cell.level),
+    };
+  };
+
+  const plan = ((): Plan => {
+    if (objectives.length === 0) return { action: "complete", topicStatus: "completed_with_gaps" };
+
+    // 1) 확인 질문
+    if (lastOutcome?.result === "inconclusive" && lastOutcome.objectiveId && byId.has(lastOutcome.objectiveId)) {
+      const st = stateOf(lastOutcome.objectiveId).levels[lastOutcome.level].status;
+      if (st === "in_progress" || st === "untested" || st === "gap") {
+        return ask({ objectiveId: lastOutcome.objectiveId, level: lastOutcome.level }, "confirm");
+      }
+    }
+
+    // 2) 재질문
+    if (lastOutcome?.result === "failed" && lastOutcome.objectiveId && byId.has(lastOutcome.objectiveId)) {
+      const ls = stateOf(lastOutcome.objectiveId).levels[lastOutcome.level];
+      if (
+        ls.status === "in_progress" &&
+        ls.attempts < policy.maxAttempts &&
+        trailingSameObjective(history, lastOutcome.objectiveId) < MAX_CONSECUTIVE_SAME_OBJECTIVE
+      ) {
+        return ask({ objectiveId: lastOutcome.objectiveId, level: lastOutcome.level }, "remediate");
+      }
+    }
+
+    // 3) 스윕: 아직 통과하지 못한 칸 중 (수준, 구조 순서)가 가장 앞선 것. 같은 목표 연속 상한을 넘기면 다음 후보
+    const cells: Cell[] = [];
+    for (const lv of RUBRIC_LEVELS) {
+      objectives.forEach((o, position) => {
+        if (!requiredLevels(o.importance, policy).includes(lv)) return;
+        const st = stateOf(o.id);
+        const s = st.levels[lv].status;
+        if ((s === "untested" || s === "in_progress") && lowerLevelsPassed(st, lv)) cells.push({ objectiveId: o.id, level: lv, position });
+      });
+    }
+    if (cells.length > 0) {
+      const pick = cells.find((c) => trailingSameObjective(history, c.objectiveId) < MAX_CONSECUTIVE_SAME_OBJECTIVE) ?? cells[0];
+      const st = stateOf(pick.objectiveId).levels[pick.level];
+      return ask(pick, st.attempts > 0 ? "remediate" : "sweep");
+    }
+
+    // 4) 통합 질문
+    if (objectives.length >= 2 && input.synthesis.status === "untested") {
+      const targets = synthesisTargets(objectives, input.states);
+      if (targets.length >= 2) {
+        return {
+          action: "ask",
+          objectiveId: null,
+          level: "L3",
+          questionType: chooseQuestionType("L3", history, { ...typeOpts, prefer: "synthesis" }),
+          mode: "synthesis",
+          targetCheckpointIds: targets,
+        };
+      }
+    }
+
+    // 5) 복습 라운드: 아직 복습하지 않은 gap 칸 (하위 수준은 통과한 것만)
+    if (policy.reviewRound) {
+      const review: Cell[] = [];
+      for (const lv of RUBRIC_LEVELS) {
+        objectives.forEach((o, position) => {
+          if (!requiredLevels(o.importance, policy).includes(lv)) return;
+          const st = stateOf(o.id);
+          const ls = st.levels[lv];
+          if (ls.status === "gap" && !ls.reviewed && lowerLevelsPassed(st, lv)) review.push({ objectiveId: o.id, level: lv, position });
+        });
+      }
+      if (review.length > 0) {
+        const pick = review.find((c) => trailingSameObjective(history, c.objectiveId) < MAX_CONSECUTIVE_SAME_OBJECTIVE) ?? review[0];
+        return ask(pick, "review");
+      }
+    }
+
+    // 6) 완료
+    const mastered = objectives.every((o) => isObjectiveMastered(o, stateOf(o.id), policy));
+    return { action: "complete", topicStatus: mastered ? "mastered" : "completed_with_gaps" };
+  })();
+
+  if (plan.action === "ask") {
+    const { maxQuestions } = computeProgress(objectives, input.states, input.synthesis, policy);
+    if (input.questionsAsked >= maxQuestions) return { action: "pause", reason: "session_cap" };
+  }
+  return plan;
+}

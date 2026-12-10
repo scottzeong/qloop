@@ -1,0 +1,268 @@
+import { describe, expect, it } from "vitest";
+import type { Checkpoint, RubricLevel } from "../../shared/objectives";
+import {
+  LEVEL_QUESTION_TYPES,
+  chooseQuestionType,
+  planNext,
+  synthesisTargets,
+  targetCheckpoints,
+  type HistoryItem,
+  type LastOutcome,
+  type Plan,
+  type PlannerInput,
+} from "./planner";
+import {
+  applyAnswer,
+  applySynthesisAnswer,
+  initialObjectiveState,
+  type Evaluation,
+  type MasteryObjective,
+  type ObjectiveState,
+  type SynthesisState,
+} from "./rules";
+
+const cp = (id: string, critical = false): Checkpoint => ({ id, text: `${id} 기준`, critical });
+const obj = (id: string, importance: "core" | "supporting" = "core"): MasteryObjective => ({
+  id,
+  importance,
+  rubric: { L1: [cp("L1-1", true), cp("L1-2")], L2: [cp("L2-1", true), cp("L2-2")], L3: [cp("L3-1", true)] },
+});
+const passedState = (...levels: RubricLevel[]): ObjectiveState => {
+  const s = initialObjectiveState();
+  for (const lv of levels) s.levels[lv].status = "passed";
+  return s;
+};
+const input = (over: Partial<PlannerInput> = {}): PlannerInput => ({
+  objectives: [obj("a"), obj("b"), obj("c", "supporting")],
+  states: {},
+  synthesis: { status: "untested" },
+  history: [],
+  lastOutcome: null,
+  questionsAsked: 0,
+  ...over,
+});
+const asked = (p: Plan) => {
+  if (p.action !== "ask") throw new Error(`expected ask, got ${p.action}`);
+  return p;
+};
+
+describe("planNext — 스윕 순서", () => {
+  it("asks every objective's L1 before any L2 (horizontal sweep)", () => {
+    expect(asked(planNext(input())).objectiveId).toBe("a");
+    const p = asked(planNext(input({ states: { a: passedState("L1") } })));
+    expect([p.objectiveId, p.level, p.mode]).toEqual(["b", "L1", "sweep"]);
+  });
+
+  it("moves to L2 only for objectives that passed L1, and supporting objectives stop at L2", () => {
+    const states = { a: passedState("L1", "L2", "L3"), b: passedState("L1", "L2", "L3"), c: passedState("L1", "L2") };
+    expect(planNext(input({ states, synthesis: { status: "answered" } }))).toEqual({ action: "complete", topicStatus: "mastered" });
+    const p = asked(planNext(input({ states: { a: passedState("L1"), b: passedState("L1"), c: passedState("L1") } })));
+    expect([p.objectiveId, p.level]).toEqual(["a", "L2"]);
+  });
+
+  it("never asks L2 of an objective whose L1 is a gap", () => {
+    const b = initialObjectiveState();
+    b.levels.L1 = { ...b.levels.L1, status: "gap", attempts: 3 };
+    const states = { a: passedState("L1"), b, c: passedState("L1") };
+    const p = asked(planNext(input({ states })));
+    expect(p.objectiveId).not.toBe("b");
+    expect(p.level).toBe("L2");
+  });
+
+  it("is deterministic", () => {
+    const i = input({ history: [{ objectiveId: "a", level: "L1", questionType: "definition", mode: "sweep" }] });
+    expect(planNext(i)).toEqual(planNext(i));
+  });
+});
+
+describe("planNext — 재질문·확인·연속 제한", () => {
+  const failedA = () => {
+    const a = initialObjectiveState();
+    a.levels.L1 = { ...a.levels.L1, status: "in_progress", attempts: 1 };
+    return a;
+  };
+
+  it("re-asks a failed cell with a different question type", () => {
+    const history: HistoryItem[] = [{ objectiveId: "a", level: "L1", questionType: "definition", mode: "sweep" }];
+    const p = asked(planNext(input({ states: { a: failedA() }, history, lastOutcome: { objectiveId: "a", level: "L1", result: "failed" } })));
+    expect([p.objectiveId, p.level, p.mode, p.questionType]).toEqual(["a", "L1", "remediate", "clarification"]);
+  });
+
+  it("does not ask the same objective more than twice in a row", () => {
+    const history: HistoryItem[] = [
+      { objectiveId: "a", level: "L1", questionType: "definition", mode: "sweep" },
+      { objectiveId: "a", level: "L1", questionType: "clarification", mode: "remediate" },
+    ];
+    const a = failedA();
+    a.levels.L1.attempts = 2;
+    const p = asked(planNext(input({ states: { a }, history, lastOutcome: { objectiveId: "a", level: "L1", result: "failed" } })));
+    expect(p.objectiveId).toBe("b");
+  });
+
+  it("asks a confirm question on the same cell after an inconclusive answer", () => {
+    const a = initialObjectiveState();
+    a.levels.L1.status = "in_progress";
+    const history: HistoryItem[] = [{ objectiveId: "a", level: "L1", questionType: "definition", mode: "sweep" }];
+    const p = asked(planNext(input({ states: { a }, history, lastOutcome: { objectiveId: "a", level: "L1", result: "inconclusive" } })));
+    expect([p.objectiveId, p.level, p.mode, p.questionType]).toEqual(["a", "L1", "confirm", "clarification"]);
+  });
+});
+
+describe("question types", () => {
+  it("uses only the types mapped to the level", () => {
+    for (const lv of ["L1", "L2", "L3"] as RubricLevel[]) {
+      expect(LEVEL_QUESTION_TYPES[lv]).toContain(chooseQuestionType(lv, []));
+    }
+  });
+  it("avoids the two most recent types and prefers less-used ones", () => {
+    const h = (t: string): HistoryItem => ({ objectiveId: "x", level: "L2", questionType: t, mode: "sweep" });
+    expect(chooseQuestionType("L2", [h("justification"), h("assumption")])).toBe("consistency");
+    expect(chooseQuestionType("L2", [h("consistency"), h("justification"), h("assumption")])).toBe("perspective");
+  });
+  it("respects enabled types and keeps the synthesis type for synthesis questions", () => {
+    expect(chooseQuestionType("L3", [], { enabledTypes: ["reflection"] })).toBe("reflection");
+    expect(chooseQuestionType("L3", [], { enabledTypes: [] })).toBe("application");
+    expect(chooseQuestionType("L3", [], { prefer: "synthesis" })).toBe("synthesis");
+    const many = Array.from({ length: 8 }, (_, i): HistoryItem => ({ objectiveId: "x", level: "L3", questionType: LEVEL_QUESTION_TYPES.L3[i % 5], mode: "sweep" }));
+    expect(chooseQuestionType("L3", many)).not.toBe("synthesis");
+  });
+});
+
+describe("targets", () => {
+  it("targets unmet checkpoints, critical first", () => {
+    const o = obj("a");
+    const st = initialObjectiveState();
+    expect(targetCheckpoints(o, st, "L1")).toEqual(["L1-1", "L1-2"]);
+    st.levels.L1.best = { "L1-1": "met" };
+    expect(targetCheckpoints(o, st, "L1")).toEqual(["L1-2"]);
+  });
+  it("builds synthesis targets from the highest passed level of each objective", () => {
+    const t = synthesisTargets([obj("a"), obj("b"), obj("c", "supporting")], { a: passedState("L1", "L2", "L3"), b: passedState("L1"), c: passedState("L1", "L2") });
+    expect(t).toEqual(["a:L3-1", "b:L1-1", "c:L2-1"]);
+  });
+});
+
+describe("synthesis, review, completion, pause", () => {
+  const allPassed = () => ({ a: passedState("L1", "L2", "L3"), b: passedState("L1", "L2", "L3"), c: passedState("L1", "L2") });
+
+  it("asks one synthesis question after the sweep when there are 2+ objectives", () => {
+    const p = asked(planNext(input({ states: allPassed() })));
+    expect(p).toMatchObject({ objectiveId: null, level: "L3", mode: "synthesis", questionType: "synthesis" });
+    expect(p.targetCheckpointIds).toHaveLength(3);
+  });
+
+  it("reviews gap cells once, then completes with gaps", () => {
+    const states = allPassed();
+    states.b.levels.L3 = { ...states.b.levels.L3, status: "gap", attempts: 3 };
+    const p = asked(planNext(input({ states, synthesis: { status: "answered" } })));
+    expect([p.objectiveId, p.level, p.mode]).toEqual(["b", "L3", "review"]);
+    states.b.levels.L3.reviewed = true;
+    expect(planNext(input({ states, synthesis: { status: "answered" } }))).toEqual({ action: "complete", topicStatus: "completed_with_gaps" });
+  });
+
+  it("pauses (not completes) at the session question cap", () => {
+    // N = 3 + 3 + 2 + 1 = 9 → cap = min(60, ceil(22.5)) = 23
+    expect(planNext(input({ questionsAsked: 23 }))).toEqual({ action: "pause", reason: "session_cap" });
+    expect(planNext(input({ questionsAsked: 22 })).action).toBe("ask");
+  });
+});
+
+// ── 시뮬레이션 하네스 (설계서 8.2의 결정적 버전: AI 대신 고정 페르소나) ──────────────
+
+type Persona = (plan: Extract<Plan, { action: "ask" }>, turn: number) => { answer: string; evaluation: Evaluation };
+
+function simulate(objectives: MasteryObjective[], persona: Persona, start?: { states: Record<string, ObjectiveState>; synthesis: SynthesisState }) {
+  const states: Record<string, ObjectiveState> = JSON.parse(JSON.stringify(start?.states ?? {}));
+  let synthesis: SynthesisState = start?.synthesis ?? { status: "untested" };
+  const history: HistoryItem[] = [];
+  let lastOutcome: LastOutcome = null;
+  for (let turn = 0; turn < 500; turn++) {
+    const plan = planNext({ objectives, states, synthesis, history, lastOutcome, questionsAsked: history.length });
+    if (plan.action !== "ask") return { plan, history, states, synthesis };
+    history.push({ objectiveId: plan.objectiveId, level: plan.level, questionType: plan.questionType, mode: plan.mode });
+    const { answer, evaluation } = persona(plan, turn);
+    if (plan.objectiveId === null) {
+      synthesis = applySynthesisAnswer({ checkpoints: plan.targetCheckpointIds.map((id) => cp(id, true)), evaluation, answer }).state;
+      lastOutcome = { objectiveId: null, level: "L3", result: synthesis.passed ? "passed" : "failed" };
+      continue;
+    }
+    const o = objectives.find((x) => x.id === plan.objectiveId)!;
+    const st = states[o.id] ?? initialObjectiveState();
+    const r = applyAnswer({ state: st.levels[plan.level], level: plan.level, checkpoints: o.rubric[plan.level], evaluation, answer, mode: plan.mode });
+    states[o.id] = { levels: { ...st.levels, [plan.level]: r.state } };
+    lastOutcome = { objectiveId: o.id, level: plan.level, result: r.outcome };
+  }
+  throw new Error("simulation did not terminate");
+}
+
+const quote = (id: string) => `${id}에 대해 근거를 들어 설명합니다`;
+const expert: Persona = (plan) => ({
+  answer: plan.targetCheckpointIds.map(quote).join(" "),
+  evaluation: { results: plan.targetCheckpointIds.map((id) => ({ id, status: "met", evidence: quote(id) })), misconceptions: [], confidence: 0.9 },
+});
+const avoider: Persona = (plan) => ({
+  answer: "모르겠어요",
+  evaluation: { results: plan.targetCheckpointIds.map((id) => ({ id, status: "missed" })), misconceptions: [], confidence: 0.9 },
+});
+const confidentlyWrong: Persona = (plan) => ({
+  ...expert(plan),
+  evaluation: { ...expert(plan).evaluation, misconceptions: [{ checkpointId: plan.targetCheckpointIds[0], text: "틀린 확신" }] },
+});
+const hardToRead: Persona = (plan) => ({ ...expert(plan), evaluation: { ...expert(plan).evaluation, confidence: 0.4 } });
+const fabricatedQuotes: Persona = (plan) => ({
+  answer: "음 잘 모르겠지만 그런 것 같아요",
+  evaluation: { results: plan.targetCheckpointIds.map((id) => ({ id, status: "met", evidence: "완벽한 설명" })), misconceptions: [], confidence: 0.95 },
+});
+
+describe("simulation personas", () => {
+  const objectives = [obj("a"), obj("b"), obj("c", "supporting")];
+
+  it("expert: mastered with the minimum number of questions, L1·L2·L3 all asked, no type repeated 3 times in a row", () => {
+    const r = simulate(objectives, expert);
+    expect(r.plan).toEqual({ action: "complete", topicStatus: "mastered" });
+    expect(r.history).toHaveLength(9); // N = 3 + 3 + 2 + 통합 1
+    expect(new Set(r.history.map((h) => h.level))).toEqual(new Set(["L1", "L2", "L3"]));
+    for (const h of r.history) expect(LEVEL_QUESTION_TYPES[h.level]).toContain(h.questionType);
+    for (let i = 2; i < r.history.length; i++) {
+      const [x, y, z] = r.history.slice(i - 2, i + 1).map((h) => h.questionType);
+      expect(x === y && y === z).toBe(false);
+    }
+  });
+
+  it("avoider: never mastered, every cell exhausted within bounds, no infinite loop", () => {
+    const r = simulate(objectives, avoider);
+    expect(r.plan).toEqual({ action: "complete", topicStatus: "completed_with_gaps" });
+    // L1 3회 × 3개 목표 + 복습 1회 × 3 = 12 (L2·L3는 L1 통과 전에는 묻지 않음)
+    expect(r.history).toHaveLength(12);
+    expect(r.history.every((h) => h.level === "L1")).toBe(true);
+  });
+
+  it("confidently wrong: misconceptions keep every objective from passing", () => {
+    const r = simulate(objectives, confidentlyWrong);
+    expect(r.plan).toMatchObject({ action: "complete", topicStatus: "completed_with_gaps" });
+    expect(Object.values(r.states).every((s) => s.levels.L1.status === "gap")).toBe(true);
+  });
+
+  it("fabricated evidence from the evaluator never produces mastery", () => {
+    const r = simulate(objectives, fabricatedQuotes);
+    expect(r.plan).toMatchObject({ topicStatus: "completed_with_gaps" });
+  });
+
+  it("hard-to-read answers: one confirm question per cell, then judged", () => {
+    const r = simulate(objectives, hardToRead);
+    expect(r.plan).toEqual({ action: "complete", topicStatus: "mastered" });
+    expect(r.history.filter((h) => h.mode === "confirm")).toHaveLength(8);
+  });
+
+});
+
+describe("resume", () => {
+  it("continues from saved states without re-asking passed cells", () => {
+    const objectives = [obj("a"), obj("b")];
+    const states = { a: passedState("L1", "L2"), b: passedState("L1") };
+    const r = simulate(objectives, expert, { states, synthesis: { status: "untested" } });
+    expect(r.plan).toMatchObject({ topicStatus: "mastered" });
+    const cells = r.history.filter((h) => h.objectiveId).map((h) => `${h.objectiveId}:${h.level}`);
+    expect(cells).toEqual(["b:L2", "a:L3", "b:L3"]);
+  });
+});

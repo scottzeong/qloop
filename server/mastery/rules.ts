@@ -1,0 +1,351 @@
+/**
+ * 숙달 판정 규칙 (설계서 3.3) — 순수 함수. AI는 체크포인트별 결과만 보고하고, 통과·실패는 여기서 결정한다.
+ *
+ * 한 (학습목표, 수준) 칸의 판정:
+ *   점수   met 1 / partial 0.5 / missed 0, 가중치 critical 2 / 일반 1
+ *   커버리지 = Σ(가중치 × 점수) / Σ가중치   (체크포인트별 최고 도달 상태를 시도 간 누적)
+ *   통과 ⟺ 커버리지 ≥ θ(수준) AND critical 중 missed 없음 AND 해소되지 않은 오개념 없음
+ *   판정 보류: 평가 확신도 < 기준이면 상태를 바꾸지 않고 확인 질문 1회 (확인 질문의 답은 반드시 판정)
+ *   시도 상한(기본 3회)을 넘기면 gap(이 수준에서 소진)
+ */
+import { RUBRIC_LEVELS, type Checkpoint, type RubricLevel } from "../../shared/objectives";
+
+export type CheckpointStatus = "met" | "partial" | "missed";
+/** invalid: 평가 AI가 "이 기준 자체가 원문과 맞지 않는다"고 보고한 체크포인트 (채점에서 제외하고 기록) */
+export type CheckpointResult = { id: string; status: CheckpointStatus | "invalid"; evidence?: string };
+export type Misconception = { checkpointId?: string; text?: string };
+export type Evaluation = { results: CheckpointResult[]; misconceptions: Misconception[]; confidence: number };
+
+export type LevelStatus = "untested" | "in_progress" | "passed" | "gap" | "skipped";
+export type LevelState = {
+  status: LevelStatus;
+  /** 판정된 시도 수 (판정 보류는 세지 않음) */
+  attempts: number;
+  /** 체크포인트별 최고 도달 상태 (시도 간 누적 — 여러 질문이 함께 한 수준을 채울 수 있음) */
+  best: Record<string, CheckpointStatus>;
+  /** 원문과 맞지 않는 기준으로 보고된 체크포인트 */
+  invalid: string[];
+  /** 아직 해소되지 않은 오개념 ("*" = 특정 체크포인트에 연결되지 않은 오개념) */
+  misconceptions: string[];
+  bestCoverage: number;
+  /** 복습 라운드에서 다시 시도했는지 */
+  reviewed: boolean;
+};
+export type ObjectiveState = { levels: Record<RubricLevel, LevelState> };
+
+/** 통합 질문(여러 학습목표를 잇는 L3) 상태 — 기록용이며 숙달 판정을 막지 않는다 */
+export type SynthesisState = { status: "untested" | "answered"; passed?: boolean; coverage?: number };
+
+export type MasteryPolicy = {
+  theta: Record<RubricLevel, number>;
+  maxAttempts: number;
+  minConfidence: number;
+  requiredLevel: { core: RubricLevel; supporting: RubricLevel };
+  reviewRound: boolean;
+  /** 세션당 질문 수 상한의 절대 최대값 (실제 상한 = min(이 값, ceil(N × capFactor))) */
+  maxQuestionsPerSession: number;
+  capFactor: number;
+  /** 예상 질문 수 계수 (검증 전 가정값) */
+  expectedFactor: number;
+};
+
+export const DEFAULT_MASTERY_POLICY: MasteryPolicy = {
+  theta: { L1: 0.8, L2: 0.7, L3: 0.6 },
+  maxAttempts: 3,
+  minConfidence: 0.6,
+  requiredLevel: { core: "L3", supporting: "L2" },
+  reviewRound: true,
+  maxQuestionsPerSession: 60,
+  capFactor: 2.5,
+  expectedFactor: 1.3,
+};
+
+export type Importance = "core" | "supporting";
+export type MasteryObjective = {
+  id: string;
+  importance: Importance;
+  rubric: Record<RubricLevel, Checkpoint[]>;
+};
+
+const SCORE: Record<CheckpointStatus, number> = { met: 1, partial: 0.5, missed: 0 };
+const RANK: Record<CheckpointStatus, number> = { missed: 0, partial: 1, met: 2 };
+
+export function emptyLevelState(): LevelState {
+  return { status: "untested", attempts: 0, best: {}, invalid: [], misconceptions: [], bestCoverage: 0, reviewed: false };
+}
+
+export function initialObjectiveState(): ObjectiveState {
+  return { levels: { L1: emptyLevelState(), L2: emptyLevelState(), L3: emptyLevelState() } };
+}
+
+/** 이 학습목표가 통과해야 하는 수준들 (core → L1~L3, supporting → L1~L2) */
+export function requiredLevels(importance: Importance, policy: MasteryPolicy = DEFAULT_MASTERY_POLICY): RubricLevel[] {
+  const top = RUBRIC_LEVELS.indexOf(policy.requiredLevel[importance]);
+  return RUBRIC_LEVELS.slice(0, top + 1);
+}
+
+// ── 근거 인용 검사 ────────────────────────────────────────────────────────────
+
+const squash = (s: string) => s.replace(/[\s"'“”‘’`.,!?;:()[\]{}<>~·…\-]/g, "").toLowerCase();
+
+function bigrams(s: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < s.length - 1; i++) out.push(s.slice(i, i + 2));
+  return out;
+}
+
+/**
+ * 평가가 인용한 근거가 실제 답변에 있는지. 공백·문장부호 차이는 무시하고,
+ * 그대로 들어 있지 않으면 두 글자 조각의 75% 이상이 답변에 있어야 인정한다 (사소한 어미 변형 허용).
+ */
+export function evidenceInAnswer(evidence: string | undefined, answer: string): boolean {
+  const e = squash(evidence ?? "");
+  const a = squash(answer);
+  if (e.length < 2 || a.length === 0) return false;
+  if (a.includes(e)) return true;
+  const grams = bigrams(e);
+  const pool = new Set(bigrams(a));
+  const hit = grams.filter((g) => pool.has(g)).length;
+  return hit / grams.length >= 0.75;
+}
+
+/** 근거를 답변에서 찾을 수 없는 met은 partial로 낮춘다 (평가 환각 억제). 낮춘 체크포인트 ID도 돌려준다 */
+export function demoteUnsupported(results: CheckpointResult[], answer: string): { results: CheckpointResult[]; demoted: string[] } {
+  const demoted: string[] = [];
+  const out = results.map((r) => {
+    if (r.status === "met" && !evidenceInAnswer(r.evidence, answer)) {
+      demoted.push(r.id);
+      return { ...r, status: "partial" as const };
+    }
+    return r;
+  });
+  return { results: out, demoted };
+}
+
+// ── 커버리지와 판정 ───────────────────────────────────────────────────────────
+
+export type Judgement = { coverage: number; criticalMissed: string[]; scored: number; passed: boolean };
+
+/** 체크포인트 목록과 상태로 커버리지·통과를 계산 (invalid 제외, 상태가 없는 체크포인트는 missed) */
+export function judge(
+  checkpoints: Checkpoint[],
+  statusOf: (id: string) => CheckpointStatus | undefined,
+  theta: number,
+  opts: { invalid?: string[]; openMisconceptions?: number } = {}
+): Judgement {
+  const invalid = new Set(opts.invalid ?? []);
+  const scoredCps = checkpoints.filter((c) => !invalid.has(c.id));
+  let num = 0;
+  let den = 0;
+  const criticalMissed: string[] = [];
+  for (const c of scoredCps) {
+    const w = c.critical ? 2 : 1;
+    const st = statusOf(c.id) ?? "missed";
+    num += w * SCORE[st];
+    den += w;
+    if (c.critical && st === "missed") criticalMissed.push(c.id);
+  }
+  const coverage = den === 0 ? 0 : Math.round((num / den) * 1000) / 1000;
+  const passed = den > 0 && coverage >= theta && criticalMissed.length === 0 && (opts.openMisconceptions ?? 0) === 0;
+  return { coverage, criticalMissed, scored: scoredCps.length, passed };
+}
+
+export type AnswerMode = "confirm" | "remediate" | "sweep" | "review" | "synthesis";
+export type AnswerOutcome = "passed" | "failed" | "gap" | "inconclusive" | "skipped";
+
+/**
+ * 한 칸(학습목표, 수준)에 대한 답변 평가를 반영한다.
+ * mode는 이 답변이 응답한 질문의 종류 (confirm이면 판정 보류 없이 반드시 판정).
+ */
+export function applyAnswer(args: {
+  state: LevelState;
+  level: RubricLevel;
+  checkpoints: Checkpoint[];
+  evaluation: Evaluation;
+  answer: string;
+  mode: AnswerMode;
+  policy?: MasteryPolicy;
+}): { state: LevelState; outcome: AnswerOutcome; coverage: number; demoted: string[] } {
+  const policy = args.policy ?? DEFAULT_MASTERY_POLICY;
+  const prev = args.state;
+  if (prev.status === "passed" || prev.status === "skipped") {
+    return { state: prev, outcome: prev.status === "passed" ? "passed" : "skipped", coverage: prev.bestCoverage, demoted: [] };
+  }
+  const ids = new Set(args.checkpoints.map((c) => c.id));
+  const { results, demoted } = demoteUnsupported(
+    args.evaluation.results.filter((r) => ids.has(r.id)),
+    args.answer
+  );
+
+  // 판정 보류: 확신도가 낮으면 상태를 바꾸지 않고 확인 질문 1회 (연속 보류는 최대 1회)
+  if (args.evaluation.confidence < policy.minConfidence && args.mode !== "confirm") {
+    const st = prev.status === "untested" ? { ...prev, status: "in_progress" as const } : prev;
+    return { state: st, outcome: "inconclusive", coverage: prev.bestCoverage, demoted };
+  }
+
+  const best = { ...prev.best };
+  const invalid = new Set(prev.invalid);
+  for (const r of results) {
+    if (r.status === "invalid") {
+      invalid.add(r.id);
+      continue;
+    }
+    const cur = best[r.id];
+    if (!cur || RANK[r.status] > RANK[cur]) best[r.id] = r.status;
+  }
+
+  // 오개념: 새로 보고된 것은 추가, 이번 답에서 met이고 새 보고가 없으면 해소. 연결되지 않은 오개념은 "*"
+  const reported = new Set<string>();
+  for (const m of args.evaluation.misconceptions ?? []) {
+    const id = m.checkpointId && ids.has(m.checkpointId) ? m.checkpointId : "*";
+    reported.add(id);
+  }
+  const metNow = new Set(results.filter((r) => r.status === "met").map((r) => r.id));
+  const misconceptions = new Set<string>();
+  for (const id of prev.misconceptions) {
+    const cleared = id === "*" ? !reported.has("*") : metNow.has(id) && !reported.has(id);
+    if (!cleared) misconceptions.add(id);
+  }
+  reported.forEach((id) => misconceptions.add(id));
+
+  const attempts = prev.attempts + 1;
+  const j = judge(args.checkpoints, (id) => best[id], policy.theta[args.level], {
+    invalid: Array.from(invalid),
+    openMisconceptions: misconceptions.size,
+  });
+  const base: LevelState = {
+    ...prev,
+    attempts,
+    best,
+    invalid: Array.from(invalid),
+    misconceptions: Array.from(misconceptions),
+    bestCoverage: Math.max(prev.bestCoverage, j.coverage),
+  };
+
+  if (j.scored === 0) return { state: { ...base, status: "skipped" }, outcome: "skipped", coverage: 0, demoted };
+  if (j.passed) return { state: { ...base, status: "passed" }, outcome: "passed", coverage: j.coverage, demoted };
+  // gap 칸에 대한 시도(복습, 또는 복습의 확인 질문)는 한 번뿐 — 실패하면 복습 완료로 기록
+  if (args.mode === "review" || prev.status === "gap") {
+    return { state: { ...base, status: "gap", reviewed: true }, outcome: "gap", coverage: j.coverage, demoted };
+  }
+  if (attempts >= policy.maxAttempts) return { state: { ...base, status: "gap" }, outcome: "gap", coverage: j.coverage, demoted };
+  return { state: { ...base, status: "in_progress" }, outcome: "failed", coverage: j.coverage, demoted };
+}
+
+/**
+ * 통합 질문 답변 반영. 대상 체크포인트는 "학습목표ID:체크포인트ID" 형식이며 기준은 L3 θ.
+ * 통합 질문은 한 번만 묻고 결과를 기록한다 (숙달 판정을 막지 않음).
+ */
+export function applySynthesisAnswer(args: {
+  checkpoints: Checkpoint[];
+  evaluation: Evaluation;
+  answer: string;
+  policy?: MasteryPolicy;
+}): { state: SynthesisState; demoted: string[] } {
+  const policy = args.policy ?? DEFAULT_MASTERY_POLICY;
+  const ids = new Set(args.checkpoints.map((c) => c.id));
+  const { results, demoted } = demoteUnsupported(
+    args.evaluation.results.filter((r) => ids.has(r.id)),
+    args.answer
+  );
+  const invalid = results.filter((r) => r.status === "invalid").map((r) => r.id);
+  const status = new Map(results.filter((r) => r.status !== "invalid").map((r) => [r.id, r.status as CheckpointStatus]));
+  const j = judge(args.checkpoints, (id) => status.get(id), policy.theta.L3, {
+    invalid,
+    openMisconceptions: (args.evaluation.misconceptions ?? []).length,
+  });
+  return { state: { status: "answered", passed: j.passed, coverage: j.coverage }, demoted };
+}
+
+// ── 학습목표·토픽 상태 ─────────────────────────────────────────────────────────
+
+/** 하위 수준을 모두 통과해서 이 수준을 물을 수 있는지 (L2는 L1 통과 후, L3는 L2 통과 후) */
+export function lowerLevelsPassed(state: ObjectiveState, level: RubricLevel): boolean {
+  const idx = RUBRIC_LEVELS.indexOf(level);
+  for (let i = 0; i < idx; i++) if (state.levels[RUBRIC_LEVELS[i]].status !== "passed") return false;
+  return true;
+}
+
+/** 하위 수준이 gap/skipped라서 (복습에서 통과하지 않는 한) 더 진행할 수 없는 수준인지 */
+export function isBlocked(state: ObjectiveState, level: RubricLevel): boolean {
+  const idx = RUBRIC_LEVELS.indexOf(level);
+  for (let i = 0; i < idx; i++) {
+    const st = state.levels[RUBRIC_LEVELS[i]].status;
+    if (st === "gap" || st === "skipped") return true;
+  }
+  return false;
+}
+
+export function isObjectiveMastered(o: MasteryObjective, state: ObjectiveState, policy = DEFAULT_MASTERY_POLICY): boolean {
+  return requiredLevels(o.importance, policy).every((lv) => state.levels[lv].status === "passed");
+}
+
+export type TopicStatus = "in_progress" | "mastered" | "completed_with_gaps";
+
+/** 숙달되지 않은 칸 (리포트·복습 대상) */
+export function listGaps(
+  objectives: MasteryObjective[],
+  states: Record<string, ObjectiveState>,
+  policy = DEFAULT_MASTERY_POLICY
+): { objectiveId: string; level: RubricLevel; reason: "gap" | "blocked" | "skipped" | "untested" }[] {
+  const out: { objectiveId: string; level: RubricLevel; reason: "gap" | "blocked" | "skipped" | "untested" }[] = [];
+  for (const o of objectives) {
+    const st = states[o.id] ?? initialObjectiveState();
+    for (const lv of requiredLevels(o.importance, policy)) {
+      const s = st.levels[lv].status;
+      if (s === "passed") continue;
+      const reason = s === "gap" ? "gap" : s === "skipped" ? "skipped" : isBlocked(st, lv) ? "blocked" : "untested";
+      out.push({ objectiveId: o.id, level: lv, reason });
+    }
+  }
+  return out;
+}
+
+// ── 진행 칸과 질문 수 (설계서 3.11) ───────────────────────────────────────────
+
+export type Progress = {
+  /** 진행 칸 수 N = 3×core + 2×supporting + (학습목표 2개 이상이면 통합 1) */
+  total: number;
+  /** 통과한 칸 수 k (통합 질문은 답하면 1칸) */
+  passed: number;
+  gaps: number;
+  minQuestions: number;
+  expectedQuestions: number;
+  maxQuestions: number;
+};
+
+export function sessionQuestionCap(total: number, policy = DEFAULT_MASTERY_POLICY): number {
+  return Math.min(policy.maxQuestionsPerSession, Math.ceil(total * policy.capFactor));
+}
+
+export function computeProgress(
+  objectives: MasteryObjective[],
+  states: Record<string, ObjectiveState>,
+  synthesis: SynthesisState,
+  policy = DEFAULT_MASTERY_POLICY
+): Progress {
+  let total = 0;
+  let passed = 0;
+  let gaps = 0;
+  for (const o of objectives) {
+    const st = states[o.id] ?? initialObjectiveState();
+    for (const lv of requiredLevels(o.importance, policy)) {
+      total += 1;
+      const s = st.levels[lv].status;
+      if (s === "passed") passed += 1;
+      else if (s === "gap" || s === "skipped") gaps += 1;
+    }
+  }
+  if (objectives.length >= 2) {
+    total += 1;
+    if (synthesis.status === "answered") passed += 1;
+  }
+  return {
+    total,
+    passed,
+    gaps,
+    minQuestions: total,
+    expectedQuestions: Math.ceil(total * policy.expectedFactor),
+    maxQuestions: sessionQuestionCap(total, policy),
+  };
+}
