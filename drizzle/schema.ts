@@ -118,6 +118,10 @@ export const learningSessions = mysqlTable("learningSessions", {
   selectedStructure: mysqlEnum("selectedStructure", ["tree", "conceptMap", "learningPath"]),
   // 학습 시 포함할 Knowledge Library 자료 ID 목록 (JSON 배열)
   libraryContextIds: json("libraryContextIds").$type<number[]>(),
+  // 숙달 모드 (설계서 2c): 0 = 기존 흐름, 1 = 학습목표 기준 숙달 학습
+  masteryMode: int("masteryMode").default(0).notNull(),
+  // 숙달 모드의 학습 단위 ID
+  masteryUnitId: varchar("masteryUnitId", { length: 191 }),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   completedAt: timestamp("completedAt"),
@@ -251,6 +255,11 @@ export const questions = mysqlTable("questions", {
   difficultyLevel: varchar("difficultyLevel", { length: 32 }),
   generationPromptSnapshotJson: json("generationPromptSnapshotJson"),
   policySnapshotJson: json("policySnapshotJson"),
+  // 숙달 모드 질문 (설계서 2c): 학습목표 행 ID(통합 질문은 null), 수준, 계획 종류, 대상 체크포인트
+  objectiveId: varchar("objectiveId", { length: 32 }),
+  cognitiveLevel: varchar("cognitiveLevel", { length: 4 }),
+  planMode: varchar("planMode", { length: 16 }),
+  targetCheckpointIdsJson: json("targetCheckpointIdsJson"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 
@@ -281,6 +290,13 @@ export const questionEvaluations = mysqlTable("questionEvaluations", {
   dimensionsSnapshotJson: json("dimensionsSnapshotJson"),
   weightsSnapshotJson: json("weightsSnapshotJson"),
   policySnapshotJson: json("policySnapshotJson"),
+  // 숙달 모드 판정 (설계서 2c): 서버 규칙의 결과
+  objectiveId: varchar("objectiveId", { length: 32 }),
+  cognitiveLevel: varchar("cognitiveLevel", { length: 4 }),
+  outcome: varchar("outcome", { length: 16 }), // passed | failed | gap | inconclusive | skipped
+  coverage: float("coverage"),
+  passed: tinyint("passed"),
+  checkpointResultsJson: json("checkpointResultsJson"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 

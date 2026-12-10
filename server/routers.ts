@@ -42,6 +42,10 @@ import {
   type ObjectiveStepResult,
 } from "./analysis/objectivePipeline";
 import { createObjectiveJobStore } from "./analysis/objectiveStore";
+import { getMasteryInfo, listSessionMasteryQuestions, makeMasteryDeps, masteryEnabled } from "./mastery/runtime";
+import { answerMasteryTurn, startMasteryTurn, type TurnContext, type TurnResult } from "./mastery/turn";
+import { loadUnitObjectives, type MasteryOwner } from "./mastery/store";
+import { mergeUnitSources } from "../shared/learningUnits";
 import type { LearningUnit } from "../shared/learningUnits";
 import type { ObjectiveDraft } from "../shared/objectives";
 import { documentChunks as documentChunksTable } from "../drizzle/schema";
@@ -72,6 +76,7 @@ import {
   questionTypeDimensionWeights,
   socraticEvaluationPolicies,
   documents,
+  learningSessions as learningSessionsTable,
 } from "../drizzle/schema";
 import { eq, and, desc, inArray } from "drizzle-orm";
 import {
@@ -889,8 +894,10 @@ async function queueObjectivesForSession(userId: number, owner: ObjectiveOwner, 
     // 대기열 등록은 짧은 DB 작업이라 기다린다 → 학습 화면이 "생성 중" 상태를 바로 볼 수 있다
     const ensured = await ensureObjectiveUnit(makeObjectiveDeps(userId), owner, topicId);
     if (ensured.queued || ensured.reason === "busy") driveObjectivesInBackground(userId, owner, topicId);
+    return ensured;
   } catch (e) {
     console.warn("[OBJECTIVES] 학습목표 생성 요청 실패(학습은 그대로 진행):", e);
+    return null;
   }
 }
 
@@ -1601,6 +1608,260 @@ Format the summary with:
 
 // ── Login Rate Limiter — db.ts의 checkLoginRateLimitDb/recordLoginFailureDb/resetLoginAttemptsDb 사용 ──
 
+// ─── 숙달 모드 (설계서 2c) ────────────────────────────────────────────────────
+
+function masteryOwnerOf(session: { groupId?: number | null; documentId: number }): MasteryOwner {
+  return session.groupId ? { type: "group", id: session.groupId } : { type: "document", id: session.documentId };
+}
+
+/** 최근 대화 몇 개를 AI 맥락용 텍스트로 */
+function recentConversationText(messages: Array<{ role: string; content: string }>, count = 6): string {
+  return messages
+    .slice(-count)
+    .map((m) => `[${m.role === "ai" ? "튜터" : "학습자"}]: ${m.content.slice(0, 600)}`)
+    .join("\n");
+}
+
+function masteryTurnContext(opts: {
+  unitTitle: string;
+  languageCode: string;
+  learnerLevel: string;
+  messages: Array<{ role: string; content: string }>;
+  startedAt: number;
+}): TurnContext {
+  return {
+    unitTitle: opts.unitTitle,
+    languageName: LANGUAGE_NAMES[opts.languageCode] || "Korean",
+    learnerLevelInstruction: LEARNER_LEVEL_INSTRUCTIONS[opts.learnerLevel] ?? "",
+    recentConversation: recentConversationText(opts.messages),
+    startedAt: opts.startedAt,
+  };
+}
+
+/** 턴 결과를 학습자에게 보일 메시지로 */
+function masteryMessageContent(result: TurnResult): string {
+  const body = result.next.kind === "question" ? result.next.question : result.next.message;
+  return result.feedback ? `${result.feedback}\n\n${body}` : body;
+}
+
+async function loadLibraryContextFor(userId: number): Promise<string> {
+  try {
+    const db = await getDb();
+    if (!db) return "";
+    const { knowledgeLibrary } = await import("../drizzle/schema");
+    const libItems = await db
+      .select({ title: knowledgeLibrary.title, extractedText: knowledgeLibrary.extractedText })
+      .from(knowledgeLibrary)
+      .where(eq(knowledgeLibrary.addedBy, userId));
+    return libItems
+      .map((item) => `[Knowledge Library: ${item.title}]\n${item.extractedText ?? ""}`.trim())
+      .filter(Boolean)
+      .join("\n\n---\n\n");
+  } catch (e) {
+    console.warn("[Library Context] 컨텍스트 조회 실패:", e);
+    return "";
+  }
+}
+
+/** 첫 질문을 만들 권한을 한 요청만 갖도록 (totalQuestions 0 → 1 조건부 갱신) */
+async function claimFirstQuestion(sessionId: number): Promise<boolean> {
+  const db = await getDb();
+  if (!db) throw new Error("DB 연결 실패");
+  const [res] = await db
+    .update(learningSessionsTable)
+    .set({ totalQuestions: 1 })
+    .where(and(eq(learningSessionsTable.id, sessionId), eq(learningSessionsTable.totalQuestions, 0)));
+  return ((res as { affectedRows?: number }).affectedRows ?? 0) > 0;
+}
+
+/**
+ * 숙달 세션의 첫 질문을 만든다. 학습목표가 없으면(대체됨) 기존 방식 첫 질문으로 바꾸고 숙달 모드를 끈다.
+ * 호출 전에 claimFirstQuestion으로 권한을 얻어야 한다.
+ */
+async function createMasteryFirstQuestion(opts: {
+  userId: number;
+  session: { id: number; documentId: number; groupId?: number | null; startTopicId: string | null; startTopicTitle: string | null; openQloopMode?: number | null };
+  unitId: string;
+  learnerLevel: "student" | "college" | "general";
+  useMastery: boolean;
+}): Promise<void> {
+  const { userId, session } = opts;
+  const owner = masteryOwnerOf(session);
+  const doc = await getDocumentById(session.documentId);
+  const group = session.groupId ? await getDocumentGroupById(session.groupId) : null;
+  const languageCode = (doc as any)?.learningLanguage || "ko";
+  const unitTitle = session.startTopicTitle ?? "";
+  const objectives = opts.useMastery ? (await loadUnitObjectives(owner, opts.unitId)).objectives : [];
+
+  if (objectives.length > 0) {
+    const scope = { userId, sessionId: session.id, owner, unitId: opts.unitId };
+    const result = await startMasteryTurn(
+      makeMasteryDeps(scope),
+      masteryTurnContext({ unitTitle, languageCode, learnerLevel: opts.learnerLevel, messages: [], startedAt: Date.now() })
+    );
+    if (result.next.kind !== "question") throw new Error("첫 질문을 계획하지 못했습니다.");
+    await createSessionMessage({
+      sessionId: session.id,
+      role: "ai",
+      messageType: "question",
+      content: result.next.question,
+      topicId: session.startTopicId ?? undefined,
+      topicTitle: unitTitle,
+      questionIndex: 1,
+      questionTypeName: result.next.plan.questionType,
+      socraticQuestionId: result.next.questionId,
+    });
+    return;
+  }
+
+  // 학습목표가 없음 → 기존 방식으로 시작
+  await updateLearningSession(session.id, { masteryMode: 0 } as any);
+  const structure = (group as any)?.structure ?? (doc as any)?.structure ?? null;
+  const topicContext = extractTopicContext(structure, session.startTopicId ?? "", unitTitle);
+  const libraryContext = (session.openQloopMode ?? 0) >= 1 ? await loadLibraryContextFor(userId) : "";
+  const firstQuestion = await generateFirstQuestion(
+    unitTitle,
+    "",
+    group ? group.name : doc?.title ?? "",
+    session.openQloopMode === 1,
+    languageCode,
+    libraryContext,
+    userId,
+    topicContext,
+    opts.learnerLevel
+  );
+  await createSessionMessage({
+    sessionId: session.id,
+    role: "ai",
+    messageType: "question",
+    content: firstQuestion,
+    topicId: session.startTopicId ?? undefined,
+    topicTitle: unitTitle,
+    questionIndex: 1,
+  });
+}
+
+/** 숙달 세션의 메시지 처리 (답변 → 평가·판정·다음 질문 / 역질문 → 답한 뒤 대기 중인 질문으로 복귀) */
+async function handleMasteryMessage(opts: {
+  userId: number;
+  session: any;
+  content: string;
+  isUserQuestion: boolean;
+  learnerLevel: "student" | "college" | "general";
+  messages: Array<{ role: string; content: string }>;
+  languageCode: string;
+}): Promise<{ aiMessage: string; messageType: string; isTopicComplete: boolean; paused?: boolean }> {
+  const startedAt = Date.now();
+  const { userId, session } = opts;
+  const owner = masteryOwnerOf(session);
+  const scope = { userId, sessionId: session.id as number, owner, unitId: session.masteryUnitId as string };
+  const deps = makeMasteryDeps(scope);
+  const ctxT = masteryTurnContext({
+    unitTitle: session.startTopicTitle ?? "",
+    languageCode: opts.languageCode,
+    learnerLevel: opts.learnerLevel,
+    messages: opts.messages,
+    startedAt,
+  });
+
+  if (opts.isUserQuestion) {
+    // 역질문: 원문 근거로 답하고, 대기 중인 질문을 다시 보여준다 (진행 상태에는 영향 없음)
+    const records = await listSessionMasteryQuestions(session.id);
+    const pending = [...records].reverse().find((r) => r.outcome === null) ?? null;
+    const { objectives } = await deps.loadObjectives();
+    const involved = pending?.objectiveId ? objectives.filter((o) => o.id === pending.objectiveId) : objectives;
+    const sourceText = await deps.loadSourceText(mergeUnitSources(involved.flatMap((o) => o.sources)), 6000);
+    let answer = "";
+    try {
+      const response = await aiInvoke(userId, {
+        messages: [
+          {
+            role: "system" as const,
+            content: `You are a tutor. The learner asked a question during a learning session. Answer it clearly and briefly (at most 5 sentences) in ${ctxT.languageName}, based on the SOURCE TEXT. Do NOT ask a new question. Do NOT tell the learner to read the document.${ctxT.learnerLevelInstruction ?? ""}`,
+          },
+          {
+            role: "user" as const,
+            content: `Learning unit: "${ctxT.unitTitle}"\n\nSOURCE TEXT:\n${sourceText}\n\nRECENT CONVERSATION:\n${ctxT.recentConversation}\n\nLearner's question: ${opts.content}`,
+          },
+        ],
+      });
+      const raw = response.choices[0]?.message?.content;
+      answer = typeof raw === "string" ? raw.trim() : "";
+    } catch {
+      throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "AI 응답 생성에 실패했습니다. 잠시 후 다시 시도해 주세요." });
+    }
+    const content = pending ? `${answer || "좋은 질문이에요."}\n\n다시 앞의 질문으로 돌아가 볼게요.\n${pending.questionText}` : answer;
+    await createSessionMessage({
+      sessionId: session.id,
+      role: "ai",
+      messageType: "ai_answer",
+      content,
+      topicId: session.currentTopicId ?? undefined,
+      topicTitle: session.startTopicTitle ?? undefined,
+    });
+    return { aiMessage: content, messageType: "ai_answer", isTopicComplete: false };
+  }
+
+  let result: TurnResult;
+  try {
+    result = await answerMasteryTurn(deps, ctxT, opts.content);
+  } catch (e) {
+    console.error("[MASTERY] 답변 처리 실패:", e);
+    throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "AI 응답 생성에 실패했습니다. 잠시 후 다시 시도해 주세요." });
+  }
+  const content = masteryMessageContent(result);
+  const answered = (session.answeredQuestions || 0) + 1;
+
+  if (result.next.kind === "question") {
+    const questionCount = (session.totalQuestions || 0) + 1;
+    await createSessionMessage({
+      sessionId: session.id,
+      role: "ai",
+      messageType: "question",
+      content,
+      topicId: session.currentTopicId ?? undefined,
+      topicTitle: session.startTopicTitle ?? undefined,
+      questionIndex: questionCount,
+      questionTypeName: result.next.plan.questionType,
+      socraticQuestionId: result.next.questionId,
+    });
+    await updateLearningSession(session.id, { answeredQuestions: answered, totalQuestions: questionCount });
+    return { aiMessage: content, messageType: "question", isTopicComplete: false };
+  }
+
+  await createSessionMessage({
+    sessionId: session.id,
+    role: "ai",
+    messageType: "feedback",
+    content,
+    topicId: session.currentTopicId ?? undefined,
+    topicTitle: session.startTopicTitle ?? undefined,
+  });
+
+  if (result.next.kind === "pause") {
+    await updateLearningSession(session.id, { answeredQuestions: answered, status: "paused" });
+    return { aiMessage: content, messageType: "feedback", isTopicComplete: false, paused: true };
+  }
+
+  // 단원 완료 (숙달 또는 미흡 부분과 함께 종료)
+  const completedTopics = Array.isArray(session.completedTopics) ? [...session.completedTopics] : [];
+  if (session.currentTopicId && !completedTopics.includes(session.currentTopicId)) completedTopics.push(session.currentTopicId);
+  let summary: string | undefined;
+  try {
+    const all = await getSessionMessages(session.id);
+    summary = await generateSessionSummary(
+      session.startTopicTitle ?? "",
+      session.startTopicTitle ?? "",
+      all.map((m) => ({ role: m.role, content: m.content })),
+      userId
+    );
+  } catch (e) {
+    console.warn("[MASTERY] 요약 생성 실패(완료 처리는 계속):", e);
+  }
+  await updateLearningSession(session.id, { completedTopics, answeredQuestions: answered, ...(summary ? { summary } : {}) });
+  return { aiMessage: content, messageType: "feedback", isTopicComplete: true };
+}
+
 export const appRouter = router({
   system: systemRouter,
   socratic: socraticRouter,
@@ -2264,7 +2525,7 @@ export const appRouter = router({
           (s) => s.status === "active" && s.startTopicId === input.topicId
         );
         // 이 학습 단위의 학습목표(학습 기준) 생성 요청 — 백그라운드, 세션 시작을 막지 않음 (설계서 1c)
-        await queueObjectivesForSession(
+        const ensured = await queueObjectivesForSession(
           ctx.user.id,
           input.groupId ? { type: "group", id: input.groupId } : { type: "document", id: input.documentId },
           input.topicId
@@ -2282,6 +2543,11 @@ export const appRouter = router({
           };
         }
 
+        // 숙달 모드 (설계서 2c): 학습 단위를 알 수 있고 학습목표가 준비됐거나 준비 중이면 숙달 세션으로 시작
+        const masteryUnitId =
+          masteryEnabled() && ensured?.unitId && (ensured.queued || ensured.reason === "ready" || ensured.reason === "busy")
+            ? ensured.unitId
+            : null;
         const sessionId = await createLearningSession({
           userId: ctx.user.id,
           documentId: input.documentId,
@@ -2297,7 +2563,34 @@ export const appRouter = router({
           evaluationPolicyId: input.evaluationPolicyId ?? null,
           selectedStructure: input.selectedStructure ?? null,
           libraryContextIds: null, // qloopModel로 대체 (Curated/Open은 런타임에 자동 로드)
-        });
+          masteryMode: masteryUnitId ? 1 : 0,
+          masteryUnitId,
+        } as any);
+
+        if (masteryUnitId) {
+          if (ensured?.reason !== "ready") {
+            // 학습목표를 만드는 중 → 학습 화면이 준비를 기다렸다가 첫 질문을 요청한다 (prepareMastery)
+            return { sessionId, firstQuestion: "", preparing: true };
+          }
+          // 준비됨(승인 또는 대체) → 바로 첫 질문 (대체된 단위는 기존 방식으로 전환)
+          if (await claimFirstQuestion(sessionId)) {
+            try {
+              await createMasteryFirstQuestion({
+                userId: ctx.user.id,
+                session: { id: sessionId, documentId: input.documentId, groupId: input.groupId ?? null, startTopicId: input.topicId, startTopicTitle: input.topicTitle, openQloopMode: openQloopModeVal },
+                unitId: masteryUnitId,
+                learnerLevel: input.learnerLevel,
+                useMastery: true,
+              });
+            } catch (e) {
+              console.error("[MASTERY] 첫 질문 생성 실패:", e);
+              await updateLearningSession(sessionId, { status: "paused", totalQuestions: 0 });
+              throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "첫 질문 생성에 실패했습니다. 잠시 후 다시 시도해 주세요." });
+            }
+          }
+          const msgs = await getSessionMessages(sessionId);
+          return { sessionId, firstQuestion: msgs.find((m) => m.role === "ai")?.content ?? "" };
+        }
         // 첫 번째 질문 생성 — 문서 직접 참조 없이 토픽 정보만 사용
         const learningLang = (doc as any).learningLanguage || "ko";
         const startGroup = input.groupId ? await getDocumentGroupById(input.groupId) : null;
@@ -2398,6 +2691,19 @@ export const appRouter = router({
         // 다음 질문 생성 시 현재 답변을 반영한 누적 답변 수 기준으로 난이도 계산
         const currentAnsweredForTier = (session.answeredQuestions || 0) + (input.isUserQuestion ? 0 : 1);
         const docLearningLang = (doc as any)?.learningLanguage ?? (sessionGroup as any)?.learningLanguage ?? "ko";
+
+        // 숙달 세션 (설계서 2c): 서버 규칙으로 판정하고 계획기가 다음 질문을 정한다
+        if ((session as any).masteryMode === 1 && (session as any).masteryUnitId) {
+          return handleMasteryMessage({
+            userId: ctx.user.id,
+            session,
+            content: input.content,
+            isUserQuestion: input.isUserQuestion,
+            learnerLevel: input.learnerLevel,
+            messages: messages.map((m) => ({ role: m.role, content: m.content })),
+            languageCode: docLearningLang,
+          });
+        }
         // Curated / Open: 세션 openQloopMode 기반으로 Library 자동 로드
         let libraryContext = "";
         if (sessionIsCurated) {
@@ -2662,6 +2968,55 @@ export const appRouter = router({
         const session = await getLearningSessionById(input.sessionId);
         if (!session || session.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "세션을 찾을 수 없습니다." });
         return getSessionMessages(input.sessionId);
+      }),
+
+    // 숙달 세션: 학습목표 준비를 확인하고, 준비되면 첫 질문을 만든다 (학습 화면이 몇 초마다 호출)
+    prepareMastery: protectedProcedure
+      .input(
+        z.object({
+          sessionId: z.number(),
+          learnerLevel: z.enum(["student", "college", "general"]).default("general"),
+          /** 너무 오래 걸리면 기존 방식으로 시작 */
+          giveUp: z.boolean().default(false),
+        })
+      )
+      .mutation(async ({ ctx, input }) => {
+        const session = await getLearningSessionById(input.sessionId);
+        if (!session || session.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "세션을 찾을 수 없습니다." });
+        const s = session as any;
+        if ((session.totalQuestions ?? 0) > 0 || s.masteryMode !== 1 || !s.masteryUnitId) return { status: "ready" as const };
+        const owner = masteryOwnerOf(s);
+        let useMastery = !input.giveUp;
+        if (useMastery) {
+          const ensured = await ensureObjectiveUnit(makeObjectiveDeps(ctx.user.id), owner, session.startTopicId ?? "");
+          if (ensured.queued || ensured.reason === "busy") return { status: "preparing" as const };
+          if (ensured.reason !== "ready") useMastery = false;
+        }
+        if (!(await claimFirstQuestion(session.id))) return { status: "ready" as const };
+        try {
+          await createMasteryFirstQuestion({ userId: ctx.user.id, session: s, unitId: s.masteryUnitId, learnerLevel: input.learnerLevel, useMastery });
+        } catch (e) {
+          console.error("[MASTERY] 첫 질문 생성 실패:", e);
+          await updateLearningSession(session.id, { totalQuestions: 0 });
+          throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "첫 질문 생성에 실패했습니다. 잠시 후 다시 시도해 주세요." });
+        }
+        return { status: "ready" as const };
+      }),
+
+    // 숙달 세션 진행 정보 (통과 칸 k/N 등). 숙달 세션이 아니면 null
+    mastery: protectedProcedure
+      .input(z.object({ sessionId: z.number() }))
+      .query(async ({ ctx, input }) => {
+        const session = await getLearningSessionById(input.sessionId);
+        if (!session || session.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "세션을 찾을 수 없습니다." });
+        const s = session as any;
+        if (s.masteryMode !== 1 || !s.masteryUnitId) return null;
+        try {
+          return await getMasteryInfo({ userId: ctx.user.id, owner: masteryOwnerOf(s), unitId: s.masteryUnitId }, (session.totalQuestions ?? 0) > 0);
+        } catch (e) {
+          console.warn("[MASTERY] 진행 정보 조회 실패:", e);
+          return null;
+        }
       }),
 
     // 세션 상세 조회

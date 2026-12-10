@@ -167,6 +167,51 @@ export default function LearningSession() {
     refetchObjStatus();
   });
 
+  // 숙달 세션 (설계서 2c): 통과 칸 진도, 학습 기준 준비 대기
+  const isMasterySession = (session as any)?.masteryMode === 1;
+  const { data: masteryInfo, refetch: refetchMastery } = trpc.session.mastery.useQuery(
+    { sessionId },
+    { enabled: isAuthenticated && !!sessionId && isMasterySession }
+  );
+  const prepareMastery = trpc.session.prepareMastery.useMutation();
+  const isPreparing =
+    isMasterySession && session?.status === "active" && (session?.totalQuestions ?? 0) === 0 && !!messages && messages.length === 0;
+  const prepareStartRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!isPreparing) {
+      prepareStartRef.current = null;
+      return;
+    }
+    if (prepareStartRef.current === null) prepareStartRef.current = Date.now();
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      if (cancelled) return;
+      // 2분 30초가 지나도 준비되지 않으면 기존 방식으로 시작
+      const giveUp = Date.now() - (prepareStartRef.current ?? Date.now()) > 150_000;
+      try {
+        const r = await prepareMastery.mutateAsync({ sessionId, learnerLevel, giveUp });
+        if (cancelled) return;
+        if ((r as any)?.status === "ready") {
+          await refetchMessages();
+          await refetchSession();
+          refetchMastery();
+          return;
+        }
+      } catch (e: unknown) {
+        if (cancelled) return;
+        toast.error(e instanceof Error ? e.message : "학습 준비 중 오류가 발생했습니다.");
+      }
+      timer = setTimeout(tick, 3000);
+    };
+    tick();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPreparing, sessionId]);
+
   const sendMessage = trpc.session.sendMessage.useMutation();
   const updateModel = trpc.session.updateModel.useMutation();
   const completeSession = trpc.session.complete.useMutation();
@@ -273,7 +318,9 @@ export default function LearningSession() {
       const result = await sendMessage.mutateAsync({ sessionId, content, isUserQuestion, learnerLevel });
       await refetchMessages();
       await refetchSession();
+      if (isMasterySession) refetchMastery();
       if (result.isTopicComplete) toast.success("토픽 학습 완료!", { duration: 3000 });
+      if ((result as any).paused) toast.info("이번 세션의 질문 수 상한에 도달해 일시중지했어요.", { duration: 4000 });
       setIsUserQuestion(false);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "메시지 전송 실패";
@@ -318,8 +365,15 @@ export default function LearningSession() {
 
   const completedTopics = Array.isArray(session?.completedTopics) ? session.completedTopics : [];
   const MIN_QUESTIONS = 24;
-  const progress = Math.min(Math.round(((session?.answeredQuestions ?? 0) / MIN_QUESTIONS) * 100), 100);
+  const masteryProgress = (masteryInfo as any)?.progress as { total: number; passed: number } | undefined;
+  const progress =
+    isMasterySession && masteryProgress && masteryProgress.total > 0
+      ? Math.min(Math.round((masteryProgress.passed / masteryProgress.total) * 100), 100)
+      : Math.min(Math.round(((session?.answeredQuestions ?? 0) / MIN_QUESTIONS) * 100), 100);
+  const progressLabel =
+    isMasterySession && masteryProgress && masteryProgress.total > 0 ? `${masteryProgress.passed}/${masteryProgress.total}칸` : `${progress}%`;
   const isCompleted = session?.status === "completed";
+  const isPaused = isMasterySession && session?.status === "paused";
 
   const modelConfig = {
     core: { label: "Core QLoop", color: "#0F0F0F", borderClass: "border-[#0F0F0F]" },
@@ -366,7 +420,13 @@ export default function LearningSession() {
                 style={{ width: `${progress}%`, backgroundColor: "var(--pm-indigo)" }}
               />
             </div>
-            <span className="text-xs font-bold tabular-nums" style={{ color: "var(--pm-indigo)" }}>{progress}%</span>
+            <span
+              className="text-xs font-bold tabular-nums"
+              style={{ color: "var(--pm-indigo)" }}
+              title={isMasterySession ? "학습 기준 통과 칸 (핵심 목표는 기초·심화·응용 3칸, 보조 목표는 2칸, 통합 질문 1칸)" : undefined}
+            >
+              {progressLabel}
+            </span>
           </div>
 
           {/* Right controls */}
@@ -522,7 +582,25 @@ export default function LearningSession() {
         <div className="flex-1 flex flex-col">
           {/* Messages */}
           <div className="flex-1 overflow-y-auto px-4 sm:px-8 py-5 sm:py-7">
-            {!messages || messages.length === 0 ? (
+            {isPreparing ? (
+              <div className="flex flex-col items-center justify-center h-full gap-3 text-center px-6">
+                <div className="flex gap-1">
+                  {[0, 1, 2].map((i) => (
+                    <div
+                      key={i}
+                      className="w-2 h-2 rounded-full animate-bounce"
+                      style={{ backgroundColor: "var(--pm-indigo)", animationDelay: `${i * 0.15}s` }}
+                    />
+                  ))}
+                </div>
+                <p className="text-sm font-semibold text-[#0F0F0F]">이 단원의 학습 기준을 준비하고 있어요</p>
+                <p className="text-xs text-[#737373] leading-relaxed">
+                  자료를 바탕으로 학습목표와 평가 기준(기초 이해·심화 추론·응용)을 만들고 점검합니다.
+                  <br />
+                  보통 30초~1분 걸리며, 단원마다 처음 한 번만 기다리면 됩니다.
+                </p>
+              </div>
+            ) : !messages || messages.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-full gap-4">
                 <BookOpen size={32} className="text-[#D4D4D2]" />
                 <p className="text-sm text-[#A3A3A3]">메시지를 불러오는 중...</p>
@@ -559,7 +637,23 @@ export default function LearningSession() {
           </div>
 
           {/* Input area */}
-          {!isCompleted ? (
+          {isPreparing ? null : isPaused ? (
+            <div className="bg-white border-t border-[#E5E5E3] px-4 sm:px-7 py-4 sm:py-5" style={{ paddingBottom: "calc(1rem + env(safe-area-inset-bottom))" }}>
+              <div className="flex items-center gap-4">
+                <div>
+                  <p className="text-sm font-semibold">이번 세션은 일시중지되었습니다.</p>
+                  <p className="text-xs text-[#A3A3A3]">같은 주제로 다시 학습을 시작하면 통과한 칸은 건너뛰고 이어서 진행합니다.</p>
+                </div>
+                <button
+                  onClick={() => navigate((session as any).groupId ? `/groups/${(session as any).groupId}` : `/documents/${session.documentId}`)}
+                  className="ml-auto px-5 py-2.5 text-xs font-semibold rounded-lg text-white transition-colors hover:opacity-90"
+                  style={{ backgroundColor: "var(--pm-indigo)" }}
+                >
+                  {(session as any).groupId ? "그룹으로 돌아가기" : "자료로 돌아가기"}
+                </button>
+              </div>
+            </div>
+          ) : !isCompleted ? (
             <div className="bg-white border-t border-[#E5E5E3] px-4 sm:px-7 py-4 sm:py-5" style={{ paddingBottom: "calc(1rem + env(safe-area-inset-bottom))" }}>
               {/* Mode toggle - pill segment */}
               <div className="flex items-center gap-3 mb-4">

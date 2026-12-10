@@ -1,0 +1,131 @@
+import { describe, expect, it, vi } from "vitest";
+import type { Checkpoint } from "../../shared/objectives";
+import { answerMasteryTurn, startMasteryTurn, type EvaluationRecord, type MasteryQuestionRecord, type MasteryTurnDeps } from "./turn";
+import type { UnitMastery, UnitObjective } from "./store";
+
+const cp = (id: string, critical = false): Checkpoint => ({ id, text: `${id} 기준`, critical });
+const objective = (id: string, importance: "core" | "supporting"): UnitObjective => ({
+  id,
+  key: `lo${id}`,
+  title: `목표${id}`,
+  statement: `학습자는 목표${id}를 설명할 수 있다.`,
+  importance,
+  sources: [{ documentId: 1, chunkIdx: [0] }],
+  rubric: { L1: [cp("L1-1", true)], L2: [cp("L2-1", true)], L3: [cp("L3-1", true)] },
+});
+
+const GOOD = "정답 근거를 들어 설명합니다";
+
+function makeDeps(opts: { objectives?: UnitObjective[]; evaluate?: MasteryTurnDeps["evaluateInvoke"] } = {}) {
+  const objectives = opts.objectives ?? [objective("11", "core"), objective("12", "supporting")];
+  let saved: UnitMastery | null = null;
+  const questions: MasteryQuestionRecord[] = [];
+  const evaluations: EvaluationRecord[] = [];
+  let n = 0;
+  const deps: MasteryTurnDeps = {
+    loadObjectives: async () => ({ version: 1, objectives }),
+    loadMastery: async () => saved,
+    saveMastery: async (m) => {
+      saved = JSON.parse(JSON.stringify(m));
+    },
+    loadSourceText: async () => "[[S1]] 원문",
+    listSessionQuestions: async () => questions.map((q) => ({ ...q })),
+    saveQuestion: async (q) => {
+      const id = ++n;
+      questions.push({ ...q, id, outcome: null });
+      return id;
+    },
+    saveEvaluation: async (e) => {
+      evaluations.push(e);
+      const q = questions.find((x) => x.id === e.questionId);
+      if (q) q.outcome = e.outcome;
+    },
+    typeGuide: async () => null,
+    evaluateInvoke:
+      opts.evaluate ??
+      (async (_s, user) => {
+        const ids = Array.from(user.matchAll(/^- (\S+) \[TARGET\]/gm)).map((m) => m[1]);
+        return { results: ids.map((id) => ({ id, status: "met", evidence: GOOD })), confidence: 0.9, shortFeedback: "방향이 맞아요." };
+      }),
+    generateInvoke: vi.fn(async () => ({ question: `질문 ${n + 1}번은 무엇일까요?` })),
+    now: () => 0,
+  };
+  return { deps, questions, evaluations, saved: () => saved };
+}
+
+const ctx = { unitTitle: "희소성", languageName: "Korean", startedAt: 0 };
+
+describe("startMasteryTurn", () => {
+  it("asks the first planned question (L1 of the first objective) and saves it", async () => {
+    const { deps, questions, saved } = makeDeps();
+    const r = await startMasteryTurn(deps, ctx);
+    expect(r.next).toMatchObject({ kind: "question", plan: { objectiveId: "11", level: "L1", mode: "sweep" } });
+    expect(questions).toHaveLength(1);
+    expect(questions[0]).toMatchObject({ objectiveId: "11", level: "L1", targetCheckpointIds: ["L1-1"] });
+    expect(r.progress).toMatchObject({ total: 6, passed: 0 }); // core 3 + supporting 2 + 통합 1
+    expect(saved()?.objectiveIds).toEqual(["11", "12"]);
+  });
+});
+
+describe("answerMasteryTurn", () => {
+  it("evaluates the pending question, passes the cell and moves the sweep on", async () => {
+    const { deps, evaluations, saved } = makeDeps();
+    await startMasteryTurn(deps, ctx);
+    const r = await answerMasteryTurn(deps, ctx, GOOD);
+    expect(r).toMatchObject({ outcome: "passed", feedback: "방향이 맞아요." });
+    expect(r.next).toMatchObject({ kind: "question", plan: { objectiveId: "12", level: "L1" } });
+    expect(evaluations[0]).toMatchObject({ questionId: 1, outcome: "passed", passed: true, coverage: 1 });
+    expect(saved()?.states["11"].levels.L1.status).toBe("passed");
+    expect(r.progress.passed).toBe(1);
+  });
+
+  it("keeps the state and asks a confirm question when evaluation fails", async () => {
+    const { deps, evaluations, saved } = makeDeps({ evaluate: async () => Promise.reject(new Error("timeout")) });
+    await startMasteryTurn(deps, ctx);
+    const r = await answerMasteryTurn(deps, ctx, GOOD);
+    expect(r.outcome).toBe("inconclusive");
+    expect(r.next).toMatchObject({ kind: "question", plan: { objectiveId: "11", level: "L1", mode: "confirm" } });
+    expect(evaluations[0]).toMatchObject({ outcome: "inconclusive", passed: false });
+    expect(saved()?.states["11"].levels.L1.status).toBe("untested");
+  });
+
+  it("does not pass an answer whose evidence the evaluator made up", async () => {
+    const { deps } = makeDeps();
+    await startMasteryTurn(deps, ctx);
+    const r = await answerMasteryTurn(deps, ctx, "잘 모르겠어요");
+    expect(r.outcome).toBe("failed");
+    expect(r.next).toMatchObject({ kind: "question", plan: { objectiveId: "11", level: "L1", mode: "remediate" } });
+  });
+
+  it("runs to mastery and restarts a finished unit from the beginning", async () => {
+    const { deps, questions, saved } = makeDeps();
+    let r = await startMasteryTurn(deps, ctx);
+    for (let i = 0; i < 20 && r.next.kind === "question"; i++) r = await answerMasteryTurn(deps, ctx, GOOD);
+    expect(r.next).toMatchObject({ kind: "complete", topicStatus: "mastered" });
+    expect(questions).toHaveLength(6);
+    expect(saved()).toMatchObject({ topicStatus: "mastered" });
+    expect(saved()?.masteredAt).not.toBeNull();
+
+    const again = await startMasteryTurn(deps, ctx);
+    expect(again.next.kind).toBe("question");
+    expect(saved()).toMatchObject({ topicStatus: "in_progress", resetCount: 1 });
+  });
+
+  it("evaluates a synthesis question against the qualified checkpoints", async () => {
+    const { deps, questions } = makeDeps();
+    let r = await startMasteryTurn(deps, ctx);
+    for (let i = 0; i < 5; i++) r = await answerMasteryTurn(deps, ctx, GOOD); // L1×2, L2×2, L3×1 다음이 통합
+    expect(r.next).toMatchObject({ kind: "question", plan: { objectiveId: null, mode: "synthesis" } });
+    expect(questions.at(-1)?.targetCheckpointIds).toEqual(["11:L3-1", "12:L2-1"]);
+    r = await answerMasteryTurn(deps, ctx, GOOD);
+    expect(r.next).toMatchObject({ kind: "complete", topicStatus: "mastered" });
+  });
+
+  it("reports gaps by objective and level when the unit ends with gaps", async () => {
+    const { deps } = makeDeps({ objectives: [objective("11", "core")] });
+    let r = await startMasteryTurn(deps, ctx);
+    for (let i = 0; i < 10 && r.next.kind === "question"; i++) r = await answerMasteryTurn(deps, ctx, "모르겠어요");
+    expect(r.next).toMatchObject({ kind: "complete", topicStatus: "completed_with_gaps" });
+    if (r.next.kind === "complete") expect(r.next.message).toContain("- 목표11: 기초 이해, 심화 추론, 응용");
+  });
+});

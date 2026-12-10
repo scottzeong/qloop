@@ -1,0 +1,221 @@
+/**
+ * 숙달 엔진을 실제 DB·AI에 연결한다 (설계서 2c). 라우터는 여기서 만든 deps로 turn.ts를 호출한다.
+ */
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { documentChunks, questionEvaluations, questionTypes, questions } from "../../drizzle/schema";
+import { getDb } from "../db";
+import { aiInvoke } from "../ai/aiRouter";
+import { buildSourceBundle, type UnitSource } from "../../shared/learningUnits";
+import type { RubricLevel } from "../../shared/objectives";
+import type { JsonInvoke } from "./evaluate";
+import type { PlanMode } from "./planner";
+import { computeProgress, type AnswerOutcome, type Progress, type TopicStatus } from "./rules";
+import { getUnitMastery, loadUnitObjectives, reconcileMastery, saveUnitMastery, type MasteryOwner } from "./store";
+import type { MasteryQuestionRecord, MasteryTurnDeps } from "./turn";
+
+/** 숙달 모드 사용 여부. 운영에서 끄려면 환경 변수 MASTERY_MODE=off (끄면 새 세션은 기존 흐름) */
+export function masteryEnabled(): boolean {
+  return (process.env.MASTERY_MODE ?? "").toLowerCase() !== "off";
+}
+
+async function requireDb() {
+  const db = await getDb();
+  if (!db) throw new Error("DB 연결 실패");
+  return db;
+}
+
+function parseJson<T>(value: unknown): T | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "string") {
+    try {
+      return JSON.parse(value) as T;
+    } catch {
+      return null;
+    }
+  }
+  return value as T;
+}
+
+/** 모델 응답에서 JSON 객체를 꺼낸다 (코드블록·앞뒤 설명 허용) */
+export function extractJsonObject(raw: unknown): unknown {
+  if (raw && typeof raw === "object") return raw;
+  if (typeof raw !== "string") return {};
+  let s = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+  const start = s.indexOf("{");
+  const end = s.lastIndexOf("}");
+  if (start < 0 || end <= start) return {};
+  s = s.slice(start, end + 1);
+  try {
+    return JSON.parse(s);
+  } catch {
+    return {};
+  }
+}
+
+export function makeJsonInvoke(userId: number): JsonInvoke {
+  return async (system, user) => {
+    const response = await aiInvoke(userId, {
+      messages: [
+        { role: "system" as const, content: system },
+        { role: "user" as const, content: user },
+      ],
+    });
+    return extractJsonObject(response.choices[0]?.message?.content);
+  };
+}
+
+async function loadChunksFor(sources: UnitSource[]) {
+  const db = await requireDb();
+  const docIds = Array.from(new Set(sources.map((s) => s.documentId)));
+  const map = new Map<number, Array<{ idx: number; text: string }>>();
+  if (docIds.length === 0) return map;
+  const rows = await db
+    .select({ documentId: documentChunks.documentId, idx: documentChunks.idx, text: documentChunks.text })
+    .from(documentChunks)
+    .where(inArray(documentChunks.documentId, docIds));
+  for (const r of rows.sort((a, b) => a.documentId - b.documentId || a.idx - b.idx)) {
+    const list = map.get(r.documentId) ?? [];
+    list.push({ idx: r.idx, text: r.text });
+    map.set(r.documentId, list);
+  }
+  return map;
+}
+
+/** 이 세션의 숙달 질문과 평가 결과 (오래된 것 → 최근) */
+export async function listSessionMasteryQuestions(sessionId: number): Promise<MasteryQuestionRecord[]> {
+  const db = await requireDb();
+  const qs = await db.select().from(questions).where(eq(questions.sessionId, sessionId)).orderBy(asc(questions.id));
+  const mastery = qs.filter((q) => q.planMode);
+  if (mastery.length === 0) return [];
+  const evals = await db
+    .select({ questionId: questionEvaluations.questionId, outcome: questionEvaluations.outcome })
+    .from(questionEvaluations)
+    .where(and(eq(questionEvaluations.sessionId, sessionId), inArray(questionEvaluations.questionId, mastery.map((q) => q.id))));
+  const outcomeOf = new Map(evals.map((e) => [e.questionId, e.outcome as AnswerOutcome | null]));
+  const typeIds = Array.from(new Set(mastery.map((q) => q.questionTypeId)));
+  const types = typeIds.length ? await db.select({ id: questionTypes.id, name: questionTypes.name }).from(questionTypes).where(inArray(questionTypes.id, typeIds)) : [];
+  const typeName = new Map(types.map((t) => [t.id, t.name]));
+  return mastery.map((q) => ({
+    id: q.id,
+    objectiveId: q.objectiveId ?? null,
+    level: (q.cognitiveLevel as RubricLevel) ?? "L1",
+    questionType: (q.intent && q.intent.startsWith("type:") ? q.intent.slice(5) : typeName.get(q.questionTypeId)) ?? "definition",
+    mode: q.planMode as PlanMode,
+    targetCheckpointIds: parseJson<string[]>(q.targetCheckpointIdsJson) ?? [],
+    questionText: q.questionText,
+    outcome: outcomeOf.get(q.id) ?? null,
+  }));
+}
+
+/** 기존 프로필 집계용 0~100 점수: 6차원 평균(0~5) × 20, 없으면 커버리지 × 100 */
+export function legacyScore(e: { dimensionScores: Record<string, number | undefined>; coverage: number | null }): number | null {
+  const dims = Object.values(e.dimensionScores).filter((v): v is number => typeof v === "number");
+  if (dims.length > 0) return Math.round((dims.reduce((a, b) => a + b, 0) / dims.length) * 20);
+  return e.coverage === null ? null : Math.round(e.coverage * 100);
+}
+
+export function legacyLevel(score: number | null): string | null {
+  if (score === null) return null;
+  return score >= 80 ? "Advanced" : score >= 65 ? "Proficient" : score >= 50 ? "Developing" : score >= 35 ? "Emerging" : "Fragmented";
+}
+
+export type MasteryScope = { userId: number; sessionId: number; owner: MasteryOwner; unitId: string };
+
+export function makeMasteryDeps(scope: MasteryScope): MasteryTurnDeps {
+  const invoke = makeJsonInvoke(scope.userId);
+  const typeCache = new Map<string, { id: number; name: string; displayName: string; purpose: string | null; promptInstruction: string | null } | null>();
+  const typeRow = async (name: string) => {
+    if (!typeCache.has(name)) {
+      const db = await requireDb();
+      const [row] = await db
+        .select({ id: questionTypes.id, name: questionTypes.name, displayName: questionTypes.displayName, purpose: questionTypes.purpose, promptInstruction: questionTypes.promptInstruction })
+        .from(questionTypes)
+        .where(eq(questionTypes.name, name))
+        .limit(1);
+      typeCache.set(name, row ?? null);
+    }
+    return typeCache.get(name) ?? null;
+  };
+  return {
+    loadObjectives: () => loadUnitObjectives(scope.owner, scope.unitId),
+    loadMastery: () => getUnitMastery(scope.userId, scope.owner, scope.unitId),
+    saveMastery: (m) => saveUnitMastery(scope.userId, scope.owner, scope.unitId, m),
+    loadSourceText: async (sources, maxChars) => buildSourceBundle(sources, await loadChunksFor(sources), maxChars).text,
+    listSessionQuestions: () => listSessionMasteryQuestions(scope.sessionId),
+    saveQuestion: async (q) => {
+      const db = await requireDb();
+      const type = (await typeRow(q.questionType)) ?? (await typeRow("definition"));
+      const [res] = await db.insert(questions).values({
+        sessionId: scope.sessionId,
+        learnerId: scope.userId,
+        questionTypeId: type?.id ?? 0,
+        questionText: q.questionText,
+        // 유형 행이 없어도 계획한 유형을 잃지 않도록 기록
+        intent: `type:${q.questionType}`,
+        expectedKeyPointsJson: [],
+        difficultyLevel: q.level,
+        objectiveId: q.objectiveId,
+        cognitiveLevel: q.level,
+        planMode: q.mode,
+        targetCheckpointIdsJson: q.targetCheckpointIds,
+      });
+      return (res as { insertId: number }).insertId;
+    },
+    saveEvaluation: async (e) => {
+      const db = await requireDb();
+      const [q] = await db.select({ questionTypeId: questions.questionTypeId }).from(questions).where(eq(questions.id, e.questionId)).limit(1);
+      await db.insert(questionEvaluations).values({
+        learnerId: scope.userId,
+        sessionId: scope.sessionId,
+        questionId: e.questionId,
+        questionTypeId: q?.questionTypeId ?? 0,
+        responseText: e.responseText,
+        dimensionScoresJson: e.dimensionScores,
+        // 기존 학습 프로필(socratic.completeModule)이 읽는 형식: 0~100 종합 점수, 수준, 오개념 문자열 목록
+        weightedScore: legacyScore(e),
+        level: legacyLevel(legacyScore(e)),
+        misconceptionsJson: e.misconceptions.map((m) => m.text).filter((t): t is string => !!t),
+        evaluationComment: e.shortFeedback,
+        confidence: e.confidence,
+        objectiveId: e.objectiveId,
+        cognitiveLevel: e.level,
+        outcome: e.outcome,
+        coverage: e.coverage,
+        passed: e.passed ? 1 : 0,
+        checkpointResultsJson: { results: e.checkpointResults, demoted: e.demoted, issues: e.issues },
+      });
+    },
+    typeGuide: async (name) => {
+      const row = await typeRow(name);
+      return row ? { name: row.name, displayName: row.displayName, purpose: row.purpose, promptInstruction: row.promptInstruction } : null;
+    },
+    evaluateInvoke: invoke,
+    generateInvoke: invoke,
+    now: () => Date.now(),
+  };
+}
+
+export type MasteryInfo = {
+  unitId: string;
+  progress: Progress;
+  topicStatus: TopicStatus;
+  /** 학습목표가 아직 준비되지 않음 (첫 질문 전) */
+  preparing: boolean;
+};
+
+/** 화면 표시용 숙달 진행 정보 */
+export async function getMasteryInfo(scope: Omit<MasteryScope, "sessionId">, hasQuestion: boolean): Promise<MasteryInfo | null> {
+  const { version, objectives } = await loadUnitObjectives(scope.owner, scope.unitId);
+  if (objectives.length === 0) {
+    return hasQuestion
+      ? null
+      : { unitId: scope.unitId, preparing: true, topicStatus: "in_progress", progress: computeProgress([], {}, { status: "untested" }) };
+  }
+  const m = reconcileMastery(await getUnitMastery(scope.userId, scope.owner, scope.unitId), version, objectives.map((o) => o.id));
+  return {
+    unitId: scope.unitId,
+    preparing: !hasQuestion,
+    topicStatus: m.topicStatus,
+    progress: computeProgress(objectives, m.states, m.synthesis),
+  };
+}

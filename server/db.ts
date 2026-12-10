@@ -122,6 +122,19 @@ export async function runStartupMigrations() {
   }
 
   const alters = [
+    // 숙달 모드 (설계서 2c)
+    `ALTER TABLE \`learningSessions\` ADD COLUMN \`masteryMode\` int NOT NULL DEFAULT 0`,
+    `ALTER TABLE \`learningSessions\` ADD COLUMN \`masteryUnitId\` varchar(191) NULL`,
+    `ALTER TABLE \`questions\` ADD COLUMN \`objectiveId\` varchar(32) NULL`,
+    `ALTER TABLE \`questions\` ADD COLUMN \`cognitiveLevel\` varchar(4) NULL`,
+    `ALTER TABLE \`questions\` ADD COLUMN \`planMode\` varchar(16) NULL`,
+    `ALTER TABLE \`questions\` ADD COLUMN \`targetCheckpointIdsJson\` json NULL`,
+    `ALTER TABLE \`questionEvaluations\` ADD COLUMN \`objectiveId\` varchar(32) NULL`,
+    `ALTER TABLE \`questionEvaluations\` ADD COLUMN \`cognitiveLevel\` varchar(4) NULL`,
+    `ALTER TABLE \`questionEvaluations\` ADD COLUMN \`outcome\` varchar(16) NULL`,
+    `ALTER TABLE \`questionEvaluations\` ADD COLUMN \`coverage\` float NULL`,
+    `ALTER TABLE \`questionEvaluations\` ADD COLUMN \`passed\` tinyint NULL`,
+    `ALTER TABLE \`questionEvaluations\` ADD COLUMN \`checkpointResultsJson\` json NULL`,
     `ALTER TABLE \`documents\` ADD COLUMN \`contextaStatus\` ENUM('pending','analyzing','done','error','skipped') NULL AFTER \`analysisError\``,
     `ALTER TABLE \`documents\` ADD COLUMN \`contextaStep\` ENUM('content','structure','logic','concept','understanding','critical','done','error') NULL AFTER \`contextaStatus\``,
     `ALTER TABLE \`documents\` ADD COLUMN \`contextaAnalysis\` JSON NULL AFTER \`contextaStep\``,
