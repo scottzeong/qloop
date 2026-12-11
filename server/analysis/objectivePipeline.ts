@@ -27,7 +27,8 @@ export type FallbackReason = "no_source" | "quality" | "ai_error";
 
 /** 생성 규칙 버전. 규칙이 바뀌면 이전 버전으로 대체(fallback)된 단위를 다시 생성한다 */
 // 5 (2026-12-11): 전문가 튜터 관점 — 내용 있는 체크포인트, 단원 밖 개념 금지, 튜터 노트(예상 오개념·핵심 연결)
-export const OBJECTIVE_GENERATOR_VERSION = 5;
+// 6 (2026-12-11): 이유·관계·과정만 말하고 내용이 없는 체크포인트까지 반려, 예전 승인 단위도 품질 미달이면 재생성
+export const OBJECTIVE_GENERATOR_VERSION = 6;
 
 export type UnitState = {
   title: string;
@@ -100,6 +101,8 @@ export interface ObjectiveDeps {
   generate(unit: LearningUnit, sourceText: string, ctx: GenerateContext): Promise<unknown>;
   review(unit: LearningUnit, sourceText: string, objectives: ObjectiveDraft[], ctx: GenerateContext): Promise<unknown>;
   now(): number;
+  /** 승인된 단위의 저장된 목표가 현재 품질 기준(내용 없는 체크포인트 등)에 못 미치는지 (예전 생성기로 만든 단위) */
+  needsRegeneration?(owner: ObjectiveOwner, unitId: string): Promise<boolean>;
 }
 
 /** 한 요청에서 처리하는 단위 수 (단위마다 AI 호출 1회, 병렬) */
@@ -198,7 +201,11 @@ export async function ensureObjectiveUnit(
   }
 
   const st = job!.units[unitId];
-  if (st.status === "approved") return { queued: false, unitId, reason: "ready" };
+  if (st.status === "approved") {
+    // 예전 생성기로 승인된 단위라도 현재 품질 기준에 못 미치면 다시 만든다 (단원마다 손으로 고치지 않도록)
+    const stale = st.gen !== OBJECTIVE_GENERATOR_VERSION && deps.needsRegeneration ? await deps.needsRegeneration(owner, unitId).catch(() => false) : false;
+    if (!stale) return { queued: false, unitId, reason: "ready" };
+  }
   if (st.status === "pending" || st.status === "drafted") return { queued: true, unitId, reason: "in_progress" };
   // 이전 규칙으로 대체된 단위만 다시 생성한다 (같은 규칙으로 이미 대체된 단위는 그대로)
   if (st.status === "fallback" && st.gen === OBJECTIVE_GENERATOR_VERSION) return { queued: false, unitId, reason: "ready" };

@@ -130,3 +130,18 @@ describe("evaluateAnswer", () => {
     expect(invoke).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("채점 공정성", () => {
+  it("shows earlier evidence and states the premise and cumulative rules", async () => {
+    const { buildEvaluationPrompt } = await import("./evaluate");
+    const { system, user } = buildEvaluationPrompt({
+      question: "q", answer: "a", level: "L3", objectiveTitles: ["t"], sourceText: "s", languageName: "Korean",
+      checkpoints: [{ id: "L3-1", text: "c", critical: true, target: true }],
+      priorEvidence: [{ id: "L3-1", quotes: ["양과 시기가 수요와 맞지 않을 때"] }],
+    } as never);
+    expect(system).toContain("premises are GIVEN");
+    expect(system).toContain("A tutorial is cumulative");
+    expect(user).toContain('EARLIER EVIDENCE');
+    expect(user).toContain('- L3-1: "양과 시기가 수요와 맞지 않을 때"');
+  });
+});

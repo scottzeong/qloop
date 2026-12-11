@@ -108,8 +108,10 @@ export function chooseQuestionType(
   const enabled = opts.enabledTypes ? all.filter((t) => opts.enabledTypes!.includes(t)) : all;
   let base = enabled.length > 0 ? enabled : all; // 한 수준의 유형을 모두 끈 정책은 무시 (그 수준을 물을 수 없게 되므로)
   if (opts.prefer && base.includes(opts.prefer)) return opts.prefer;
-  // 통합 유형은 통합 질문용 — 다른 L3 유형이 있으면 단일 목표 질문에는 쓰지 않는다
-  if (base.length > 1) base = base.filter((t) => t !== "synthesis");
+  // 통합 유형은 통합 질문용, 성찰 유형("생각이 어떻게 바뀌었나요")은 체크포인트를 보여 줄 기회를 주지 못한다
+  // → 다른 유형이 있으면 단일 목표 질문에는 쓰지 않는다
+  const narrowed = base.filter((t) => t !== "synthesis" && t !== "reflection");
+  if (narrowed.length > 0) base = narrowed;
 
   const recent = history.slice(-2).map((h) => h.questionType);
   const last = recent.slice(-1);

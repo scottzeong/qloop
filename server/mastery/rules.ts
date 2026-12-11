@@ -32,6 +32,8 @@ export type LevelState = {
   reviewed: boolean;
   /** 힌트를 받고서야 충족한 체크포인트 (힌트 없이 다시 충족하면 빠진다). 예전 저장 상태에는 없을 수 있음 */
   assisted?: string[];
+  /** 체크포인트별로 학습자가 앞선 답에서 이미 보여 준 말 (부분 충족·충족 근거, 최근 3개). 여러 답에 걸쳐 드러난 이해를 합쳐 판정하기 위함 */
+  evidence?: Record<string, string[]>;
 };
 export type ObjectiveState = { levels: Record<RubricLevel, LevelState> };
 
@@ -178,6 +180,18 @@ export type AnswerOutcome = "passed" | "failed" | "gap" | "inconclusive" | "skip
  * 한 칸(학습목표, 수준)에 대한 답변 평가를 반영한다.
  * mode는 이 답변이 응답한 질문의 종류 (confirm이면 판정 보류 없이 반드시 판정).
  */
+/** 부분 충족·충족 근거(학습자 본인의 말)를 체크포인트별로 쌓는다 (최근 3개, 중복 제외) */
+export function mergeEvidence(prev: Record<string, string[]> | undefined, results: CheckpointResult[]): Record<string, string[]> {
+  const out: Record<string, string[]> = { ...(prev ?? {}) };
+  for (const r of results) {
+    const q = r.evidence?.trim();
+    if (!q || (r.status !== "met" && r.status !== "partial")) continue;
+    const list = (out[r.id] ?? []).filter((x) => x !== q);
+    out[r.id] = [...list, q.slice(0, 160)].slice(-3);
+  }
+  return out;
+}
+
 export function applyAnswer(args: {
   state: LevelState;
   level: RubricLevel;
@@ -265,6 +279,7 @@ export function applyAnswer(args: {
     misconceptions: Array.from(misconceptions),
     bestCoverage: Math.max(prev.bestCoverage, j.coverage),
     assisted: Array.from(assisted).filter((id) => best[id] === "met" && !invalid.has(id)),
+    evidence: mergeEvidence(prev.evidence, results),
   };
 
   if (j.scored === 0) return { state: { ...base, status: "skipped" }, outcome: "skipped", coverage: 0, demoted };

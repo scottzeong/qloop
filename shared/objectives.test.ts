@@ -12,8 +12,8 @@ const good = (title: string, importance: "core" | "supporting", sources: string[
   importance,
   sources,
   rubric: {
-    L1: [cp(`${title}의 정의를 자기 말로 설명한다`)],
-    L2: [cp(`${title}가 성립하는 이유를 근거로 든다`), cp("관련 개념과의 차이를 비교한다", false)],
+    L1: [cp(`${title}이(가) 값이 오르면 덜 사게 된다는 관계라는 점을 자기 말로 설명한다`)],
+    L2: [cp(`${title}가 성립하는 이유를 근거로 든다`), cp("값이 올라도 수요가 거의 줄지 않는 필수재는 이 관계가 약하다는 점을 비교한다", false)],
     L3: [cp(`새로운 상황에 ${title}를 적용해 결과를 예측한다`)],
   },
 });
@@ -62,7 +62,7 @@ describe("validateObjectives", () => {
 
   it("treats the first checkpoint as critical when the model forgot to mark one", () => {
     const o = good("수요의 법칙", "core", ["S1", "S2"]);
-    (o.rubric.L3 as any) = [cp("새 상황에 적용해 결과를 예측한다", false), cp("반례를 들어 한계를 설명한다", false)];
+    (o.rubric.L3 as any) = [cp("새 상황에 적용해 결과를 예측한다", false), cp("반례를 들어 이 원리가 늘 성립하지는 않는다는 점을 설명한다", false)];
     const r = validateObjectives({ objectives: [o, good("대체효과", "supporting", ["S1"])] }, { sourceKeys: keys, sourceChars: 800 });
     expect(r.issues.join()).not.toContain("critical");
     expect(r.objectives[0].rubric.L3.map((c) => c.critical)).toEqual([true, false]);
@@ -136,7 +136,7 @@ describe("전문가 튜터 관점의 학습목표 (생성기 5)", () => {
     bad.rubric.L1 = [cp("가치의 역설에 대해 간단히 설명한다.")];
     const r = validateObjectives({ objectives: [bad] }, { sourceKeys: keys, sourceChars: 800 });
     expect(r.ok).toBe(false);
-    expect(r.issues.join(" ")).toContain("구체적인 내용을 쓰세요");
+    expect(r.issues.join(" ")).toContain("내용이 없습니다");
   });
 
   it("keeps the hidden tutor notes (misconceptions, connections)", () => {
@@ -144,5 +144,19 @@ describe("전문가 튜터 관점의 학습목표 (생성기 5)", () => {
     const r = validateObjectives({ objectives: [o] }, { sourceKeys: keys, sourceChars: 800 });
     expect(r.objectives[0].notes).toEqual({ misconceptions: ["희소성은 물건의 개수가 적다는 뜻이다"], connections: ["희소성 때문에 선택이 필요하다"] });
     expect(parseTutorNotes(null)).toEqual({ misconceptions: [], connections: [] });
+  });
+});
+
+describe("내용 없는 체크포인트 (이유·관계·과정만 말하는 기준)", () => {
+  it("flags criteria that name a reason/how without stating it, but keeps criteria that state it", async () => {
+    const { isContentlessCheckpoint } = await import("./objectives");
+    expect(isContentlessCheckpoint("희소성이 존재하기 때문에 사람들이 선택을 해야 하는 이유를 설명한다.")).toBe(true);
+    expect(isContentlessCheckpoint("자원이 많은 상황에서도 희소성이 발생할 수 있는 사례를 들어 설명하고, 이를 통해 선택의 문제가 어떻게 발생하는지 논한다.")).toBe(true);
+    expect(isContentlessCheckpoint("희소성이 선택에 미치는 영향을 설명한다.")).toBe(true);
+    expect(isContentlessCheckpoint("기회비용을 설명한다.")).toBe(true);
+    expect(isContentlessCheckpoint("희소성 때문에 모든 욕구를 동시에 충족할 수 없어서 선택이 필요하다는 인과관계를 설명한다.")).toBe(false);
+    expect(isContentlessCheckpoint("같은 자원이라도 욕구가 달라지면 희소성의 정도가 달라질 수 있음을 이유를 들어 설명한다.")).toBe(false);
+    expect(isContentlessCheckpoint("새로운 사례에서 어떤 자원이 왜 희소한지 판단할 때, 물리적 양이 아니라 원하는 사람·장소·시간을 함께 고려해 이유를 제시한다.")).toBe(false);
+    expect(isContentlessCheckpoint("조건이 바뀌어 한 대안의 비용이 변하는 사례에서, 어떤 선택이 더 합리적으로 바뀌는지 예측하고 그 이유를 설명한다.")).toBe(false);
   });
 });

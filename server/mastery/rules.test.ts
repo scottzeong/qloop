@@ -281,3 +281,15 @@ describe("진전이 있으면 시도 상한에서 끊지 않음", () => {
     expect(r2).toMatchObject({ outcome: "gap", state: { status: "gap", attempts: 4 } });
   });
 });
+
+describe("여러 답에 걸친 근거 누적", () => {
+  it("keeps the learner's partial/met quotes per checkpoint (last 3, no duplicates)", async () => {
+    const { mergeEvidence } = await import("./rules");
+    let ev = mergeEvidence(undefined, [{ id: "L3-1", status: "partial", evidence: "양과 시기가 수요와 맞지 않을 때" }, { id: "L3-2", status: "missed", evidence: "x" }]);
+    expect(ev).toEqual({ "L3-1": ["양과 시기가 수요와 맞지 않을 때"] });
+    ev = mergeEvidence(ev, [{ id: "L3-1", status: "partial", evidence: "양과 시기가 수요와 맞지 않을 때" }]);
+    expect(ev["L3-1"]).toHaveLength(1);
+    for (const q of ["a1", "a2", "a3"]) ev = mergeEvidence(ev, [{ id: "L3-1", status: "partial", evidence: q }]);
+    expect(ev["L3-1"]).toEqual(["a1", "a2", "a3"]);
+  });
+});

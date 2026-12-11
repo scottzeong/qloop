@@ -74,7 +74,7 @@ const validOutput = {
     importance: i === 0 ? "core" : "supporting",
     sources: ["S1"],
     rubric: {
-      L1: [{ text: `${t}의 정의를 자기 말로 설명한다`, critical: true }],
+      L1: [{ text: `${t}이(가) 값이 오르면 덜 사게 된다는 관계라는 점을 자기 말로 설명한다`, critical: true }],
       L2: [{ text: `${t}가 성립하는 이유를 근거로 든다`, critical: true }],
       L3: [{ text: `새 상황에 ${t}를 적용해 예측한다`, critical: true }],
     },
@@ -266,6 +266,25 @@ describe("on-demand generation (학습 시작 시 그 단위만)", () => {
     // 예전 규칙(gen 없음)으로 대체된 상태라면 다시 생성한다
     jobs.set("document:9", { ...job, units: { ...job.units, t1: { title: "주제 1", status: "fallback", tries: 3 } } });
     expect(await ensureObjectiveUnit(deps, OWNER, "t1")).toEqual({ queued: true, unitId: "t1" });
+  });
+
+  it("regenerates an older-generator approved unit whose stored criteria fail the current gate", async () => {
+    const { deps, jobs } = makeDeps(snapshot(2));
+    await ensureObjectiveUnit(deps, OWNER, "t1");
+    await runAll(deps);
+    const job = jobs.get("document:9")!;
+    expect(job.units.t1.status).toBe("approved");
+    const old = { ...job, units: { ...job.units, t1: { ...job.units.t1, gen: OBJECTIVE_GENERATOR_VERSION - 1 } } };
+    jobs.set("document:9", old);
+    // 품질 기준을 통과하면 그대로
+    deps.needsRegeneration = vi.fn(async () => false);
+    expect(await ensureObjectiveUnit(deps, OWNER, "t1")).toEqual({ queued: false, unitId: "t1", reason: "ready" });
+    // 내용 없는 기준이 남아 있으면 다시 생성
+    deps.needsRegeneration = vi.fn(async () => true);
+    expect(await ensureObjectiveUnit(deps, OWNER, "t1")).toEqual({ queued: true, unitId: "t1" });
+    // 현재 생성기로 만든 단위는 다시 검사하지 않는다
+    jobs.set("document:9", job);
+    expect(await ensureObjectiveUnit(deps, OWNER, "t1")).toEqual({ queued: false, unitId: "t1", reason: "ready" });
   });
 
   it("starts a new idle version when the confirmed structure changed", async () => {

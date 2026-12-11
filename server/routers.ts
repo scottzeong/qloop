@@ -50,7 +50,7 @@ import { KOREAN_STYLE_GUIDE, koreanStyleFor } from "./mastery/koreanStyle";
 import { mergeUnitSources } from "../shared/learningUnits";
 import { canContinueSameSession as canContinueSessionRule } from "./mastery/lifecycle";
 import type { LearningUnit } from "../shared/learningUnits";
-import type { ObjectiveDraft } from "../shared/objectives";
+import { isContentlessCheckpoint, RUBRIC_LEVELS, type ObjectiveDraft } from "../shared/objectives";
 import { documentChunks as documentChunksTable } from "../drizzle/schema";
 import { attachTopicSources } from "../shared/structureSources";
 import type { TextChunk } from "../shared/chunking";
@@ -732,7 +732,8 @@ const RUBRIC_GUIDE = `Cognitive levels for the rubric (used by a professor-level
 - L3 (application/synthesis): apply to a NEW situation, predict consequences, test its limits or counterexamples, combine ideas
 Each checkpoint must describe something OBSERVABLE in a learner's answer (e.g. "explains X with a reason", not "understands X").
 Each checkpoint must STATE THE SUBSTANCE the learner has to show — the specific idea, relationship or reason — so a tutor knows exactly what counts.
-  Bad (content-free): "희소성의 정의를 정확히 설명한다", "가치의 역설에 대해 간단히 설명한다".
+  Bad (content-free): "희소성의 정의를 정확히 설명한다", "가치의 역설에 대해 간단히 설명한다", "희소성 때문에 선택을 해야 하는 이유를 설명한다" (which reason?), "선택의 문제가 어떻게 발생하는지 논한다" (how?).
+  If a checkpoint asks for a reason, relationship, process or effect, WRITE THAT reason/relationship/process/effect into the checkpoint — the assessor must be able to tell a right answer from a wrong one by reading it.
   Good: "희소성이 자원의 절대량이 아니라 욕구에 비해 부족한 상대적 상태임을 설명한다", "물은 총효용이 크지만 한 단위 더의 가치(한계편익)가 작아서 싸다는 점을 설명한다".
 Stay inside THIS unit: a checkpoint must not require an idea that the source treats as a different topic (e.g. a later unit's concept). Connections to other units belong in "connections", not in checkpoints.
 Ground every checkpoint in the SOURCE TEXT: the concepts, facts and principles must come from the source.
@@ -795,7 +796,7 @@ Reject (ok=false) if ANY of these is true:
 3. Objectives or checkpoints duplicate or contradict each other.
 4. A level does not match its intent (L1 = explain/define, L2 = reason/relate/compare, L3 = apply to a new situation/predict/synthesize).
 5. The objectives miss the main point of the unit.
-6. A checkpoint is content-free — it does not say WHAT the learner must show (e.g. "X의 정의를 정확히 설명한다", "X에 대해 간단히 설명한다").
+6. A checkpoint is content-free — it names WHAT KIND of thing to explain (a reason, relationship, process, effect, difference, how/why…) but does not state it, so an assessor could not tell a right answer from a wrong one. E.g. "X의 정의를 정확히 설명한다", "X에 대해 간단히 설명한다", "X 때문에 선택을 해야 하는 이유를 설명한다" (which reason?), "선택의 문제가 어떻게 발생하는지 논한다" (how?), "X가 Y에 미치는 영향을 설명한다" (what effect?). Acceptable: the checkpoint itself states the reason/relationship ("원하는 것을 모두 가질 만큼 자원이 없으므로 하나를 얻으려면 다른 것을 포기해야 함을 설명한다").
 7. A checkpoint requires an idea that the source treats as a different topic from this unit.
 8. A listed "misconception" is not actually wrong according to the source.
 List ONLY problems that must be fixed — do not mention items that are fine. Set "ok": true when there is no problem that must be fixed.
@@ -820,6 +821,10 @@ ${JSON.stringify(compact, null, 1)}`;
 function makeObjectiveDeps(userId: number): ObjectiveDeps {
   return {
     store: createObjectiveJobStore(),
+    needsRegeneration: async (owner, unitId) => {
+      const { objectives } = await loadUnitObjectives(owner as MasteryOwner, unitId);
+      return objectives.some((o) => RUBRIC_LEVELS.some((lv) => o.rubric[lv].some((c) => isContentlessCheckpoint(c.text))));
+    },
     loadOwner: async (owner) => {
       if (owner.type === "document") {
         const doc = await getDocumentById(owner.id);
@@ -1527,7 +1532,7 @@ The learner has answered your question. Follow these strict rules:
 
 1. FEEDBACK: 1-2 short sentences responding to the SUBSTANCE: name precisely (in content terms) what the learner has got hold of, and if something is missing, vague or wrong, point to WHERE their reasoning needs work — without giving the answer. Never generic praise ("잘 설명하셨습니다"). Do NOT start with confirmation phrases like "네,", "맞습니다", "좋습니다", "그렇군요", "말씀하신 것처럼", "Yes,", "That's right", "Good point".
 
-1b. HOW TO ASK: Pick up a specific word, claim or example from the learner's answer and press on it (what exactly do they mean, why, does it always hold, what follows). If the answer contains a misconception, do not correct it — give a concrete case where their claim leads to trouble so they revise it themselves. A one-sentence concrete scenario followed by one sharp question works best. Never ask "X란 무엇인가요?"-style quiz questions after the first few turns, and never bundle several sub-questions.
+1b. HOW TO ASK: Pick up a specific word, claim or example from the learner's answer and examine it (what exactly do they mean, why, does it always hold, what follows). If the answer contains a misconception, do not correct it — give a concrete case where their claim leads to trouble so they revise it themselves. A one-sentence concrete scenario followed by one short, focused question works best. Never ask "X란 무엇인가요?"-style quiz questions after the first few turns, and never bundle several sub-questions.
 
 2. NEXT QUESTION: Choose ONE question type from the ALLOWED LIST for the current difficulty tier.
    ${effectiveTier.instruction}

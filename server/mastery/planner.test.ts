@@ -381,3 +381,15 @@ describe("진전 중인 칸", () => {
     expect([p.objectiveId, p.level, p.mode, p.hintLevel]).toEqual(["a", "L1", "remediate", 1]);
   });
 });
+
+describe("단일 목표 질문 유형", () => {
+  it("never picks reflection or synthesis for a single-objective L3 question", async () => {
+    const { chooseQuestionType } = await import("./planner");
+    const history: Array<{ objectiveId: string | null; level: "L3"; questionType: string }> = [];
+    for (let i = 0; i < 8; i++) {
+      const t = chooseQuestionType("L3", history as never, { cell: { objectiveId: "1", level: "L3" } });
+      expect(["reflection", "synthesis"]).not.toContain(t);
+      history.push({ objectiveId: "1", level: "L3", questionType: t });
+    }
+  });
+});

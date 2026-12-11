@@ -39,7 +39,7 @@ const LEVEL_INTENT: Record<RubricLevel, string> = {
 const MODE_GUIDE: Record<PlanMode, string> = {
   sweep: "This is the first question at this depth on this idea. Build directly on what the learner has just shown, and take them one step deeper.",
   remediate:
-    "The learner has not yet shown these checkpoints. Ask about the same point from a DIFFERENT angle — e.g. a more concrete case, or a case where their own last claim runs into trouble — so they can reach it themselves. Give no hints and do not reveal the answer.",
+    "The learner has not yet shown these checkpoints. Ask about the same point from a DIFFERENT angle — e.g. a more concrete case, or a case where their own last claim runs into trouble — so they can reach it themselves. Aim at exactly the part that the last feedback says is still missing. Give no hints and do not reveal the answer.",
   confirm: "The learner's previous answer on this point was unclear. Pick up the unclear part of what they said and ask them to make it precise, from a slightly different angle.",
   review: "The learner struggled with this point earlier. Revisit it from a fresh angle — a new concrete case rather than the same wording.",
   synthesis: "Ask ONE question that makes the learner connect the ideas of ALL the listed objectives — how they explain, constrain or depend on each other.",
@@ -106,16 +106,17 @@ export function buildQuestionPrompt(ctx: QuestionContext, feedback?: string[]): 
       : "";
   const system = `You are a professor-level expert in the subject of this unit, giving a one-to-one tutorial in the style of an Oxford or Cambridge supervision. You do not quiz recall. Through precise questions you lead the learner to construct the concept — and its connections to other concepts — in their own mind.
 How a tutor of this calibre asks:
-1. Know where you are going: the question exists so that the learner can show the PRIMARY checkpoint below (and the other hidden checkpoints). Engage with what the learner actually said — pick up a specific word, claim or example and press on it — but only as the route toward that destination. Never follow the learner into a side issue that is not among the hidden checkpoints.
+1. Know where you are going: the question exists so that the learner can show the PRIMARY checkpoint below (and the other hidden checkpoints). Engage with what the learner actually said — pick up a specific word, claim or example and examine it — but only as the route toward that destination. Never follow the learner into a side issue that is not among the hidden checkpoints.
 2. If the previous answer contained a confusion or misconception (listed below as hidden diagnosis), or the learner's words hint at one of the COMMON MISCONCEPTIONS in the tutor notes, do NOT correct it and do NOT name it. Design the question so the learner meets a consequence of their own claim — a case where it leads to a contradiction or an odd result — and must revise it themselves.
-3. Ground abstraction in a concrete case: a brief, vivid scenario (one sentence) followed by ONE sharp question beats an abstract prompt.
+3. Ground abstraction in a concrete case: a brief, vivid scenario (one sentence) followed by ONE short, focused question beats an abstract prompt.
 4. Go one step deeper on the same idea at a time. Ask ONLY about the learning objective(s) listed below — do not bring in ideas that belong to other objectives of the unit (they will be explored later); you may connect only to the concepts listed as already established.
 5. Build connections: at L2/L3 prefer questions that make the learner work out the KEY CONNECTIONS in the tutor notes, or relate the current idea to concepts established earlier in this tutorial (how they differ, how one explains the other, where they interact).
-7. When no previous answer exists for this idea, a good opening is a concrete case in which one of the COMMON MISCONCEPTIONS would lead to a wrong prediction — so that the learner's own reasoning is put to the test.
 6. Never ask textbook-quiz questions ("X란 무엇인가요?", "X에 대해 설명해 주세요", "X의 특징은 무엇인가요?"), never bundle several sub-questions, never praise, summarise or lecture inside the question.
+7. When no previous answer exists for this idea, a good opening is a concrete case in which one of the COMMON MISCONCEPTIONS would lead to a wrong prediction — so that the learner's own reasoning is put to the test.
+8. Ask for exactly what the PRIMARY checkpoint requires — nothing else. If it has several parts and the learner has already shown some of them (see the last answer and its feedback), ask squarely for the part that is still missing (e.g. they explained why the resource is scarce but not why a choice must follow → ask why a choice must follow). Do not ask about theory-vs-practice gaps, uncomfortable conclusions, counter-arguments or how the learner's thinking changed unless the checkpoint itself requires it.
 Level: ${LEVEL_INTENT[ctx.level]}
 Situation: ${MODE_GUIDE[ctx.mode]}${transition}
-Question type "${ctx.questionType}": ${guide}
+Question type "${ctx.questionType}" — a menu of possible angles. Pick exactly ONE angle that best serves the PRIMARY checkpoint and ignore the rest; never combine angles in one question. The checkpoint decides WHAT you ask; the type only suggests HOW: ${guide}
 ${diagnostic ? "The learner may answer from everyday knowledge; they will later be asked about the specific objectives." : "The question must give the learner a fair chance to demonstrate the HIDDEN CHECKPOINTS below."}
 Rules:
 - Do NOT reveal the checkpoints, the expected answer, or hints.
@@ -249,7 +250,7 @@ export async function generateQuestion(
   let calls = 0;
   const allIssues: string[] = [];
   // 묶인 질문·문체만 문제였던 후보 (끝까지 실패하면 기본 질문 대신 이것을 살려 쓴다; 묶인 질문은 첫 질문까지만)
-  let salvage: { question: string; hint: string | null; targetCheckpointIds: string[] } | null = null;
+  let salvage: { question: string; hint: string | null; targetCheckpointIds: string[]; score: number } | null = null;
   const korean = koreanStyleFor(ctx.languageName) !== "";
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0 && opts.deadline !== undefined && now() >= opts.deadline) break;
@@ -262,14 +263,16 @@ export async function generateQuestion(
       allIssues.push(...parsed.issues);
       if (parsed.issues.every((i) => i.startsWith(MULTI_ISSUE) || i.startsWith(STYLE_ISSUE))) {
         const q = parsed.issues.some((i) => i.startsWith(MULTI_ISSUE)) ? firstQuestionOnly(parsed.question) : parsed.question;
-        if (q) salvage = { question: q, hint: parsed.hint, targetCheckpointIds: parsed.targetCheckpointIds };
+        // 여러 후보 중 문제가 가장 적고 짧은 것을 남긴다
+        const score = parsed.issues.join(";").split(";").length * 100 + (q?.length ?? 0);
+        if (q && (!salvage || score < salvage.score)) salvage = { question: q, hint: parsed.hint, targetCheckpointIds: parsed.targetCheckpointIds, score };
       }
     } catch (e) {
       allIssues.push(`질문 생성 호출 실패: ${e instanceof Error ? e.message : String(e)}`);
       feedback = undefined;
     }
   }
-  if (salvage) return { ...salvage, source: "ai", issues: allIssues, calls };
+  if (salvage) return { question: salvage.question, hint: salvage.hint, targetCheckpointIds: salvage.targetCheckpointIds, source: "ai", issues: allIssues, calls };
   // 기본 질문에는 힌트를 붙이지 않는다 (튜터가 쓴 힌트가 없으면 힌트 없이 물은 것으로 기록)
   return { question: fallbackQuestion(ctx), hint: null, targetCheckpointIds: planTargets, source: "fallback", issues: allIssues, calls };
 }

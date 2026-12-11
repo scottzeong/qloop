@@ -13,6 +13,8 @@ KOREAN STYLE — when writing Korean, write the way a good Korean teacher actual
 - Omit the subject when it is obvious. Prefer everyday words (모자라다, 고르다, 포기하다, 따져 보다) to stiff Sino-Korean phrasing.
 - Questions: put the situation in its OWN short sentence first, then ask a SHORT question sentence (ideally under 40 characters). Do not chain clauses ("~는데 ~라면, 왜 ~어서 ~해야 할까요?").
 - Never put the answer inside a "왜" question: "왜 돈이 모자라서 골라야 할까요?" already gives the reason — ask "왜 골라야 할까요?" instead.
+- Never translate English metaphors literally: "sharp(er)" → not "날카로운/날카로워지다" but "더 어려운", "더 신중하게"; likewise no "타이트한", "강력한 질문", "깊게 파고들다" for plain ideas. Say the plain meaning.
+- Never mix English words into Korean sentences ("reasoning", "point", "insight", "logic" …): use the Korean word (추론, 핵심, 통찰, 논리).
 - Read it aloud in your head: if a Korean teacher would not say it that way, rewrite it.
 Style examples (style only — do not reuse their content):
   Bad: "마을 사람들이 원하는 물보다 제공되는 물의 양이 적은 상황에서, 사람들은 어떤 이유 때문에 선택을 해야 할까요?"
@@ -33,6 +35,9 @@ const TRANSLATIONESE: Array<[RegExp, string]> = [
   [/에\s*의해(서)?\s/, '"~에 의해" 수동 표현 → 능동 문장으로'],
   [/되어지|되어진/, '"~되어지다" 이중 피동 → "~되다" 또는 능동으로'],
   [/(하는|되는)\s*것이\s*가능/, '"~하는 것이 가능하다" → "~할 수 있다"'],
+  // 소문자 영어 낱말만 (OPEC·GDP 같은 약어, Netflix 같은 고유명사는 허용)
+  [/(^|[^A-Za-z])[a-z]{4,}(?![A-Za-z])/, "한국어 문장에 영어 낱말이 섞임 → 한국어 낱말로"],
+  [/날카로/, '"날카롭다"(영어 sharp 직역) → "더 어렵다", "더 신중하게" 등 뜻을 그대로'],
   [/제공되는\s*\S+의\s*양/, '"제공되는 ~의 양" 명사구 → 동사로 ("~이 모자라다", "~이 없다")'],
 ];
 
@@ -48,6 +53,11 @@ export function questionShapeIssues(question: string): string[] {
   const ask = sentences[sentences.length - 1] ?? question;
   if (/왜[^.?!？]*(없어서|있어서|해서|어서|아서|때문에)[^.?!？]*[?？]\s*$/.test(ask)) {
     issues.push('"왜 ~어서/~때문에 ~할까요?" — 질문 안에 답(이유)이 들어 있음 → 이유는 빼고 묻기');
+  }
+  const wh = ask.match(/왜|어떻게|무엇|뭘|어디|언제|누구|어느|얼마나|어떤/g)?.length ?? 0;
+  const embedded = ask.match(/(는지|은지|인지|할지|을지|일지)/g)?.length ?? 0;
+  if (wh >= 3 || embedded >= 2) {
+    issues.push("여러 가지를 한꺼번에 물음 → 한 가지만 묻기 (나머지 각도는 버리기)");
   }
   if (ask.length > 70) {
     issues.push("질문 문장이 너무 김 → 상황은 앞의 짧은 문장으로 떼고, 질문 문장은 짧게");

@@ -216,3 +216,18 @@ describe("튜터 힌트 흐름", () => {
     expect(r2.progress).toMatchObject({ passed: 1, assisted: 1 });
   });
 });
+
+describe("완료 메시지 표시", () => {
+  it("separates the gap list and the hint-assisted list with blank lines (markdown)", async () => {
+    const { completionMessage } = await import("./turn");
+    const { initialObjectiveState } = await import("./rules");
+    const st = initialObjectiveState();
+    st.levels.L1 = { ...st.levels.L1, status: "passed", best: { "L1-1": "met" }, assisted: ["L1-1"] };
+    st.levels.L2 = { ...st.levels.L2, status: "passed", best: { "L2-1": "met" } };
+    st.levels.L3 = { ...st.levels.L3, status: "gap", best: { "L3-1": "partial" } };
+    const obj = { id: "1", key: "lo1", title: "희소성과 선택", statement: "s", importance: "core", sources: [], rubric: { L1: [{ id: "L1-1", text: "a", critical: true }], L2: [{ id: "L2-1", text: "b", critical: true }], L3: [{ id: "L3-1", text: "c", critical: true }] } } as never;
+    const msg = completionMessage("completed_with_gaps", [obj], { version: 1, objectiveIds: ["1"], states: { "1": st }, synthesis: { status: "untested" }, topicStatus: "completed_with_gaps", resetCount: 0, masteredAt: null } as never);
+    expect(msg).toContain("**아직 기준에 못 미친 부분**\n- 희소성과 선택: 응용\n\n**힌트의 도움을 받아 통과한 부분**");
+    expect(msg).toContain("- 희소성과 선택: 기초 이해\n\n이 부분들은 복습할 때 다시 다뤄요.");
+  });
+});

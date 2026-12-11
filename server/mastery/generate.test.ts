@@ -19,7 +19,8 @@ describe("buildQuestionPrompt", () => {
     const { system, user } = buildQuestionPrompt(ctx);
     expect(system).toContain("L2 deeper reasoning");
     expect(system).toContain("from a DIFFERENT angle");
-    expect(system).toContain('Question type "justification": Ask WHY a specific claim holds');
+    expect(system).toContain('Question type "justification" — a menu of possible angles');
+    expect(system).toContain("Ask WHY a specific claim holds");
     expect(system).toContain("Oxford or Cambridge supervision");
     expect(system).toContain("Do NOT reveal the checkpoints");
     expect(system).toContain("LEARNER LEVEL: Student");
@@ -45,7 +46,7 @@ describe("buildQuestionPrompt", () => {
   });
   it("prefers the DB guide for the question type when present", () => {
     const { system } = buildQuestionPrompt({ ...ctx, typeGuide: { name: "justification", purpose: "근거 요구", promptInstruction: "주장 하나를 골라 근거를 묻는다" } });
-    expect(system).toContain('Question type "justification": 근거 요구 주장 하나를 골라 근거를 묻는다');
+    expect(system).toContain("근거 요구 주장 하나를 골라 근거를 묻는다");
   });
 });
 
@@ -177,5 +178,24 @@ describe("질문 모양", () => {
     expect(questionShapeIssues("깨끗한 물을 마시고 싶고 씻는 데도 쓰고 싶은데 지금 가진 물이 한 통뿐이라면 어디에 먼저 쓸지 정하는 일은 무엇과 관련이 있을까요?")).toHaveLength(1);
     expect(questionShapeIssues("물이 딱 한 통 있어요. 마시고도 싶고 씻고도 싶다면, 무엇을 고민하게 될까요?")).toEqual([]);
     expect(questionShapeIssues("값이 오르면 사람들은 왜 덜 살까요?")).toEqual([]);
+  });
+});
+
+describe("한 번에 한 가지만", () => {
+  it("flags compound questions seen in a real session, but not a focused one", async () => {
+    const { questionShapeIssues, translationeseIssues } = await import("./koreanStyle");
+    const compound = "학교 축제 날 생수는 넉넉해 보여요. 왜 여전히 희소하고 어디서 이론과 현실이 어긋나며 언제 선택이 더 어려워질까요?";
+    expect(questionShapeIssues(compound).some((i) => i.includes("한꺼번에"))).toBe(true);
+    expect(questionShapeIssues("깨끗한 물처럼 많아도 희소해질 수 있는 경우를 떠올리면서, 무엇이 생각을 바꿨는지와 왜 선택이 생기는지 말해 볼래요?").some((i) => i.includes("한꺼번에"))).toBe(true);
+    expect(questionShapeIssues("사막에는 모래가 아주 많아요. 그런데 모래는 왜 희소하다고 하지 않을까요?")).toEqual([]);
+    expect(translationeseIssues("언제 선택이 더 날카로워질까요?")).toHaveLength(1);
+  });
+
+  it("tells the generator to pick one angle and aim at the missing part", async () => {
+    const { buildQuestionPrompt } = await import("./generate");
+    const { system } = buildQuestionPrompt({ unitTitle: "u", languageName: "Korean", level: "L3", mode: "remediate", questionType: "application", objectives: [{ title: "t", statement: "s" }], checkpoints: [{ id: "L3-1", text: "c" }], sourceText: "" } as never);
+    expect(system).toContain("Pick exactly ONE angle");
+    expect(system).toContain("the part that is still missing");
+    expect(system).not.toContain("sharp question");
   });
 });

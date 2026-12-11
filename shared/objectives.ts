@@ -30,8 +30,25 @@ export type TutorNotes = { misconceptions: string[]; connections: string[] };
 /** 내용 없이 "정의를 설명한다"류로만 쓴 체크포인트 (무엇을 이해해야 하는지가 빠짐) */
 const CONTENTLESS_CHECKPOINT = /(의\s*(정의|개념|의미|특징)(를|을)|에\s*대(해|하여))\s*(각각\s*)?(정확히\s*|간단히\s*|자신의 말로\s*|명확히\s*)?(설명|서술)한다\.?$/;
 
+/**
+ * 무엇을 설명할지(이유·관계·과정…)만 말하고 그 내용은 없는 기준 (2026-12-11 확장).
+ * 예: "희소성이 존재하기 때문에 사람들이 선택을 해야 하는 이유를 설명한다", "선택의 문제가 어떻게 발생하는지 논한다".
+ * 내용을 담은 기준은 "~다는 관계", "~임을/~함을 설명한다"처럼 내용 절이 있으므로 제외한다.
+ */
+const SLOT_NOUN = "(이유|원인|과정|방법|영향|역할|필요성|중요성|차이|차이점|관계|원리|효과|결과|의미|특징|조건|방식|문제점)";
+const VERB_END = "(설명|서술|논|논증|제시|말|분석|비교)(한다|할 수 있다)\\.?$";
+const SLOT_ONLY = new RegExp(`(는|은|한|된|인|할|일|던|운)\\s+${SLOT_NOUN}(를|을)\\s*([^\\s]+\\s+){0,2}${VERB_END}`);
+// "어떻게 ~하는지 논한다"처럼 설명 동사로 끝나는 경우만 (적용 수준의 "어떤 판단이 합리적인지 제시한다" 등 판단·예측 과제는 제외)
+const OPEN_QUESTION = /(어떻게|왜|무엇|어떤|어느)[^.]*?(는지|은지|인지|할지|한지|을지)\s*([^\s]+\s+){0,2}(설명|서술|논|논증)(한다|할 수 있다)\.?$/;
+const BARE_SHORT = new RegExp(VERB_END);
+/** 내용 절 표지: "~다는/~라는", "~임을/~함을/~음을" 같은 명사절 */
+const CONTENT_CLAUSE = /(다는|라는|이라는|냐는|다고|라고|이라고|냐고|(음|임|함|됨|짐|김|림|침|남|감)을)\s/;
+
 export function isContentlessCheckpoint(text: string): boolean {
-  return text.replace(/\s+/g, " ").trim().length <= 32 && CONTENTLESS_CHECKPOINT.test(text.trim());
+  const t = text.replace(/\s+/g, " ").trim();
+  if (t.length <= 32 && CONTENTLESS_CHECKPOINT.test(t)) return true;
+  if (CONTENT_CLAUSE.test(t + " ")) return false;
+  return SLOT_ONLY.test(t) || OPEN_QUESTION.test(t) || (t.length <= 25 && BARE_SHORT.test(t));
 }
 
 export function parseTutorNotes(raw: unknown): TutorNotes {
@@ -144,7 +161,7 @@ export function validateObjectives(
       }
       for (const c of normalized) {
         if (c.text.length >= MIN_CHECKPOINT_CHARS && isContentlessCheckpoint(c.text)) {
-          issues.push(`목표 ${n} ${c.id}: "${c.text}" — 무엇을 이해해야 하는지 구체적인 내용을 쓰세요 (예: "희소성이 절대량이 아니라 욕구 대비 상대적임을 설명한다").`);
+          issues.push(`목표 ${n} ${c.id}: "${c.text}" — 무엇을 설명할지만 있고 내용이 없습니다. 그 이유·관계·과정이 무엇인지를 기준 안에 직접 쓰세요 (나쁜 예: "희소성 때문에 선택해야 하는 이유를 설명한다" → 좋은 예: "원하는 것을 모두 가질 만큼 자원이 없으므로 하나를 얻으려면 다른 것을 포기해야 함을 설명한다").`);
         }
       }
       if (normalized.length > 0 && !normalized.some((c) => c.critical)) {

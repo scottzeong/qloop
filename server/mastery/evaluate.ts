@@ -26,6 +26,8 @@ export type EvaluationContext = {
   hint?: string;
   /** 이 개념에 대해 학습자들이 흔히 갖는 오개념 (튜터 노트) — 알아보기 위한 참고 */
   knownMisconceptions?: string[];
+  /** 같은 체크포인트에 대해 학습자가 앞선 답에서 이미 보여 준 말 (부분 충족 근거) */
+  priorEvidence?: Array<{ id: string; quotes: string[] }>;
 };
 
 export const DIMENSION_KEYS = ["accuracy", "reasoning", "evidence", "clarity", "depth", "application"] as const;
@@ -65,6 +67,10 @@ Rules:
   "invalid" = ONLY when the checkpoint itself contradicts the source text or could not be shown by any answer. Never use "invalid" because the learner failed.
 - "evidence": for met/partial, copy the learner's OWN words that show it, verbatim (max 80 characters). If you cannot quote the learner, the status cannot be "met".
 - Judge the UNDERSTANDING a checkpoint describes, not the literal framing of the question or the exact wording: if the learner's answer clearly shows that understanding (in their own words, with their own example, or while answering from a slightly different angle), it is "met".
+- The QUESTION's own scenario and premises are GIVEN: the learner does not need to restate them. If the answer reasons correctly from a premise the question supplied (e.g. the question says money is limited and the learner explains why that forces them to choose), credit it as if the premise were stated.
+- Explaining under WHICH CONDITION something happens and when it does not (e.g. "only someone who wants both has to agonise; someone who wants just one does not") IS explaining why it happens, when that condition is the essential cause in the checkpoint. Do not demand the textbook causal sentence on top of it.
+- A tutorial is cumulative: if EARLIER EVIDENCE is listed for a checkpoint, the learner has already shown that part in a previous answer. Judge "met" when the earlier evidence and THIS answer TOGETHER convey the checkpoint's essential idea and this answer adds the part that was missing — do not make the learner repeat what they already showed. (The "evidence" you return must still quote THIS answer.)
+- If the question asked for only part of a checkpoint, the learner's not mentioning the unasked part is not a reasoning flaw: mark it "partial" if the asked part is right, and do not criticise the learner in "shortFeedback" for what the question did not ask.
 - Checkpoints marked TARGET were what the question asked for. Others may be judged only if the answer clearly addresses them; otherwise "missed".
 - "misconceptions": ONLY a belief the learner asserts that is factually WRONG according to the source (it contradicts the source). Write "text" as that wrong belief, stated briefly in your own words. An incomplete, vague, off-target or tentative answer, a question back, "I don't know", or a correct statement is NOT a misconception — leave the list empty in those cases. Link each to the most related checkpoint id.
 - "confidence": 0 to 1 — how sure you are of your judgement. Use a low value only when the answer is ambiguous or you cannot tell what the learner means. A clear "I don't know" is a confident "missed".
@@ -93,7 +99,7 @@ SOURCE TEXT:
 ${ctx.sourceText}
 
 CHECKPOINTS:
-${cps}${ctx.knownMisconceptions?.length ? `\n\nCOMMON MISCONCEPTIONS about this idea (to help you recognise one — report a misconception ONLY if the learner actually asserts it):\n${ctx.knownMisconceptions.map((m) => `- ${m}`).join("\n")}` : ""}
+${cps}${ctx.priorEvidence?.length ? `\n\nEARLIER EVIDENCE (what the learner already showed on these checkpoints in previous answers of this tutorial):\n${ctx.priorEvidence.map((p) => `- ${p.id}: ${p.quotes.map((q) => `"${q}"`).join(" / ")}`).join("\n")}` : ""}${ctx.knownMisconceptions?.length ? `\n\nCOMMON MISCONCEPTIONS about this idea (to help you recognise one — report a misconception ONLY if the learner actually asserts it):\n${ctx.knownMisconceptions.map((m) => `- ${m}`).join("\n")}` : ""}
 ${ctx.recentConversation ? `\nRECENT CONVERSATION:\n${ctx.recentConversation}\n` : ""}
 QUESTION:
 ${ctx.question}${ctx.hint ? `\n\nHINT GIVEN WITH THE QUESTION (by the tutor):\n${ctx.hint}\nMark "met" only for understanding the learner shows BEYOND merely repeating or rephrasing this hint — their own reasoning, example or connection.` : ""}

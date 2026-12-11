@@ -232,6 +232,15 @@ export function formatHinted(hint: string, question: string): string {
   return `> 💡 **힌트** — ${hint}\n\n${question}`;
 }
 
+/** 이 칸의 체크포인트에 대해 앞선 답에서 이미 보인 근거 (아직 충족되지 않은 것만) */
+function priorEvidenceOf(mastery: UnitMastery, objectiveId: string | null, level: RubricLevel, ids: string[]) {
+  if (!objectiveId) return undefined;
+  const ls = mastery.states[objectiveId]?.levels[level];
+  if (!ls?.evidence) return undefined;
+  const list = ids.filter((id) => ls.best[id] !== "met" && ls.evidence![id]?.length).map((id) => ({ id, quotes: ls.evidence![id] }));
+  return list.length ? list : undefined;
+}
+
 export function completionMessage(topicStatus: "mastered" | "completed_with_gaps", objectives: UnitObjective[], mastery: UnitMastery): string {
   if (topicStatus === "mastered") {
     return "이 단원의 학습 기준을 모두 통과했어요. 핵심 목표는 응용까지, 보조 목표는 심화 추론까지 스스로 설명해 냈습니다.";
@@ -246,11 +255,12 @@ export function completionMessage(topicStatus: "mastered" | "completed_with_gaps
   };
   const gapLines = linesFor(all.filter((g) => g.reason !== "assisted"));
   const helpedLines = linesFor(all.filter((g) => g.reason === "assisted"));
+  // 문단 사이에 빈 줄: 마크다운에서 목록 다음 줄이 목록 항목에 이어 붙지 않도록
   const parts = ["이 단원 학습을 마쳤어요."];
-  if (gapLines.length) parts.push(`아직 기준에 못 미친 부분이 있어요:\n${gapLines.join("\n")}`);
-  if (helpedLines.length) parts.push(`힌트의 도움을 받아 통과한 부분이에요 (혼자 힘으로 설명할 수 있는지 다시 확인해 볼 만해요):\n${helpedLines.join("\n")}`);
-  parts.push("이 부분은 복습할 때 다시 다뤄요.");
-  return parts.join("\n");
+  if (gapLines.length) parts.push(`**아직 기준에 못 미친 부분**\n${gapLines.join("\n")}`);
+  if (helpedLines.length) parts.push(`**힌트의 도움을 받아 통과한 부분** — 혼자 힘으로 설명할 수 있는지 다시 확인해 볼 만해요.\n${helpedLines.join("\n")}`);
+  parts.push("이 부분들은 복습할 때 다시 다뤄요.");
+  return parts.join("\n\n");
 }
 
 function pauseMessage(progress: Progress): string {
@@ -347,6 +357,7 @@ export async function answerMasteryTurn(deps: MasteryTurnDeps, ctx: TurnContext,
       diagnostic: isDiagnostic,
       hint: pending.hintText ?? undefined,
       knownMisconceptions: isDiagnostic ? undefined : notesOf(involved)?.misconceptions,
+      priorEvidence: isDiagnostic || isSynthesis ? undefined : priorEvidenceOf(mastery, pending.objectiveId, pending.level, checkpoints.map((c) => c.id)),
     },
     { deadline: ctx.startedAt + EVAL_RETRY_BUDGET_MS, now: deps.now }
   );
