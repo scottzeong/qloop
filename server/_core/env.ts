@@ -17,6 +17,8 @@ export const ENV = {
   // LLM (문서 분석용 OpenAI 또는 호환 API)
   openaiApiKey: process.env.OPENAI_API_KEY ?? "",
   openaiApiUrl: process.env.OPENAI_API_URL ?? "https://api.openai.com",
+  // 시스템 기본 모델 (사용자 AI 연결이 없을 때). 환경 변수로 바꿀 수 있음
+  openaiModel: process.env.OPENAI_MODEL || "gpt-4o",
 
   // Cloudflare R2 (S3-compatible storage)
   r2AccountId: process.env.R2_ACCOUNT_ID ?? "",

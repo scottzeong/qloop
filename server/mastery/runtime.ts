@@ -9,7 +9,7 @@ import { buildSourceBundle, type UnitSource } from "../../shared/learningUnits";
 import type { RubricLevel } from "../../shared/objectives";
 import type { JsonInvoke } from "./evaluate";
 import type { PlanMode } from "./planner";
-import { computeProgress, type AnswerOutcome, type Progress, type TopicStatus } from "./rules";
+import { DEFAULT_MASTERY_POLICY, computeProgress, type AnswerOutcome, type Progress, type TopicStatus } from "./rules";
 import { getUnitMastery, loadUnitObjectives, reconcileMastery, saveUnitMastery, type MasteryOwner } from "./store";
 import type { MasteryQuestionRecord, MasteryTurnDeps } from "./turn";
 
@@ -103,8 +103,17 @@ export async function listSessionMasteryQuestions(sessionId: number): Promise<Ma
     mode: q.planMode as PlanMode,
     targetCheckpointIds: parseJson<string[]>(q.targetCheckpointIdsJson) ?? [],
     questionText: q.questionText,
+    hintLevel: q.hintLevel ?? 0,
+    hintText: q.hintText ?? null,
     outcome: outcomeOf.get(q.id) ?? null,
   }));
+}
+
+/** 힌트 단계별 반영 비율을 곱한 점수 (정책 hintScoreFactor) */
+export function hintAdjustedScore(score: number | null, hintLevel: number, policy = DEFAULT_MASTERY_POLICY): number | null {
+  if (score === null) return null;
+  const f = policy.hintScoreFactor[Math.min(2, Math.max(0, Math.round(hintLevel)))] ?? 1;
+  return Math.round(score * f);
 }
 
 /** 기존 프로필 집계용 0~100 점수: 6차원 평균(0~5) × 20, 없으면 커버리지 × 100 */
@@ -158,6 +167,8 @@ export function makeMasteryDeps(scope: MasteryScope): MasteryTurnDeps {
         cognitiveLevel: q.level,
         planMode: q.mode,
         targetCheckpointIdsJson: q.targetCheckpointIds,
+        hintLevel: q.hintLevel ?? 0,
+        hintText: q.hintText ?? null,
       });
       return (res as { insertId: number }).insertId;
     },
@@ -172,8 +183,9 @@ export function makeMasteryDeps(scope: MasteryScope): MasteryTurnDeps {
         responseText: e.responseText,
         dimensionScoresJson: e.dimensionScores,
         // 기존 학습 프로필(socratic.completeModule)이 읽는 형식: 0~100 종합 점수, 수준, 오개념 문자열 목록
-        weightedScore: legacyScore(e),
-        level: legacyLevel(legacyScore(e)),
+        // 힌트를 받은 답은 힌트 단계만큼 점수를 낮춰 반영 (힌트 없이 한 답과 차등)
+        weightedScore: hintAdjustedScore(legacyScore(e), e.hintLevel),
+        level: legacyLevel(hintAdjustedScore(legacyScore(e), e.hintLevel)),
         misconceptionsJson: e.misconceptions.map((m) => m.text).filter((t): t is string => !!t),
         evaluationComment: e.shortFeedback,
         confidence: e.confidence,
@@ -182,7 +194,7 @@ export function makeMasteryDeps(scope: MasteryScope): MasteryTurnDeps {
         outcome: e.outcome,
         coverage: e.coverage,
         passed: e.passed ? 1 : 0,
-        checkpointResultsJson: { results: e.checkpointResults, demoted: e.demoted, issues: e.issues },
+        checkpointResultsJson: { results: e.checkpointResults, demoted: e.demoted, issues: e.issues, hintLevel: e.hintLevel, stuck: e.stuck },
       });
     },
     typeGuide: async (name) => {

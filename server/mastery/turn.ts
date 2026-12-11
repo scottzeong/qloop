@@ -35,6 +35,9 @@ export type MasteryQuestionRecord = {
   mode: PlanMode;
   targetCheckpointIds: string[];
   questionText: string;
+  /** 튜터가 질문과 함께 준 힌트 (단계 0 = 힌트 없음) */
+  hintLevel?: number;
+  hintText?: string | null;
   /** 평가 결과 (아직 답하지 않았으면 null) */
   outcome: AnswerOutcome | null;
 };
@@ -57,6 +60,10 @@ export type EvaluationRecord = {
   /** 근거 인용이 없어 met → partial로 낮춘 체크포인트 */
   demoted: string[];
   issues: string[];
+  /** 이 답변이 응답한 질문에 튜터가 준 힌트 단계 — 점수에 차등 반영 */
+  hintLevel: number;
+  /** 튜터 판단: 이 지점에서 막혀 있음 */
+  stuck: boolean;
 };
 
 export type MasteryTurnDeps = {
@@ -94,7 +101,7 @@ export type TurnResult = {
   feedback: string;
   outcome: AnswerOutcome | null;
   next:
-    | { kind: "question"; question: string; questionId: number; plan: Extract<Plan, { action: "ask" }> }
+    | { kind: "question"; question: string; questionId: number; hint: string | null; plan: Extract<Plan, { action: "ask" }> }
     | { kind: "complete"; topicStatus: Exclude<TopicStatus, "in_progress">; message: string }
     | { kind: "pause"; message: string };
   progress: Progress;
@@ -143,7 +150,7 @@ async function askPlanned(
   plan: Extract<Plan, { action: "ask" }>,
   records: MasteryQuestionRecord[],
   thread: { lastExchange?: LastExchange; established?: string[] } = {}
-): Promise<{ question: string; questionId: number }> {
+): Promise<{ question: string; questionId: number; hint: string | null }> {
   const involved = involvedObjectives(objectives, plan);
   const checkpoints =
     plan.objectiveId === null
@@ -179,9 +186,11 @@ async function askPlanned(
       // 지금 묻는 목표는 제외 (연결 대상은 이미 다룬 다른 개념)
       established: thread.established?.filter((e) => !involved.some((o) => e.startsWith(`${o.title} (`))),
       previousObjectiveTitle,
+      hintLevel: plan.hintLevel,
     },
     { deadline: ctx.startedAt + GENERATE_RETRY_BUDGET_MS, now: deps.now }
   );
+  const hint = generated.hint;
   const questionId = await deps.saveQuestion({
     objectiveId: plan.objectiveId,
     level: plan.level,
@@ -189,8 +198,11 @@ async function askPlanned(
     mode: plan.mode,
     targetCheckpointIds: plan.mode === "diagnostic" ? plan.targetCheckpointIds : generated.targetCheckpointIds,
     questionText: generated.question,
+    // 실제로 힌트를 준 경우에만 단계 기록 (생성에 실패해 기본 질문을 썼으면 힌트 없음)
+    hintLevel: hint ? plan.hintLevel : 0,
+    hintText: hint,
   });
-  return { question: generated.question, questionId };
+  return { question: hint ? formatHinted(hint, generated.question) : generated.question, questionId, hint };
 }
 
 /** 학습자가 이미 통과한 수준이 있는 학습목표: "제목 (기초 이해·심화 추론)" */
@@ -204,17 +216,30 @@ export function establishedConcepts(objectives: UnitObjective[], mastery: UnitMa
   return out;
 }
 
+/** 튜터의 힌트를 질문 앞에 인용 블록으로 */
+export function formatHinted(hint: string, question: string): string {
+  return `> 💡 **힌트** — ${hint}\n\n${question}`;
+}
+
 export function completionMessage(topicStatus: "mastered" | "completed_with_gaps", objectives: UnitObjective[], mastery: UnitMastery): string {
   if (topicStatus === "mastered") {
     return "이 단원의 학습 기준을 모두 통과했어요. 핵심 목표는 응용까지, 보조 목표는 심화 추론까지 스스로 설명해 냈습니다.";
   }
-  const gaps = listGaps(objectives, mastery.states);
-  const byObjective = new Map<string, RubricLevel[]>();
-  for (const g of gaps) byObjective.set(g.objectiveId, [...(byObjective.get(g.objectiveId) ?? []), g.level]);
-  const lines = objectives
-    .filter((o) => byObjective.has(o.id))
-    .map((o) => `- ${o.title}: ${byObjective.get(o.id)!.map((lv) => LEVEL_LABEL[lv]).join(", ")}`);
-  return `이 단원 학습을 마쳤어요. 아직 기준에 못 미친 부분이 있어요:\n${lines.join("\n")}\n이 부분은 복습할 때 다시 다뤄요.`;
+  const all = listGaps(objectives, mastery.states);
+  const linesFor = (items: typeof all) => {
+    const byObjective = new Map<string, RubricLevel[]>();
+    for (const g of items) byObjective.set(g.objectiveId, [...(byObjective.get(g.objectiveId) ?? []), g.level]);
+    return objectives
+      .filter((o) => byObjective.has(o.id))
+      .map((o) => `- ${o.title}: ${byObjective.get(o.id)!.map((lv) => LEVEL_LABEL[lv]).join(", ")}`);
+  };
+  const gapLines = linesFor(all.filter((g) => g.reason !== "assisted"));
+  const helpedLines = linesFor(all.filter((g) => g.reason === "assisted"));
+  const parts = ["이 단원 학습을 마쳤어요."];
+  if (gapLines.length) parts.push(`아직 기준에 못 미친 부분이 있어요:\n${gapLines.join("\n")}`);
+  if (helpedLines.length) parts.push(`힌트의 도움을 받아 통과한 부분이에요 (혼자 힘으로 설명할 수 있는지 다시 확인해 볼 만해요):\n${helpedLines.join("\n")}`);
+  parts.push("이 부분은 복습할 때 다시 다뤄요.");
+  return parts.join("\n");
 }
 
 function pauseMessage(progress: Progress): string {
@@ -309,6 +334,7 @@ export async function answerMasteryTurn(deps: MasteryTurnDeps, ctx: TurnContext,
       languageName: ctx.languageName,
       recentConversation: ctx.recentConversation,
       diagnostic: isDiagnostic,
+      hint: pending.hintText ?? undefined,
     },
     { deadline: ctx.startedAt + EVAL_RETRY_BUDGET_MS, now: deps.now }
   );
@@ -342,6 +368,7 @@ export async function answerMasteryTurn(deps: MasteryTurnDeps, ctx: TurnContext,
       answer,
       mode: pending.mode,
       policy: deps.policy,
+      hintLevel: pending.hintLevel ?? 0,
     });
     next.states[pending.objectiveId!] = { levels: { ...st.levels, [pending.level]: r.state } };
     outcome = r.outcome;
@@ -364,11 +391,13 @@ export async function answerMasteryTurn(deps: MasteryTurnDeps, ctx: TurnContext,
     shortFeedback: evaluated.output?.shortFeedback ?? "",
     demoted,
     issues: evaluated.issues,
+    hintLevel: pending.hintLevel ?? 0,
+    stuck: evaluated.output?.stuck ?? false,
   });
 
   // 평가된 질문에 결과를 반영한 이력으로 다음 계획 (통합 질문의 실패는 재질문하지 않음)
   const updatedRecords = records.map((r) => (r.id === pending.id ? { ...r, outcome } : r));
-  const lastOutcome: LastOutcome = { objectiveId: pending.objectiveId, level: pending.level, result: outcome };
+  const lastOutcome: LastOutcome = { objectiveId: pending.objectiveId, level: pending.level, result: outcome, stuck: evaluated.output?.stuck ?? false };
   const results = evaluated.output?.evaluation.results ?? [];
   const cpText = new Map(checkpoints.map((c) => [c.id, c.text]));
   const lastExchange: LastExchange = {

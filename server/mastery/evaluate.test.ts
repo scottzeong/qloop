@@ -30,6 +30,24 @@ describe("buildEvaluationPrompt", () => {
   });
 });
 
+describe("튜터 판단: 막힘·힌트", () => {
+  it("tells the assessor about the hint given and asks for the stuck judgement", () => {
+    const { system, user } = buildEvaluationPrompt({ ...ctx, hint: "양과 원하는 정도를 비교해 보세요." });
+    expect(system).toContain('"stuck": true ONLY if');
+    expect(user).toContain("HINT GIVEN WITH THE QUESTION (by the tutor):\n양과 원하는 정도를 비교해 보세요.");
+    expect(user).toContain("BEYOND merely repeating or rephrasing this hint");
+    expect(buildEvaluationPrompt(ctx).user).not.toContain("HINT GIVEN");
+  });
+  it("parses the stuck flag (default false)", () => {
+    const base = { results: [{ id: "L1-1", status: "missed" }, { id: "L1-2", status: "missed" }], confidence: 0.9, shortFeedback: "x" };
+    const ctxIds = { checkpoints: ctx.checkpoints };
+    const p1 = parseEvaluation({ ...base, stuck: true }, ctxIds);
+    const p2 = parseEvaluation(base, ctxIds);
+    expect(p1.ok && p1.output.stuck).toBe(true);
+    expect(p2.ok && p2.output.stuck).toBe(false);
+  });
+});
+
 describe("parseEvaluation", () => {
   it("normalizes a valid output", () => {
     const r = parseEvaluation(

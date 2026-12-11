@@ -278,7 +278,7 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
   } = params;
 
   const payload: Record<string, unknown> = {
-    model: "gpt-4o",
+    model: ENV.openaiModel,
     messages: messages.map(normalizeMessage),
   };
 

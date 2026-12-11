@@ -25,6 +25,7 @@ describe("buildQuestionPrompt", () => {
     expect(system).toContain("LEARNER LEVEL: Student");
     expect(user).toContain("HIDDEN CHECKPOINTS");
     expect(user).toContain("- L2-1: 희소성이 절대량이 아니라");
+    expect(user).toContain("PRIMARY (the learner has not yet shown this — aim the question squarely at it): L2-1");
     expect(user).toContain("- 희소성은 왜 상대적인 개념일까요?");
   });
   it("builds on the last exchange, hidden diagnosis, established concepts and a bridge to the new idea", () => {
@@ -45,6 +46,28 @@ describe("buildQuestionPrompt", () => {
   it("prefers the DB guide for the question type when present", () => {
     const { system } = buildQuestionPrompt({ ...ctx, typeGuide: { name: "justification", purpose: "근거 요구", promptInstruction: "주장 하나를 골라 근거를 묻는다" } });
     expect(system).toContain('Question type "justification": 근거 요구 주장 하나를 골라 근거를 묻는다');
+  });
+});
+
+describe("튜터 힌트", () => {
+  it("asks for a hint of the decided level only when the tutor decided to give one", () => {
+    expect(buildQuestionPrompt(ctx).system).not.toContain('"hint"');
+    const { system } = buildQuestionPrompt({ ...ctx, hintLevel: 1 });
+    expect(system).toContain("DIRECTION HINT (level 1)");
+    expect(system).toContain('{"hint":string,"question":string');
+    expect(buildQuestionPrompt({ ...ctx, hintLevel: 2 }).system).toContain("STEP HINT (level 2)");
+    expect(buildQuestionPrompt({ ...ctx, mode: "synthesis", hintLevel: 2 }).system).not.toContain("STEP HINT");
+  });
+  it("requires a statement hint when one was decided, and strips a leading label", () => {
+    const ok = parseGeneratedQuestion({ hint: "힌트: 물의 양과 사람들이 원하는 정도를 나란히 놓아 보세요.", question: "사막에서는 왜 물이 희소할까요?" }, ["L2-1"], { hintLevel: 1 });
+    expect(ok).toMatchObject({ ok: true, hint: "물의 양과 사람들이 원하는 정도를 나란히 놓아 보세요." });
+    expect(parseGeneratedQuestion({ question: "사막에서는 왜 물이 희소할까요?" }, ["L2-1"], { hintLevel: 1 }).ok).toBe(false);
+    expect(parseGeneratedQuestion({ hint: "양과 욕구를 비교하면 어떨까요?", question: "사막에서는 왜 물이 희소할까요?" }, ["L2-1"], { hintLevel: 1 }).ok).toBe(false);
+    expect(parseGeneratedQuestion({ hint: "무시됨", question: "사막에서는 왜 물이 희소할까요?" }, ["L2-1"]).hint).toBeNull();
+  });
+  it("falls back to a plain question with no hint when generation keeps failing", async () => {
+    const r = await generateQuestion(async () => ({ question: "" }), { ...ctx, hintLevel: 1 });
+    expect(r).toMatchObject({ source: "fallback", hint: null });
   });
 });
 

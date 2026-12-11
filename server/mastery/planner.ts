@@ -19,10 +19,12 @@ import {
   DEFAULT_MASTERY_POLICY,
   computeProgress,
   initialObjectiveState,
+  isAssisted,
   isObjectiveMastered,
-  lowerLevelsPassed,
+  levelOpen,
   requiredLevels,
   type AnswerOutcome,
+  type HintLevel,
   type MasteryObjective,
   type MasteryPolicy,
   type ObjectiveState,
@@ -49,7 +51,13 @@ export type HistoryItem = {
   mode: PlanMode;
 };
 
-export type LastOutcome = { objectiveId: string | null; level: RubricLevel; result: AnswerOutcome } | null;
+export type LastOutcome = {
+  objectiveId: string | null;
+  level: RubricLevel;
+  result: AnswerOutcome;
+  /** 튜터(평가)가 학습자가 이 지점에서 막혀 있다고 판단 → 같은 칸을 다시 물을 때 힌트 */
+  stuck?: boolean;
+} | null;
 
 export type PlannerInput = {
   /** 학습목표 (구조 순서대로) */
@@ -76,6 +84,8 @@ export type Plan =
       mode: PlanMode;
       /** 대상 체크포인트 ID (통합 질문은 "학습목표ID:체크포인트ID") */
       targetCheckpointIds: string[];
+      /** 질문과 함께 줄 힌트 단계 (0 없음, 1 방향 힌트, 2 단계 힌트) */
+      hintLevel: HintLevel;
     }
   | { action: "complete"; topicStatus: "mastered" | "completed_with_gaps" }
   | { action: "pause"; reason: "session_cap" };
@@ -124,7 +134,9 @@ export function targetCheckpoints(o: MasteryObjective, state: ObjectiveState, le
   const ls = state.levels[level];
   const invalid = new Set(ls.invalid);
   const cps = o.rubric[level].filter((c) => !invalid.has(c.id));
-  const open = cps.filter((c) => ls.best[c.id] !== "met" || ls.misconceptions.includes(c.id));
+  // 힌트 도움으로 통과한 칸은 도움을 받은 체크포인트를 다시 (힌트 없이) 확인
+  const helped = new Set(isAssisted(ls) ? ls.assisted ?? [] : []);
+  const open = cps.filter((c) => helped.has(c.id) || ls.best[c.id] !== "met" || ls.misconceptions.includes(c.id));
   const list = open.length > 0 ? open : cps;
   return [...list.filter((c) => c.critical), ...list.filter((c) => !c.critical)].map((c) => c.id);
 }
@@ -175,8 +187,9 @@ export function nextDeepeningCell(
     for (const lv of requiredLevels(o.importance, policy)) {
       const s = st.levels[lv].status;
       if (s === "passed") continue;
-      if ((s === "untested" || s === "in_progress") && lowerLevelsPassed(st, lv)) return { objectiveId: o.id, level: lv, position };
-      break; // gap·skipped → 이 목표의 상위 수준은 막힘 → 다음 목표
+      if ((s === "untested" || s === "in_progress") && levelOpen(st, lv)) return { objectiveId: o.id, level: lv, position };
+      if (s === "gap" && lv === "L2") continue; // L2 gap이어도 적용(L3)은 시도
+      break; // L1 gap·skipped → 이 목표의 상위 수준은 막힘 → 다음 목표
     }
   }
   return null;
@@ -191,7 +204,16 @@ export function planNext(input: PlannerInput): Plan {
 
   const ask = (cell: { objectiveId: string; level: RubricLevel }, mode: PlanMode): Plan => {
     const o = byId.get(cell.objectiveId)!.o;
+    const ls = stateOf(cell.objectiveId).levels[cell.level];
+    // 힌트는 튜터가 판단해 준다 (학습자가 요청하는 것이 아님):
+    //  - 같은 칸을 다시 묻는데 튜터가 "막혀 있다"고 판단했거나, 이 칸에서 계속 실패했으면 1단계(방향 힌트)
+    //  - 세 번 실패한 칸의 복습은 2단계(단계 힌트), 힌트로 통과한 칸의 복습은 힌트 없이 독립 확인
+    const stuckHere =
+      !!input.lastOutcome?.stuck && input.lastOutcome.objectiveId === cell.objectiveId && input.lastOutcome.level === cell.level;
+    const hintLevel: HintLevel =
+      mode === "review" ? (ls.status === "gap" ? 2 : 0) : ls.attempts > 0 && (stuckHere || ls.attempts >= policy.hintAfterFailures) ? 1 : 0;
     return {
+      hintLevel,
       action: "ask",
       objectiveId: cell.objectiveId,
       level: cell.level,
@@ -208,7 +230,7 @@ export function planNext(input: PlannerInput): Plan {
     if (policy.diagnostic && history.length === 0 && untouched(objectives, input.states, input.synthesis)) {
       const targets = diagnosticTargets(objectives, input.states);
       if (targets.length > 0) {
-        return { action: "ask", objectiveId: null, level: "L1", questionType: DIAGNOSTIC_QUESTION_TYPE, mode: "diagnostic", targetCheckpointIds: targets };
+        return { action: "ask", objectiveId: null, level: "L1", questionType: DIAGNOSTIC_QUESTION_TYPE, mode: "diagnostic", targetCheckpointIds: targets, hintLevel: 0 };
       }
     }
 
@@ -223,7 +245,8 @@ export function planNext(input: PlannerInput): Plan {
     // 2) 재질문
     if (lastOutcome?.result === "failed" && lastOutcome.objectiveId && byId.has(lastOutcome.objectiveId)) {
       const ls = stateOf(lastOutcome.objectiveId).levels[lastOutcome.level];
-      if (ls.status === "in_progress" && ls.attempts < policy.maxAttempts) {
+      // 시도 상한을 넘었어도 진전이 있어 in_progress로 남은 칸은 이어서 묻는다
+      if (ls.status === "in_progress") {
         return ask({ objectiveId: lastOutcome.objectiveId, level: lastOutcome.level }, "remediate");
       }
     }
@@ -246,11 +269,12 @@ export function planNext(input: PlannerInput): Plan {
           questionType: chooseQuestionType("L3", history, { ...typeOpts, prefer: "synthesis" }),
           mode: "synthesis",
           targetCheckpointIds: targets,
+          hintLevel: 0,
         };
       }
     }
 
-    // 5) 복습 라운드: 아직 복습하지 않은 gap 칸 (하위 수준은 통과한 것만)
+    // 5) 복습 라운드: 아직 복습하지 않은 gap 칸(2단계 힌트와 함께)과 힌트 도움으로 통과한 칸(힌트 없이 독립 확인)
     if (policy.reviewRound) {
       const review: Cell[] = [];
       for (const lv of RUBRIC_LEVELS) {
@@ -258,7 +282,8 @@ export function planNext(input: PlannerInput): Plan {
           if (!requiredLevels(o.importance, policy).includes(lv)) return;
           const st = stateOf(o.id);
           const ls = st.levels[lv];
-          if (ls.status === "gap" && !ls.reviewed && lowerLevelsPassed(st, lv)) review.push({ objectiveId: o.id, level: lv, position });
+          if (ls.reviewed) return;
+          if ((ls.status === "gap" && levelOpen(st, lv)) || isAssisted(ls)) review.push({ objectiveId: o.id, level: lv, position });
         });
       }
       if (review.length > 0) {

@@ -9,6 +9,8 @@ import {
   emptyLevelState,
   evidenceInAnswer,
   initialObjectiveState,
+  isAssisted,
+  isObjectiveMastered,
   judge,
   listGaps,
   requiredLevels,
@@ -171,6 +173,7 @@ describe("학습목표·진행 칸", () => {
     const p = computeProgress(objs, {}, { status: "untested" });
     expect(p).toMatchObject({ total: 14, passed: 0, minQuestions: 14, expectedQuestions: 19, maxQuestions: 35 });
     expect(sessionQuestionCap(40)).toBe(60);
+    expect(sessionQuestionCap(3)).toBe(15); // 학습목표 1개 단원도 재질문·심화할 여유
   });
 
   it("counts passed cells, gaps and the answered synthesis", () => {
@@ -181,7 +184,7 @@ describe("학습목표·진행 칸", () => {
     expect(p).toMatchObject({ passed: 2, gaps: 1 });
     expect(listGaps(objs.slice(0, 1), { a })).toEqual([
       { objectiveId: "a", level: "L2", reason: "gap" },
-      { objectiveId: "a", level: "L3", reason: "blocked" },
+      { objectiveId: "a", level: "L3", reason: "untested" }, // L2 gap이어도 L3는 시도 가능
     ]);
   });
 
@@ -234,5 +237,47 @@ describe("applyDiagnosticAnswer (진단용 도입 질문)", () => {
     expect(r.credited).toEqual([]);
     expect(r.demoted).toEqual(["a:L1-1"]);
     expect(r.states.a.levels.L1.status).toBe("untested");
+  });
+});
+
+describe("튜터 힌트 (힌트 도움 통과의 차등 반영)", () => {
+  const cps = [cp("L1-1", true)];
+  const base = () => ({ ...emptyLevelState(), status: "in_progress" as const, attempts: 2 });
+
+  it("a pass reached only with a hint is recorded as assisted — passed, but not independent mastery", () => {
+    const r = applyAnswer({ state: base(), level: "L1", checkpoints: cps, evaluation: ev([met("L1-1")]), answer: ANSWER, mode: "remediate", hintLevel: 1 });
+    expect(r.outcome).toBe("passed");
+    expect(r.state.assisted).toEqual(["L1-1"]);
+    expect(isAssisted(r.state)).toBe(true);
+    const o: MasteryObjective = { id: "a", importance: "supporting", rubric: { L1: cps, L2: [], L3: [] } };
+    const st = { levels: { ...initialObjectiveState().levels, L1: r.state, L2: { ...emptyLevelState(), status: "passed" as const } } };
+    expect(isObjectiveMastered(o, st)).toBe(false);
+    expect(computeProgress([o], { a: st }, { status: "untested" })).toMatchObject({ passed: 2, assisted: 1 });
+    expect(listGaps([o], { a: st })).toEqual([{ objectiveId: "a", level: "L1", reason: "assisted" }]);
+  });
+
+  it("a checkpoint already met without a hint stays independent", () => {
+    const prev = { ...base(), best: { "L1-1": "met" as const } };
+    const r = applyAnswer({ state: prev, level: "L1", checkpoints: cps, evaluation: ev([met("L1-1")]), answer: ANSWER, mode: "remediate", hintLevel: 1 });
+    expect(r.state.assisted).toEqual([]);
+  });
+
+  it("reviewing an assisted cell without a hint clears the assist when the learner shows it alone", () => {
+    const assisted = { ...emptyLevelState(), status: "passed" as const, attempts: 3, best: { "L1-1": "met" as const }, assisted: ["L1-1"] };
+    const ok = applyAnswer({ state: assisted, level: "L1", checkpoints: cps, evaluation: ev([met("L1-1")]), answer: ANSWER, mode: "review", hintLevel: 0 });
+    expect(ok).toMatchObject({ outcome: "passed", state: { status: "passed", assisted: [], reviewed: true } });
+    const no = applyAnswer({ state: assisted, level: "L1", checkpoints: cps, evaluation: ev([{ id: "L1-1", status: "missed" }]), answer: "모르겠어요", mode: "review", hintLevel: 0 });
+    expect(no).toMatchObject({ outcome: "failed", state: { status: "passed", assisted: ["L1-1"], reviewed: true } });
+  });
+});
+
+describe("진전이 있으면 시도 상한에서 끊지 않음", () => {
+  const cps = [cp("L2-1", true), cp("L2-2")];
+  it("the 3rd attempt that newly meets a checkpoint stays in progress; a later attempt with no progress becomes a gap", () => {
+    const prev = { ...emptyLevelState(), status: "in_progress" as const, attempts: 2, best: { "L2-1": "partial" as const, "L2-2": "missed" as const } };
+    const r = applyAnswer({ state: prev, level: "L2", checkpoints: cps, evaluation: ev([met("L2-1"), { id: "L2-2", status: "missed" }]), answer: ANSWER, mode: "remediate" });
+    expect(r).toMatchObject({ outcome: "failed", state: { status: "in_progress", attempts: 3 } });
+    const r2 = applyAnswer({ state: r.state, level: "L2", checkpoints: cps, evaluation: ev([met("L2-1"), { id: "L2-2", status: "missed" }]), answer: ANSWER, mode: "remediate" });
+    expect(r2).toMatchObject({ outcome: "gap", state: { status: "gap", attempts: 4 } });
   });
 });

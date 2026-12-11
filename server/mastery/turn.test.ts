@@ -186,3 +186,33 @@ describe("진단용 도입 질문 턴", () => {
     expect(saved()!.states["11"]?.levels.L1.attempts ?? 0).toBe(0);
   });
 });
+
+describe("튜터 힌트 흐름", () => {
+  it("when the tutor judges the learner stuck, the next question carries a hint; a pass with it is recorded as assisted", async () => {
+    let call = 0;
+    const { deps, questions, evaluations, saved } = makeDeps({
+      objectives: [objective("11", "supporting")],
+      evaluate: async (_s, user) => {
+        call++;
+        const ids = Array.from(user.matchAll(/^- (\S+) \[TARGET\]/gm)).map((m) => m[1]);
+        if (call === 1) return { results: ids.map((id) => ({ id, status: "missed" })), confidence: 0.9, shortFeedback: "아직이에요.", stuck: true };
+        expect(user).toContain("HINT GIVEN WITH THE QUESTION (by the tutor):\n양과 원하는 정도를 비교해 보세요.");
+        return { results: ids.map((id) => ({ id, status: "met", evidence: GOOD })), confidence: 0.9, shortFeedback: "스스로 비교했어요." };
+      },
+    });
+    deps.generateInvoke = vi.fn(async (system: string) =>
+      system.includes('"hint"') ? { hint: "양과 원하는 정도를 비교해 보세요.", question: "사막에서는 왜 물이 귀할까요?" } : { question: "희소하다는 건 어떤 뜻일까요?" }
+    );
+    await startMasteryTurn(deps, ctx);
+    const r1 = await answerMasteryTurn(deps, ctx, "모르겠어요");
+    expect(r1.next).toMatchObject({ kind: "question", hint: "양과 원하는 정도를 비교해 보세요.", plan: { mode: "remediate", hintLevel: 1 } });
+    expect(r1.next.kind === "question" && r1.next.question).toBe("> 💡 **힌트** — 양과 원하는 정도를 비교해 보세요.\n\n사막에서는 왜 물이 귀할까요?");
+    expect(questions[1]).toMatchObject({ hintLevel: 1, hintText: "양과 원하는 정도를 비교해 보세요.", questionText: "사막에서는 왜 물이 귀할까요?" });
+    expect(evaluations[0]).toMatchObject({ hintLevel: 0, stuck: true });
+    const r2 = await answerMasteryTurn(deps, ctx, GOOD);
+    expect(r2.outcome).toBe("passed");
+    expect(evaluations[1]).toMatchObject({ hintLevel: 1, passed: true });
+    expect(saved()?.states["11"].levels.L1.assisted).toEqual(["L1-1"]);
+    expect(r2.progress).toMatchObject({ passed: 1, assisted: 1 });
+  });
+});

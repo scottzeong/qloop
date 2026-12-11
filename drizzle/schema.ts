@@ -260,6 +260,9 @@ export const questions = mysqlTable("questions", {
   cognitiveLevel: varchar("cognitiveLevel", { length: 4 }),
   planMode: varchar("planMode", { length: 16 }),
   targetCheckpointIdsJson: json("targetCheckpointIdsJson"),
+  // 튜터가 판단해 질문과 함께 준 힌트 (0/NULL = 힌트 없음, 1 방향 힌트, 2 단계 힌트)
+  hintLevel: tinyint("hintLevel"),
+  hintText: text("hintText"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
 });
 

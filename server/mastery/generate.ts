@@ -78,6 +78,13 @@ export type QuestionContext = {
   established?: string[];
   /** 새 학습목표로 넘어가는 경우 직전에 다루던 학습목표 */
   previousObjectiveTitle?: string;
+  /** 튜터가 판단한 힌트 단계 (0 없음, 1 방향 힌트, 2 단계 힌트) */
+  hintLevel?: number;
+};
+
+const HINT_GUIDE: Record<1 | 2, string> = {
+  1: "DIRECTION HINT (level 1): one short sentence that turns the learner's attention to the aspect, relationship or contrast they keep missing for the PRIMARY checkpoint (e.g. what to compare with what, which factor to look at). It must NOT state the answer or the conclusion.",
+  2: "STEP HINT (level 2): one or two short sentences that give a stepping stone — a concrete contrasting case, or the first step of the reasoning — and leave the decisive step for the learner. It must NOT state the full answer.",
 };
 
 export function buildQuestionPrompt(ctx: QuestionContext, feedback?: string[]): { system: string; user: string } {
@@ -89,13 +96,14 @@ export function buildQuestionPrompt(ctx: QuestionContext, feedback?: string[]): 
     ? `\n\nYour previous output was rejected for these reasons. Fix ALL of them:\n${feedback.map((f) => `- ${f}`).join("\n")}`
     : "";
   const diagnostic = ctx.mode === "diagnostic";
+  const hint = !diagnostic && ctx.mode !== "synthesis" && (ctx.hintLevel === 1 || ctx.hintLevel === 2) ? HINT_GUIDE[ctx.hintLevel] : "";
   const transition =
     !diagnostic && ctx.previousObjectiveTitle && ctx.mode !== "synthesis"
       ? `\nTransition: the tutorial now moves on from "${ctx.previousObjectiveTitle}" to a new idea. Bridge to it from what the learner has just worked out (a short clause is enough), so the move feels like the next step of one argument, not a change of subject.`
       : "";
   const system = `You are a professor-level expert in the subject of this unit, giving a one-to-one tutorial in the style of an Oxford or Cambridge supervision. You do not quiz recall. Through precise questions you lead the learner to construct the concept — and its connections to other concepts — in their own mind.
 How a tutor of this calibre asks:
-1. Engage with what the learner actually said. When there is a previous answer, pick up a specific word, claim or example from it and press on it: what exactly do they mean, why does it hold, does it always hold, what follows from it?
+1. Know where you are going: the question exists so that the learner can show the PRIMARY checkpoint below (and the other hidden checkpoints). Engage with what the learner actually said — pick up a specific word, claim or example and press on it — but only as the route toward that destination. Never follow the learner into a side issue that is not among the hidden checkpoints.
 2. If the previous answer contained a confusion or misconception (listed below as hidden diagnosis), do NOT correct it and do NOT name it. Design the question so the learner meets a consequence of their own claim — a case where it leads to a contradiction or an odd result — and must revise it themselves.
 3. Ground abstraction in a concrete case: a brief, vivid scenario (one sentence) followed by ONE sharp question beats an abstract prompt.
 4. Go one step deeper on the same idea at a time. Ask ONLY about the learning objective(s) listed below — do not bring in ideas that belong to other objectives of the unit (they will be explored later); you may connect only to the concepts listed as already established.
@@ -112,9 +120,15 @@ ${diagnostic ? "- Keep it broad and inviting: name the unit's topic, but do not 
 - Exactly ONE question (a single question mark), at most 3 short sentences (a one-sentence scenario + the question is ideal). Write it in ${ctx.languageName}, speaking directly to the learner in a warm, natural spoken register (in Korean: 해요체; never "귀하", "학습자", or meta-phrases like "묻고 싶습니다").
 - Base facts on the SOURCE TEXT.
 - Do not repeat a question that was already asked.${ctx.learnerLevelInstruction ?? ""}
-Return ONLY raw JSON: {"question":string,"targetCheckpointIds":[string]}${retry}`;
+${hint ? `
+The learner has been struggling with this point, so as the tutor you have decided to give a hint together with the question.
+${hint}
+Write the hint in ${ctx.languageName} as a statement (no question mark), speaking directly to the learner. The question itself stays a genuine question that the learner must still answer with their own reasoning.
+Return ONLY raw JSON: {"hint":string,"question":string,"targetCheckpointIds":[string]}` : `Return ONLY raw JSON: {"question":string,"targetCheckpointIds":[string]}`}${retry}`;
   const objs = ctx.objectives.map((o, i) => `${i + 1}. ${o.title} — ${o.statement}`).join("\n");
   const cps = ctx.checkpoints.map((c) => `- ${c.id}: ${c.text}`).join("\n");
+  // 계획기가 미충족·핵심 순으로 넘겨 주므로 첫 체크포인트가 이번 질문의 주 목표 (진단·통합 질문은 제외)
+  const primary = diagnostic || ctx.mode === "synthesis" ? undefined : ctx.checkpoints[0];
   const prev = ctx.previousQuestions?.length ? `\nALREADY ASKED ON THIS POINT (do not repeat):\n${ctx.previousQuestions.map((q) => `- ${q}`).join("\n")}\n` : "";
   const est = ctx.established?.length ? `\nESTABLISHED SO FAR IN THIS TUTORIAL (the learner has already explained these — connect to them):\n${ctx.established.map((e) => `- ${e}`).join("\n")}\n` : "";
   const le = ctx.lastExchange;
@@ -130,7 +144,7 @@ Learning objective(s):
 ${objs}
 
 HIDDEN CHECKPOINTS (the question targets these; never show them):
-${cps}
+${cps}${primary ? `\nPRIMARY (the learner has not yet shown this — aim the question squarely at it): ${primary.id}` : ""}
 
 SOURCE TEXT:
 ${ctx.sourceText}
@@ -147,8 +161,8 @@ const DOC_REFERENCE = /(문서|자료|본문|교재|텍스트|지문)\s*(에서|
 export function parseGeneratedQuestion(
   raw: unknown,
   planTargets: string[],
-  opts?: { level?: RubricLevel }
-): { ok: boolean; question: string; targetCheckpointIds: string[]; issues: string[] } {
+  opts?: { level?: RubricLevel; hintLevel?: number }
+): { ok: boolean; question: string; hint: string | null; targetCheckpointIds: string[]; issues: string[] } {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const issues: string[] = [];
   let question = typeof r.question === "string" ? r.question.trim() : "";
@@ -158,11 +172,19 @@ export function parseGeneratedQuestion(
   if (DOC_REFERENCE.test(question)) issues.push("the question refers to the document/text — ask about the concept itself");
   if ((question.match(/[?？]/g) ?? []).length > 1) issues.push("ask exactly ONE question — a single question mark; no follow-up question such as \"그리고 …?\"");
   if (opts?.level && opts.level !== "L1" && ROTE_DEFINITION.test(question)) issues.push("this is a rote definition question — ask about reasons, relationships or a concrete case instead");
+  let hint: string | null = null;
+  if ((opts?.hintLevel ?? 0) > 0) {
+    const h = typeof r.hint === "string" ? r.hint.trim().replace(/^["'“”]+|["'“”]+$/g, "").replace(/^(💡\s*)?(힌트|Hint)\s*[:：—-]\s*/i, "").trim() : "";
+    if (h.length < 5) issues.push('a "hint" is required (the tutor decided to give one)');
+    else if (h.length > 300) issues.push("the hint is too long (1-2 short sentences)");
+    else if (/[?？]/.test(h)) issues.push("the hint must be a statement, not a question");
+    else hint = h;
+  }
   const allowed = new Set(planTargets);
   const ids = Array.isArray(r.targetCheckpointIds)
     ? (r.targetCheckpointIds as unknown[]).map((x) => String(x).trim()).filter((x) => allowed.has(x))
     : [];
-  return { ok: issues.length === 0, question, targetCheckpointIds: ids.length > 0 ? Array.from(new Set(ids)) : planTargets, issues };
+  return { ok: issues.length === 0, question, hint, targetCheckpointIds: ids.length > 0 ? Array.from(new Set(ids)) : planTargets, issues };
 }
 
 /** 생성에 실패했을 때 쓰는 수준별 기본 질문 */
@@ -200,26 +222,26 @@ export async function generateQuestion(
   invoke: JsonInvoke,
   ctx: QuestionContext,
   opts: { deadline?: number; now?: () => number } = {}
-): Promise<{ question: string; targetCheckpointIds: string[]; source: "ai" | "fallback"; issues: string[]; calls: number }> {
+): Promise<{ question: string; hint: string | null; targetCheckpointIds: string[]; source: "ai" | "fallback"; issues: string[]; calls: number }> {
   const now = opts.now ?? Date.now;
   const planTargets = ctx.checkpoints.map((c) => c.id);
   let feedback: string[] | undefined;
   let calls = 0;
   const allIssues: string[] = [];
   // 묶인 질문만 문제였던 후보 (끝까지 실패하면 첫 질문까지만 살려 쓴다)
-  let multiQuestion: { question: string; targetCheckpointIds: string[] } | null = null;
+  let multiQuestion: { question: string; hint: string | null; targetCheckpointIds: string[] } | null = null;
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0 && opts.deadline !== undefined && now() >= opts.deadline) break;
     const { system, user } = buildQuestionPrompt(ctx, feedback);
     calls++;
     try {
-      const parsed = parseGeneratedQuestion(await invoke(system, user), planTargets, { level: ctx.level });
-      if (parsed.ok) return { question: parsed.question, targetCheckpointIds: parsed.targetCheckpointIds, source: "ai", issues: allIssues, calls };
+      const parsed = parseGeneratedQuestion(await invoke(system, user), planTargets, { level: ctx.level, hintLevel: ctx.hintLevel });
+      if (parsed.ok) return { question: parsed.question, hint: parsed.hint, targetCheckpointIds: parsed.targetCheckpointIds, source: "ai", issues: allIssues, calls };
       feedback = parsed.issues;
       allIssues.push(...parsed.issues);
       if (parsed.issues.length === 1 && parsed.issues[0].startsWith("ask exactly ONE question")) {
         const first = firstQuestionOnly(parsed.question);
-        if (first) multiQuestion = { question: first, targetCheckpointIds: parsed.targetCheckpointIds };
+        if (first) multiQuestion = { question: first, hint: parsed.hint, targetCheckpointIds: parsed.targetCheckpointIds };
       }
     } catch (e) {
       allIssues.push(`질문 생성 호출 실패: ${e instanceof Error ? e.message : String(e)}`);
@@ -227,5 +249,6 @@ export async function generateQuestion(
     }
   }
   if (multiQuestion) return { ...multiQuestion, source: "ai", issues: allIssues, calls };
-  return { question: fallbackQuestion(ctx), targetCheckpointIds: planTargets, source: "fallback", issues: allIssues, calls };
+  // 기본 질문에는 힌트를 붙이지 않는다 (튜터가 쓴 힌트가 없으면 힌트 없이 물은 것으로 기록)
+  return { question: fallbackQuestion(ctx), hint: null, targetCheckpointIds: planTargets, source: "fallback", issues: allIssues, calls };
 }

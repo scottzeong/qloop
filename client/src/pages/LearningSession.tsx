@@ -446,13 +446,15 @@ export default function LearningSession() {
 
   const completedTopics = Array.isArray(session?.completedTopics) ? session.completedTopics : [];
   const MIN_QUESTIONS = 24;
-  const masteryProgress = (masteryInfo as any)?.progress as { total: number; passed: number } | undefined;
+  const masteryProgress = (masteryInfo as any)?.progress as { total: number; passed: number; assisted?: number } | undefined;
   const progress =
     isMasterySession && masteryProgress && masteryProgress.total > 0
       ? Math.min(Math.round((masteryProgress.passed / masteryProgress.total) * 100), 100)
       : Math.min(Math.round(((session?.answeredQuestions ?? 0) / MIN_QUESTIONS) * 100), 100);
   const progressLabel =
-    isMasterySession && masteryProgress && masteryProgress.total > 0 ? `${masteryProgress.passed}/${masteryProgress.total}칸` : `${progress}%`;
+    isMasterySession && masteryProgress && masteryProgress.total > 0
+      ? `${masteryProgress.passed}/${masteryProgress.total}칸${masteryProgress.assisted ? ` (힌트 ${masteryProgress.assisted})` : ""}`
+      : `${progress}%`;
   const isCompleted = session?.status === "completed";
   const isPaused = session?.status === "paused";
   const remainingCells = (() => {

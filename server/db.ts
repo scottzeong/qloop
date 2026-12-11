@@ -129,6 +129,9 @@ export async function runStartupMigrations() {
     `ALTER TABLE \`questions\` ADD COLUMN \`cognitiveLevel\` varchar(4) NULL`,
     `ALTER TABLE \`questions\` ADD COLUMN \`planMode\` varchar(16) NULL`,
     `ALTER TABLE \`questions\` ADD COLUMN \`targetCheckpointIdsJson\` json NULL`,
+    // 튜터 힌트 (2026-12-11)
+    `ALTER TABLE \`questions\` ADD COLUMN \`hintLevel\` tinyint NULL`,
+    `ALTER TABLE \`questions\` ADD COLUMN \`hintText\` text NULL`,
     `ALTER TABLE \`questionEvaluations\` ADD COLUMN \`objectiveId\` varchar(32) NULL`,
     `ALTER TABLE \`questionEvaluations\` ADD COLUMN \`cognitiveLevel\` varchar(4) NULL`,
     `ALTER TABLE \`questionEvaluations\` ADD COLUMN \`outcome\` varchar(16) NULL`,

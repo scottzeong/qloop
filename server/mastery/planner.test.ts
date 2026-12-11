@@ -69,15 +69,18 @@ describe("planNext — 심화 순서 (목표 하나를 L1→L2→L3까지 이어
     expect([p.objectiveId, p.level]).toEqual(["c", "L2"]);
   });
 
-  it("moves on to the next objective when a level becomes a gap (its higher levels are blocked)", () => {
+  it("an L1 gap blocks that objective's higher levels and moves on to the next objective", () => {
     const a = initialObjectiveState();
     a.levels.L1 = { ...a.levels.L1, status: "gap", attempts: 3 };
     const p = asked(planNext(input({ states: { a } })));
     expect([p.objectiveId, p.level]).toEqual(["b", "L1"]);
-    const a2 = passedState("L1");
-    a2.levels.L2 = { ...a2.levels.L2, status: "gap", attempts: 3 };
-    const q = asked(planNext(input({ states: { a: a2 } })));
-    expect([q.objectiveId, q.level]).toEqual(["b", "L1"]);
+  });
+
+  it("an L2 gap still lets the learner attempt application (L3) of the same objective", () => {
+    const a = passedState("L1");
+    a.levels.L2 = { ...a.levels.L2, status: "gap", attempts: 3 };
+    const q = asked(planNext(input({ states: { a } })));
+    expect([q.objectiveId, q.level, q.mode]).toEqual(["a", "L3", "sweep"]);
   });
 
   it("is deterministic", () => {
@@ -330,5 +333,51 @@ describe("진단용 도입 질문 (diagnostic)", () => {
     expect(states).toEqual({});
     const history: HistoryItem[] = [{ objectiveId: null, level: "L1", questionType: "prior_knowledge", mode: "diagnostic" }];
     expect(asked(planNext(withDiag({ states, history, lastOutcome: { objectiveId: null, level: "L1", result: "skipped" } })))).toMatchObject({ objectiveId: "a", level: "L1", mode: "sweep" });
+  });
+});
+
+describe("튜터가 판단하는 힌트", () => {
+  const failing = (attempts: number) => {
+    const a = initialObjectiveState();
+    a.levels.L1 = { ...a.levels.L1, status: "in_progress", attempts };
+    return a;
+  };
+  const failed = (stuck = false): LastOutcome => ({ objectiveId: "a", level: "L1", result: "failed", stuck });
+
+  it("asks without a hint at first and after a single ordinary miss", () => {
+    expect(asked(planNext(input())).hintLevel).toBe(0);
+    expect(asked(planNext(input({ states: { a: failing(1) }, lastOutcome: failed() }))).hintLevel).toBe(0);
+  });
+
+  it("gives a direction hint when the tutor judges the learner stuck, or after repeated misses", () => {
+    const stuck = asked(planNext(input({ states: { a: failing(1) }, lastOutcome: failed(true) })));
+    expect([stuck.mode, stuck.hintLevel]).toEqual(["remediate", 1]);
+    expect(asked(planNext(input({ states: { a: failing(2) }, lastOutcome: failed() }))).hintLevel).toBe(1);
+  });
+
+  it("reviews a gap with a step hint, and re-checks a hint-assisted pass without a hint", () => {
+    const states = { a: passedState("L1", "L2", "L3"), b: passedState("L1", "L2", "L3"), c: passedState("L1", "L2") };
+    states.b.levels.L3 = { ...states.b.levels.L3, status: "gap", attempts: 3 };
+    states.a.levels.L2 = { ...states.a.levels.L2, best: { "L2-1": "met" }, assisted: ["L2-1"] };
+    const first = asked(planNext(input({ states, synthesis: { status: "answered" } })));
+    expect([first.objectiveId, first.level, first.mode, first.hintLevel, first.targetCheckpointIds[0]]).toEqual(["a", "L2", "review", 0, "L2-1"]);
+    states.a.levels.L2.reviewed = true;
+    const second = asked(planNext(input({ states, synthesis: { status: "answered" } })));
+    expect([second.objectiveId, second.level, second.mode, second.hintLevel]).toEqual(["b", "L3", "review", 2]);
+  });
+
+  it("a unit with a hint-assisted cell left is completed with gaps, not mastered", () => {
+    const states = { a: passedState("L1", "L2", "L3"), b: passedState("L1", "L2", "L3"), c: passedState("L1", "L2") };
+    states.c.levels.L1 = { ...states.c.levels.L1, best: { "L1-1": "met" }, assisted: ["L1-1"], reviewed: true };
+    expect(planNext(input({ states, synthesis: { status: "answered" } }))).toEqual({ action: "complete", topicStatus: "completed_with_gaps" });
+  });
+});
+
+describe("진전 중인 칸", () => {
+  it("keeps asking a cell that is still in progress past the attempt limit (learner made progress)", () => {
+    const a = initialObjectiveState();
+    a.levels.L1 = { ...a.levels.L1, status: "in_progress", attempts: 3 };
+    const p = asked(planNext(input({ states: { a }, lastOutcome: { objectiveId: "a", level: "L1", result: "failed" } })));
+    expect([p.objectiveId, p.level, p.mode, p.hintLevel]).toEqual(["a", "L1", "remediate", 1]);
   });
 });

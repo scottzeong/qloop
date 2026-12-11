@@ -30,6 +30,8 @@ export type LevelState = {
   bestCoverage: number;
   /** 복습 라운드에서 다시 시도했는지 */
   reviewed: boolean;
+  /** 힌트를 받고서야 충족한 체크포인트 (힌트 없이 다시 충족하면 빠진다). 예전 저장 상태에는 없을 수 있음 */
+  assisted?: string[];
 };
 export type ObjectiveState = { levels: Record<RubricLevel, LevelState> };
 
@@ -42,13 +44,19 @@ export type MasteryPolicy = {
   minConfidence: number;
   requiredLevel: { core: RubricLevel; supporting: RubricLevel };
   reviewRound: boolean;
-  /** 세션당 질문 수 상한의 절대 최대값 (실제 상한 = min(이 값, ceil(N × capFactor))) */
+  /** 세션당 질문 수 상한의 절대 최대값 (실제 상한 = min(이 값, max(minQuestionsPerSession, ceil(N × capFactor)))) */
   maxQuestionsPerSession: number;
+  /** 학습목표가 적은 단원도 재질문·심화할 여유를 갖도록 보장하는 상한의 최소값 */
+  minQuestionsPerSession: number;
   capFactor: number;
   /** 예상 질문 수 계수 (검증 전 가정값) */
   expectedFactor: number;
   /** 단원 첫 질문을 단원 전체의 기존 지식을 묻는 진단용 도입 질문으로 (설계서 3.4) */
   diagnostic: boolean;
+  /** 같은 칸에서 이만큼 실패하면 다음 질문에 힌트(1단계)를 준다. 복습 라운드의 gap 칸은 2단계 힌트 */
+  hintAfterFailures: number;
+  /** 힌트 단계별 점수 반영 비율 [힌트 없음, 1단계, 2단계] — 프로파일 점수에 차등 반영 */
+  hintScoreFactor: [number, number, number];
 };
 
 export const DEFAULT_MASTERY_POLICY: MasteryPolicy = {
@@ -58,10 +66,20 @@ export const DEFAULT_MASTERY_POLICY: MasteryPolicy = {
   requiredLevel: { core: "L3", supporting: "L2" },
   reviewRound: true,
   maxQuestionsPerSession: 60,
+  minQuestionsPerSession: 15,
   capFactor: 2.5,
   expectedFactor: 1.3,
   diagnostic: true,
+  hintAfterFailures: 2,
+  hintScoreFactor: [1, 0.8, 0.6],
 };
+
+export type HintLevel = 0 | 1 | 2;
+
+/** 힌트 도움으로 통과한 칸인지 (통과는 했지만 독립적 숙달로 보지 않음) */
+export function isAssisted(ls: LevelState): boolean {
+  return ls.status === "passed" && (ls.assisted?.length ?? 0) > 0;
+}
 
 export type Importance = "core" | "supporting";
 export type MasteryObjective = {
@@ -74,7 +92,7 @@ const SCORE: Record<CheckpointStatus, number> = { met: 1, partial: 0.5, missed: 
 const RANK: Record<CheckpointStatus, number> = { missed: 0, partial: 1, met: 2 };
 
 export function emptyLevelState(): LevelState {
-  return { status: "untested", attempts: 0, best: {}, invalid: [], misconceptions: [], bestCoverage: 0, reviewed: false };
+  return { status: "untested", attempts: 0, best: {}, invalid: [], misconceptions: [], bestCoverage: 0, reviewed: false, assisted: [] };
 }
 
 export function initialObjectiveState(): ObjectiveState {
@@ -168,9 +186,21 @@ export function applyAnswer(args: {
   answer: string;
   mode: AnswerMode;
   policy?: MasteryPolicy;
+  /** 이 답변이 응답한 질문에 준 힌트 단계 (0 = 힌트 없음) */
+  hintLevel?: number;
 }): { state: LevelState; outcome: AnswerOutcome; coverage: number; demoted: string[] } {
   const policy = args.policy ?? DEFAULT_MASTERY_POLICY;
   const prev = args.state;
+  const hinted = (args.hintLevel ?? 0) > 0;
+  // 힌트 도움으로 통과한 칸의 복습: 힌트 없이 다시 충족하면 독립 통과로 인정 (칸은 계속 통과 상태)
+  if (isAssisted(prev) && args.mode === "review") {
+    const ids = new Set(args.checkpoints.map((c) => c.id));
+    const { results, demoted } = demoteUnsupported(args.evaluation.results.filter((r) => ids.has(r.id)), args.answer);
+    const metNow = new Set(results.filter((r) => r.status === "met").map((r) => r.id));
+    const assisted = hinted ? prev.assisted ?? [] : (prev.assisted ?? []).filter((id) => !metNow.has(id));
+    const state: LevelState = { ...prev, assisted, reviewed: true };
+    return { state, outcome: assisted.length === 0 ? "passed" : "failed", coverage: prev.bestCoverage, demoted };
+  }
   if (prev.status === "passed" || prev.status === "skipped") {
     return { state: prev, outcome: prev.status === "passed" ? "passed" : "skipped", coverage: prev.bestCoverage, demoted: [] };
   }
@@ -188,13 +218,24 @@ export function applyAnswer(args: {
 
   const best = { ...prev.best };
   const invalid = new Set(prev.invalid);
+  const assisted = new Set(prev.assisted ?? []);
+  // 이번 답에서 어떤 체크포인트든 한 단계라도 올라섰는지 (진전 — 시도 상한에 걸려 끊기지 않게)
+  let improved = false;
   for (const r of results) {
     if (r.status === "invalid") {
       invalid.add(r.id);
       continue;
     }
     const cur = best[r.id];
-    if (!cur || RANK[r.status] > RANK[cur]) best[r.id] = r.status;
+    if (r.status === "met") {
+      // 힌트를 받고 처음 충족 → 힌트 도움으로 기록. 힌트 없이 충족 → 도움 기록 해제
+      if (!hinted) assisted.delete(r.id);
+      else if (cur !== "met") assisted.add(r.id);
+    }
+    if (!cur || RANK[r.status] > RANK[cur]) {
+      if (r.status !== "missed") improved = true;
+      best[r.id] = r.status;
+    }
   }
 
   // 오개념: 새로 보고된 것은 추가, 이번 답에서 met이고 새 보고가 없으면 해소. 연결되지 않은 오개념은 "*"
@@ -223,6 +264,7 @@ export function applyAnswer(args: {
     invalid: Array.from(invalid),
     misconceptions: Array.from(misconceptions),
     bestCoverage: Math.max(prev.bestCoverage, j.coverage),
+    assisted: Array.from(assisted).filter((id) => best[id] === "met" && !invalid.has(id)),
   };
 
   if (j.scored === 0) return { state: { ...base, status: "skipped" }, outcome: "skipped", coverage: 0, demoted };
@@ -231,7 +273,8 @@ export function applyAnswer(args: {
   if (args.mode === "review" || prev.status === "gap") {
     return { state: { ...base, status: "gap", reviewed: true }, outcome: "gap", coverage: j.coverage, demoted };
   }
-  if (attempts >= policy.maxAttempts) return { state: { ...base, status: "gap" }, outcome: "gap", coverage: j.coverage, demoted };
+  // 시도 상한: 다만 이번 답에서 진전이 있었으면 한 번 더 (체크포인트 단계는 유한하므로 끝없이 이어지지 않음)
+  if (attempts >= policy.maxAttempts && !improved) return { state: { ...base, status: "gap" }, outcome: "gap", coverage: j.coverage, demoted };
   return { state: { ...base, status: "in_progress" }, outcome: "failed", coverage: j.coverage, demoted };
 }
 
@@ -319,18 +362,30 @@ export function lowerLevelsPassed(state: ObjectiveState, level: RubricLevel): bo
   return true;
 }
 
-/** 하위 수준이 gap/skipped라서 (복습에서 통과하지 않는 한) 더 진행할 수 없는 수준인지 */
-export function isBlocked(state: ObjectiveState, level: RubricLevel): boolean {
-  const idx = RUBRIC_LEVELS.indexOf(level);
-  for (let i = 0; i < idx; i++) {
-    const st = state.levels[RUBRIC_LEVELS[i]].status;
-    if (st === "gap" || st === "skipped") return true;
-  }
-  return false;
+/**
+ * 이 수준을 물을 수 있는지 (튜토리얼 진행 규칙, 2026-12-11).
+ * L2는 L1 통과 후. L3는 L1 통과 + L2가 통과 또는 gap — L2의 "왜"를 끝내 다 설명하지 못해도
+ * 적용(L3)은 시도한다 (gap은 기록·복습 대상으로 남음). L1이 gap이면 토대가 없으므로 더 묻지 않는다.
+ */
+export function levelOpen(state: ObjectiveState, level: RubricLevel): boolean {
+  if (level === "L1") return true;
+  if (state.levels.L1.status !== "passed") return false;
+  if (level === "L2") return true;
+  const l2 = state.levels.L2.status;
+  return l2 === "passed" || l2 === "gap";
 }
 
+/** 하위 수준 때문에 (복습에서 통과하지 않는 한) 더 진행할 수 없는 수준인지 */
+export function isBlocked(state: ObjectiveState, level: RubricLevel): boolean {
+  if (level === "L1") return false;
+  const l1 = state.levels.L1.status;
+  if (l1 === "gap" || l1 === "skipped") return true;
+  return level === "L3" && state.levels.L2.status === "skipped";
+}
+
+/** 독립적 숙달: 요구 수준을 모두 힌트 없이 통과 */
 export function isObjectiveMastered(o: MasteryObjective, state: ObjectiveState, policy = DEFAULT_MASTERY_POLICY): boolean {
-  return requiredLevels(o.importance, policy).every((lv) => state.levels[lv].status === "passed");
+  return requiredLevels(o.importance, policy).every((lv) => state.levels[lv].status === "passed" && !isAssisted(state.levels[lv]));
 }
 
 export type TopicStatus = "in_progress" | "mastered" | "completed_with_gaps";
@@ -340,13 +395,16 @@ export function listGaps(
   objectives: MasteryObjective[],
   states: Record<string, ObjectiveState>,
   policy = DEFAULT_MASTERY_POLICY
-): { objectiveId: string; level: RubricLevel; reason: "gap" | "blocked" | "skipped" | "untested" }[] {
-  const out: { objectiveId: string; level: RubricLevel; reason: "gap" | "blocked" | "skipped" | "untested" }[] = [];
+): { objectiveId: string; level: RubricLevel; reason: "gap" | "blocked" | "skipped" | "untested" | "assisted" }[] {
+  const out: { objectiveId: string; level: RubricLevel; reason: "gap" | "blocked" | "skipped" | "untested" | "assisted" }[] = [];
   for (const o of objectives) {
     const st = states[o.id] ?? initialObjectiveState();
     for (const lv of requiredLevels(o.importance, policy)) {
       const s = st.levels[lv].status;
-      if (s === "passed") continue;
+      if (s === "passed") {
+        if (isAssisted(st.levels[lv])) out.push({ objectiveId: o.id, level: lv, reason: "assisted" });
+        continue;
+      }
       const reason = s === "gap" ? "gap" : s === "skipped" ? "skipped" : isBlocked(st, lv) ? "blocked" : "untested";
       out.push({ objectiveId: o.id, level: lv, reason });
     }
@@ -361,6 +419,8 @@ export type Progress = {
   total: number;
   /** 통과한 칸 수 k (통합 질문은 답하면 1칸) */
   passed: number;
+  /** 통과한 칸 중 힌트 도움으로 통과한 칸 수 */
+  assisted: number;
   gaps: number;
   minQuestions: number;
   expectedQuestions: number;
@@ -368,7 +428,7 @@ export type Progress = {
 };
 
 export function sessionQuestionCap(total: number, policy = DEFAULT_MASTERY_POLICY): number {
-  return Math.min(policy.maxQuestionsPerSession, Math.ceil(total * policy.capFactor));
+  return Math.min(policy.maxQuestionsPerSession, Math.max(policy.minQuestionsPerSession ?? 0, Math.ceil(total * policy.capFactor)));
 }
 
 export function computeProgress(
@@ -379,14 +439,17 @@ export function computeProgress(
 ): Progress {
   let total = 0;
   let passed = 0;
+  let assisted = 0;
   let gaps = 0;
   for (const o of objectives) {
     const st = states[o.id] ?? initialObjectiveState();
     for (const lv of requiredLevels(o.importance, policy)) {
       total += 1;
       const s = st.levels[lv].status;
-      if (s === "passed") passed += 1;
-      else if (s === "gap" || s === "skipped") gaps += 1;
+      if (s === "passed") {
+        passed += 1;
+        if (isAssisted(st.levels[lv])) assisted += 1;
+      } else if (s === "gap" || s === "skipped") gaps += 1;
     }
   }
   if (objectives.length >= 2) {
@@ -396,6 +459,7 @@ export function computeProgress(
   return {
     total,
     passed,
+    assisted,
     gaps,
     minQuestions: total,
     expectedQuestions: Math.ceil(total * policy.expectedFactor),
