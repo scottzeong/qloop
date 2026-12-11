@@ -120,7 +120,7 @@ Rules:
 - Do NOT reveal the checkpoints, the expected answer, or hints.
 - Do NOT ask the learner to read or refer to any document, book or material ("according to the text", "자료에 따르면" ...).
 ${diagnostic ? "- Keep it broad and inviting: name the unit's topic, but do not ask about one specific term, definition or detail." : "- Be concrete: mention the specific concept, term or situation. No vague, generic questions."}
-- Exactly ONE question (a single question mark), at most 3 short sentences (a one-sentence scenario + the question is ideal). Write it in ${ctx.languageName}, speaking directly to the learner in a warm, natural spoken register (in Korean: 해요체; never "귀하", "학습자", or meta-phrases like "묻고 싶습니다").
+- Exactly ONE question (a single question mark), at most 3 short sentences (a one-sentence scenario + the question is ideal). Write it in ${ctx.languageName}, speaking directly to the learner in a warm, natural spoken register (in Korean: 해요체 throughout — never 반말 pronouns like "너", "네가", "너의": drop the pronoun or say "스스로"; never "귀하", "학습자", or meta-phrases like "묻고 싶습니다").
 - Base facts on the SOURCE TEXT.
 - Do not repeat a question that was already asked.${ctx.learnerLevelInstruction ?? ""}
 ${hint ? `

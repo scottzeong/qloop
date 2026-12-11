@@ -741,7 +741,7 @@ const TUTOR_NOTES_GUIDE = `For each objective also write two hidden tutor notes 
 - "misconceptions": 1-3 misconceptions learners commonly hold about THIS idea, each stated as the wrong belief (e.g. "희소성은 물건의 개수가 적다는 뜻이다"). A professor uses these to design cases in which the learner meets the consequence of their own wrong belief.
 - "connections": 1-3 key relationships between this idea and the unit's other ideas (or the idea it builds on), each one sentence (e.g. "희소성 때문에 선택이 필요하고, 선택에는 포기가 따른다").`;
 
-async function runObjectiveGenerate(unit: LearningUnit, sourceText: string, ctx: GenerateContext, userId: number): Promise<unknown> {
+export async function runObjectiveGenerate(unit: LearningUnit, sourceText: string, ctx: GenerateContext, userId: number): Promise<unknown> {
   const langName = LANGUAGE_NAMES[ctx.language] || "Korean";
   const feedback = ctx.feedback?.length
     ? `\n\nYour previous attempt was rejected for these reasons. Fix ALL of them:\n${ctx.feedback.map((f) => `- ${f}`).join("\n")}`
@@ -771,7 +771,7 @@ ${sourceText}`;
   return parseStructureJson(response.choices[0]?.message?.content);
 }
 
-async function runObjectiveReview(
+export async function runObjectiveReview(
   unit: LearningUnit,
   sourceText: string,
   objectives: ObjectiveDraft[],

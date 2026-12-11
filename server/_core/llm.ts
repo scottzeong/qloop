@@ -294,7 +294,8 @@ export async function invokeLLM(params: InvokeParams): Promise<InvokeResult> {
     payload.tool_choice = normalizedToolChoice;
   }
 
-  payload.max_tokens = 4096;
+  // max_completion_tokens: gpt-4o와 최신 모델(gpt-5 계열, max_tokens 미지원) 모두 지원. 추론 모델은 추론 토큰도 여기서 쓰므로 넉넉히
+  payload.max_completion_tokens = 16384;
 
   const normalizedResponseFormat = normalizeResponseFormat({
     responseFormat,
