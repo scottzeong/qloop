@@ -104,6 +104,7 @@ export function createObjectiveJobStore(): ObjectiveJobStore {
             importance: o.importance,
             sourcesJson: o.sources,
             rubricJson: o.rubric,
+            tutorNotesJson: o.notes ?? null,
             status: "approved",
           }))
         );

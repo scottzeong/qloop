@@ -7,7 +7,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import { learnerMasteryStates, learningObjectiveJobs, learningObjectives } from "../../drizzle/schema";
 import { getDb } from "../db";
-import { RUBRIC_LEVELS, type Checkpoint, type RubricLevel } from "../../shared/objectives";
+import { RUBRIC_LEVELS, parseTutorNotes, type Checkpoint, type RubricLevel, type TutorNotes } from "../../shared/objectives";
 import type { UnitSource } from "../../shared/learningUnits";
 import type { MasteryObjective, ObjectiveState, SynthesisState, TopicStatus } from "./rules";
 import { initialObjectiveState } from "./rules";
@@ -20,6 +20,8 @@ export type UnitObjective = MasteryObjective & {
   title: string;
   statement: string;
   sources: UnitSource[];
+  /** 튜터 노트 (예상 오개념·핵심 연결). 예전에 만든 목표에는 없음 */
+  notes?: TutorNotes;
 };
 
 export type UnitMastery = {
@@ -52,6 +54,7 @@ type ObjectiveRow = {
   importance: string;
   sourcesJson: unknown;
   rubricJson: unknown;
+  tutorNotesJson?: unknown;
   position: number;
 };
 
@@ -77,6 +80,7 @@ export function toUnitObjectives(rows: ObjectiveRow[]): UnitObjective[] {
         importance: r.importance === "core" ? ("core" as const) : ("supporting" as const),
         sources: parseJson<UnitSource[]>(r.sourcesJson) ?? [],
         rubric,
+        notes: r.tutorNotesJson ? parseTutorNotes(parseJson(r.tutorNotesJson)) : undefined,
       };
     });
 }

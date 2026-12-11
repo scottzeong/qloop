@@ -21,7 +21,29 @@ export type ObjectiveDraft = {
   importance: "core" | "supporting";
   sources: UnitSource[];
   rubric: Rubric;
+  /** 튜터 노트 (학습자에게 보이지 않음): 예상 오개념과 이 단원 안의 핵심 연결 — 질문 설계·평가에 쓰인다 */
+  notes?: TutorNotes;
 };
+
+export type TutorNotes = { misconceptions: string[]; connections: string[] };
+
+/** 내용 없이 "정의를 설명한다"류로만 쓴 체크포인트 (무엇을 이해해야 하는지가 빠짐) */
+const CONTENTLESS_CHECKPOINT = /(의\s*(정의|개념|의미|특징)(를|을)|에\s*대(해|하여))\s*(각각\s*)?(정확히\s*|간단히\s*|자신의 말로\s*|명확히\s*)?(설명|서술)한다\.?$/;
+
+export function isContentlessCheckpoint(text: string): boolean {
+  return text.replace(/\s+/g, " ").trim().length <= 32 && CONTENTLESS_CHECKPOINT.test(text.trim());
+}
+
+export function parseTutorNotes(raw: unknown): TutorNotes {
+  const list = (v: unknown) =>
+    (Array.isArray(v) ? v : [])
+      .map((x) => (typeof x === "string" ? x.trim() : ""))
+      .filter((x) => x.length >= 4)
+      .slice(0, 5)
+      .map((x) => x.slice(0, 240));
+  const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  return { misconceptions: list(r.misconceptions), connections: list(r.connections ?? r.keyConnections) };
+}
 
 export const MAX_CHECKPOINTS_PER_LEVEL = 4;
 const MIN_CHECKPOINT_CHARS = 8;
@@ -120,6 +142,11 @@ export function validateObjectives(
       if (normalized.some((c) => c.text.length < MIN_CHECKPOINT_CHARS)) {
         issues.push(`목표 ${n} ${level}: 비어 있거나 너무 짧은 체크포인트가 있습니다.`);
       }
+      for (const c of normalized) {
+        if (c.text.length >= MIN_CHECKPOINT_CHARS && isContentlessCheckpoint(c.text)) {
+          issues.push(`목표 ${n} ${c.id}: "${c.text}" — 무엇을 이해해야 하는지 구체적인 내용을 쓰세요 (예: "희소성이 절대량이 아니라 욕구 대비 상대적임을 설명한다").`);
+        }
+      }
       if (normalized.length > 0 && !normalized.some((c) => c.critical)) {
         // 모델이 critical 표시를 빠뜨린 경우: 가장 먼저 쓴(가장 중요한) 체크포인트를 핵심으로 본다
         normalized[0].critical = true;
@@ -140,6 +167,7 @@ export function validateObjectives(
       importance: importance ?? "supporting",
       sources: mergeUnitSources(valid.map((k) => ({ documentId: keyMap.get(k)!.documentId, chunkIdx: [keyMap.get(k)!.chunkIdx] }))),
       rubric,
+      notes: parseTutorNotes({ misconceptions: o.misconceptions, connections: o.connections ?? o.keyConnections }),
     });
   });
 

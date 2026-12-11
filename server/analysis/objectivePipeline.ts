@@ -26,7 +26,8 @@ export type UnitStatus = "idle" | "pending" | "drafted" | "approved" | "fallback
 export type FallbackReason = "no_source" | "quality" | "ai_error";
 
 /** 생성 규칙 버전. 규칙이 바뀌면 이전 버전으로 대체(fallback)된 단위를 다시 생성한다 */
-export const OBJECTIVE_GENERATOR_VERSION = 4;
+// 5 (2026-12-11): 전문가 튜터 관점 — 내용 있는 체크포인트, 단원 밖 개념 금지, 튜터 노트(예상 오개념·핵심 연결)
+export const OBJECTIVE_GENERATOR_VERSION = 5;
 
 export type UnitState = {
   title: string;

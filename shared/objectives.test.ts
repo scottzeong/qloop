@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeSourceKeys, objectiveCountRange, parseReview, validateObjectives } from "./objectives";
+import { isContentlessCheckpoint, normalizeSourceKeys, objectiveCountRange, parseReview, parseTutorNotes, validateObjectives } from "./objectives";
 
 const keys = [
   { key: "S1", documentId: 9, chunkIdx: 0 },
@@ -123,5 +123,26 @@ describe("normalizeSourceKeys", () => {
     expect(normalizeSourceKeys(undefined)).toEqual([]);
     expect(normalizeSourceKeys(["본문", 0, -1, 1.5])).toEqual([]);
     expect(normalizeSourceKeys("S1")).toEqual(["S1"]);
+  });
+});
+
+describe("전문가 튜터 관점의 학습목표 (생성기 5)", () => {
+  it("flags content-free checkpoints but accepts ones that state the substance", () => {
+    expect(isContentlessCheckpoint("한계적 사고의 정의를 정확히 설명한다.")).toBe(true);
+    expect(isContentlessCheckpoint("가치의 역설에 대해 간단히 설명한다.")).toBe(true);
+    expect(isContentlessCheckpoint("희소성이 절대량이 아니라 욕구 대비 상대적임을 설명한다")).toBe(false);
+    expect(isContentlessCheckpoint("물이 싼 이유와 다이아몬드가 비싼 이유를 한계편익 관점에서 설명한다.")).toBe(false);
+    const bad = good("가치의 역설", "core", ["S1", "S2"]);
+    bad.rubric.L1 = [cp("가치의 역설에 대해 간단히 설명한다.")];
+    const r = validateObjectives({ objectives: [bad] }, { sourceKeys: keys, sourceChars: 800 });
+    expect(r.ok).toBe(false);
+    expect(r.issues.join(" ")).toContain("구체적인 내용을 쓰세요");
+  });
+
+  it("keeps the hidden tutor notes (misconceptions, connections)", () => {
+    const o = { ...good("희소성", "core", ["S1", "S2"]), misconceptions: ["희소성은 물건의 개수가 적다는 뜻이다", ""], connections: ["희소성 때문에 선택이 필요하다"] };
+    const r = validateObjectives({ objectives: [o] }, { sourceKeys: keys, sourceChars: 800 });
+    expect(r.objectives[0].notes).toEqual({ misconceptions: ["희소성은 물건의 개수가 적다는 뜻이다"], connections: ["희소성 때문에 선택이 필요하다"] });
+    expect(parseTutorNotes(null)).toEqual({ misconceptions: [], connections: [] });
   });
 });

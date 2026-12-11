@@ -188,6 +188,9 @@ export function makeMasteryDeps(scope: MasteryScope): MasteryTurnDeps {
         level: legacyLevel(hintAdjustedScore(legacyScore(e), e.hintLevel)),
         misconceptionsJson: e.misconceptions.map((m) => m.text).filter((t): t is string => !!t),
         evaluationComment: e.shortFeedback,
+        // QLoop 프로파일의 강점·연습할 점 집계용 (예전 숙달 모드 평가에는 비어 있었음)
+        strengthsJson: e.strengths,
+        weaknessesJson: e.weaknesses,
         confidence: e.confidence,
         objectiveId: e.objectiveId,
         cognitiveLevel: e.level,

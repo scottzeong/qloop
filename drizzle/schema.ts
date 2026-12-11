@@ -468,6 +468,7 @@ export const learningObjectives = mysqlTable(
     importance: varchar("importance", { length: 16 }).notNull(), // core | supporting
     sourcesJson: json("sourcesJson"), // [{ documentId, chunkIdx[] }]
     rubricJson: json("rubricJson").notNull(), // { L1: [{id,text,critical}], L2: [...], L3: [...] }
+    tutorNotesJson: json("tutorNotesJson"), // { misconceptions: string[], connections: string[] } — 튜터 전용 (2026-12-11)
     status: varchar("status", { length: 16 }).default("approved").notNull(),
     createdAt: timestamp("createdAt").defaultNow().notNull(),
   },

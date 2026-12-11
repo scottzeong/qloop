@@ -1,5 +1,11 @@
 import type { AIProviderAdapter, GenerateTextParams, GenerateStructuredOutputParams, EvaluateAnswerParams } from "../types";
 
+/** OpenAI 400 오류가 특정 파라미터를 지원하지 않는다는 뜻인지 */
+export function unsupportedParam(errorBody: string, param: string): boolean {
+  const t = errorBody.toLowerCase();
+  return t.includes(param) && (t.includes("unsupported") || t.includes("not support") || t.includes("only the default"));
+}
+
 export class OpenAIProvider implements AIProviderAdapter {
   constructor(
     private apiKey: string,
@@ -7,14 +13,25 @@ export class OpenAIProvider implements AIProviderAdapter {
   ) {}
 
   private async callAPI(body: Record<string, unknown>): Promise<string> {
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${this.apiKey}`,
-      },
-      body: JSON.stringify({ model: this.model, ...body }),
-    });
+    const send = (b: Record<string, unknown>) =>
+      fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${this.apiKey}`,
+        },
+        body: JSON.stringify({ model: this.model, ...b }),
+      });
+    let response = await send(body);
+
+    // 최신 추론 모델(gpt-5 계열 등)은 temperature 지정을 거부한다 → 빼고 한 번 더
+    if (response.status === 400 && "temperature" in body) {
+      const err = await response.clone().text();
+      if (unsupportedParam(err, "temperature")) {
+        const { temperature: _omit, ...rest } = body;
+        response = await send(rest);
+      }
+    }
 
     if (!response.ok) {
       const err = await response.text();

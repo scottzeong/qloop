@@ -44,7 +44,17 @@ describe("튜터 판단: 막힘·힌트", () => {
     const p1 = parseEvaluation({ ...base, stuck: true }, ctxIds);
     const p2 = parseEvaluation(base, ctxIds);
     expect(p1.ok && p1.output.stuck).toBe(true);
+    const p3 = parseEvaluation({ ...base, strengths: ["양과 욕구를 비교함", "", "셋째", "넷째"], weaknesses: "x" }, ctxIds);
+    expect(p3.ok && p3.output.strengths).toEqual(["양과 욕구를 비교함", "셋째"]);
+    expect(p3.ok && p3.output.weaknesses).toEqual([]);
     expect(p2.ok && p2.output.stuck).toBe(false);
+  });
+});
+
+describe("튜터 노트 — 예상 오개념", () => {
+  it("lists known misconceptions only as a recognition aid", () => {
+    const { user } = buildEvaluationPrompt({ ...ctx, knownMisconceptions: ["희소성은 개수가 적다는 뜻이다"] });
+    expect(user).toContain("report a misconception ONLY if the learner actually asserts it):\n- 희소성은 개수가 적다는 뜻이다");
   });
 });
 

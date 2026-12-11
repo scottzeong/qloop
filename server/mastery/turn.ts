@@ -64,6 +64,9 @@ export type EvaluationRecord = {
   hintLevel: number;
   /** 튜터 판단: 이 지점에서 막혀 있음 */
   stuck: boolean;
+  /** 이 답에서 드러난 사고의 강점 / 연습할 요소 (프로파일용) */
+  strengths: string[];
+  weaknesses: string[];
 };
 
 export type MasteryTurnDeps = {
@@ -176,6 +179,7 @@ async function askPlanned(
       questionType: plan.questionType,
       typeGuide: await deps.typeGuide(plan.questionType),
       objectives: involved.map((o) => ({ title: o.title, statement: o.statement })),
+      tutorNotes: notesOf(involved),
       checkpoints: plan.mode === "diagnostic" ? [] : checkpoints.map((c) => ({ id: c.id, text: c.text })),
       sourceText: await sourcesFor(deps, involved),
       languageName: ctx.languageName,
@@ -214,6 +218,13 @@ export function establishedConcepts(objectives: UnitObjective[], mastery: UnitMa
     if (passed.length > 0) out.push(`${o.title} (${passed.map((lv) => LEVEL_LABEL[lv]).join("·")})`);
   }
   return out;
+}
+
+/** 관련 학습목표들의 튜터 노트를 합친다 (없으면 undefined) */
+function notesOf(objs: UnitObjective[]): { misconceptions: string[]; connections: string[] } | undefined {
+  const misconceptions = objs.flatMap((o) => o.notes?.misconceptions ?? []);
+  const connections = objs.flatMap((o) => o.notes?.connections ?? []);
+  return misconceptions.length || connections.length ? { misconceptions, connections } : undefined;
 }
 
 /** 튜터의 힌트를 질문 앞에 인용 블록으로 */
@@ -335,6 +346,7 @@ export async function answerMasteryTurn(deps: MasteryTurnDeps, ctx: TurnContext,
       recentConversation: ctx.recentConversation,
       diagnostic: isDiagnostic,
       hint: pending.hintText ?? undefined,
+      knownMisconceptions: isDiagnostic ? undefined : notesOf(involved)?.misconceptions,
     },
     { deadline: ctx.startedAt + EVAL_RETRY_BUDGET_MS, now: deps.now }
   );
@@ -393,6 +405,8 @@ export async function answerMasteryTurn(deps: MasteryTurnDeps, ctx: TurnContext,
     issues: evaluated.issues,
     hintLevel: pending.hintLevel ?? 0,
     stuck: evaluated.output?.stuck ?? false,
+    strengths: evaluated.output?.strengths ?? [],
+    weaknesses: evaluated.output?.weaknesses ?? [],
   });
 
   // 평가된 질문에 결과를 반영한 이력으로 다음 계획 (통합 질문의 실패는 재질문하지 않음)

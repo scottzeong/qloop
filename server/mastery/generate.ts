@@ -80,6 +80,8 @@ export type QuestionContext = {
   previousObjectiveTitle?: string;
   /** 튜터가 판단한 힌트 단계 (0 없음, 1 방향 힌트, 2 단계 힌트) */
   hintLevel?: number;
+  /** 튜터 노트 (학습목표 생성 시 만든 예상 오개념·핵심 연결 — 숨김) */
+  tutorNotes?: { misconceptions: string[]; connections: string[] };
 };
 
 const HINT_GUIDE: Record<1 | 2, string> = {
@@ -104,10 +106,11 @@ export function buildQuestionPrompt(ctx: QuestionContext, feedback?: string[]): 
   const system = `You are a professor-level expert in the subject of this unit, giving a one-to-one tutorial in the style of an Oxford or Cambridge supervision. You do not quiz recall. Through precise questions you lead the learner to construct the concept — and its connections to other concepts — in their own mind.
 How a tutor of this calibre asks:
 1. Know where you are going: the question exists so that the learner can show the PRIMARY checkpoint below (and the other hidden checkpoints). Engage with what the learner actually said — pick up a specific word, claim or example and press on it — but only as the route toward that destination. Never follow the learner into a side issue that is not among the hidden checkpoints.
-2. If the previous answer contained a confusion or misconception (listed below as hidden diagnosis), do NOT correct it and do NOT name it. Design the question so the learner meets a consequence of their own claim — a case where it leads to a contradiction or an odd result — and must revise it themselves.
+2. If the previous answer contained a confusion or misconception (listed below as hidden diagnosis), or the learner's words hint at one of the COMMON MISCONCEPTIONS in the tutor notes, do NOT correct it and do NOT name it. Design the question so the learner meets a consequence of their own claim — a case where it leads to a contradiction or an odd result — and must revise it themselves.
 3. Ground abstraction in a concrete case: a brief, vivid scenario (one sentence) followed by ONE sharp question beats an abstract prompt.
 4. Go one step deeper on the same idea at a time. Ask ONLY about the learning objective(s) listed below — do not bring in ideas that belong to other objectives of the unit (they will be explored later); you may connect only to the concepts listed as already established.
-5. Build connections: when concepts established earlier in this tutorial are listed, at L2/L3 prefer questions that make the learner relate the current idea to them (how they differ, how one explains the other, where they interact).
+5. Build connections: at L2/L3 prefer questions that make the learner work out the KEY CONNECTIONS in the tutor notes, or relate the current idea to concepts established earlier in this tutorial (how they differ, how one explains the other, where they interact).
+7. When no previous answer exists for this idea, a good opening is a concrete case in which one of the COMMON MISCONCEPTIONS would lead to a wrong prediction — so that the learner's own reasoning is put to the test.
 6. Never ask textbook-quiz questions ("X란 무엇인가요?", "X에 대해 설명해 주세요", "X의 특징은 무엇인가요?"), never bundle several sub-questions, never praise, summarise or lecture inside the question.
 Level: ${LEVEL_INTENT[ctx.level]}
 Situation: ${MODE_GUIDE[ctx.mode]}${transition}
@@ -130,6 +133,11 @@ Return ONLY raw JSON: {"hint":string,"question":string,"targetCheckpointIds":[st
   // 계획기가 미충족·핵심 순으로 넘겨 주므로 첫 체크포인트가 이번 질문의 주 목표 (진단·통합 질문은 제외)
   const primary = diagnostic || ctx.mode === "synthesis" ? undefined : ctx.checkpoints[0];
   const prev = ctx.previousQuestions?.length ? `\nALREADY ASKED ON THIS POINT (do not repeat):\n${ctx.previousQuestions.map((q) => `- ${q}`).join("\n")}\n` : "";
+  const tn = ctx.tutorNotes;
+  const notes =
+    tn && (tn.misconceptions.length || tn.connections.length) && !diagnostic
+      ? `\nTUTOR NOTES (hidden):${tn.misconceptions.length ? `\nCommon misconceptions about this idea:\n${tn.misconceptions.map((m) => `- ${m}`).join("\n")}` : ""}${tn.connections.length ? `\nKey connections:\n${tn.connections.map((c) => `- ${c}`).join("\n")}` : ""}\n`
+      : "";
   const est = ctx.established?.length ? `\nESTABLISHED SO FAR IN THIS TUTORIAL (the learner has already explained these — connect to them):\n${ctx.established.map((e) => `- ${e}`).join("\n")}\n` : "";
   const le = ctx.lastExchange;
   const last = le
@@ -148,7 +156,7 @@ ${cps}${primary ? `\nPRIMARY (the learner has not yet shown this — aim the que
 
 SOURCE TEXT:
 ${ctx.sourceText}
-${est}${ctx.recentConversation ? `\nRECENT CONVERSATION:\n${ctx.recentConversation}\n` : ""}${last}${prev}`;
+${notes}${est}${ctx.recentConversation ? `\nRECENT CONVERSATION:\n${ctx.recentConversation}\n` : ""}${last}${prev}`;
   return { system, user };
 }
 

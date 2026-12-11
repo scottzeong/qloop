@@ -132,6 +132,8 @@ export async function runStartupMigrations() {
     // 튜터 힌트 (2026-12-11)
     `ALTER TABLE \`questions\` ADD COLUMN \`hintLevel\` tinyint NULL`,
     `ALTER TABLE \`questions\` ADD COLUMN \`hintText\` text NULL`,
+    // 학습목표 튜터 노트: 예상 오개념·핵심 연결 (2026-12-11)
+    `ALTER TABLE \`learningObjectives\` ADD COLUMN \`tutorNotesJson\` json NULL`,
     `ALTER TABLE \`questionEvaluations\` ADD COLUMN \`objectiveId\` varchar(32) NULL`,
     `ALTER TABLE \`questionEvaluations\` ADD COLUMN \`cognitiveLevel\` varchar(4) NULL`,
     `ALTER TABLE \`questionEvaluations\` ADD COLUMN \`outcome\` varchar(16) NULL`,

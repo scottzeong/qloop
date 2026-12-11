@@ -49,6 +49,16 @@ describe("buildQuestionPrompt", () => {
   });
 });
 
+describe("튜터 노트", () => {
+  it("passes anticipated misconceptions and key connections as hidden tutor notes", () => {
+    const { system, user } = buildQuestionPrompt({ ...ctx, tutorNotes: { misconceptions: ["희소성은 개수가 적다는 뜻이다"], connections: ["희소성 때문에 선택이 필요하다"] } });
+    expect(user).toContain("TUTOR NOTES (hidden):\nCommon misconceptions about this idea:\n- 희소성은 개수가 적다는 뜻이다");
+    expect(user).toContain("Key connections:\n- 희소성 때문에 선택이 필요하다");
+    expect(system).toContain("COMMON MISCONCEPTIONS would lead to a wrong prediction");
+    expect(buildQuestionPrompt(ctx).user).not.toContain("TUTOR NOTES");
+  });
+});
+
 describe("튜터 힌트", () => {
   it("asks for a hint of the decided level only when the tutor decided to give one", () => {
     expect(buildQuestionPrompt(ctx).system).not.toContain('"hint"');
