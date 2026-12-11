@@ -4,6 +4,7 @@
  * 숙달 상태(어느 목표를 어느 수준까지, 힌트 도움 여부, 미달)와 실제 대화에 근거해 정리한다.
  */
 import { RUBRIC_LEVELS, type RubricLevel } from "../../shared/objectives";
+import { koreanStyleFor } from "./koreanStyle";
 import { initialObjectiveState, isAssisted, requiredLevels, type LevelState } from "./rules";
 import type { UnitMastery, UnitObjective } from "./store";
 
@@ -47,6 +48,7 @@ Use these markdown sections, in this order (Korean headings when writing Korean)
 1-3 bullets for parts below the standard or passed only with a hint: say WHAT to think through next, as a direction — do not lecture the full answer.
 ### 생각해 볼 질문
 ONE open question that extends the unit's ideas to a new situation, for the learner to think about on their own.
+${koreanStyleFor(opts.languageName)}
 Rules: base everything ONLY on the status list and the conversation — never invent what the learner said; no scores, no percentages, no generic praise ("잘했어요" alone); at most about 300 words in total.`;
   const convo = opts.conversation
     .map((m) => `[${m.role === "ai" ? "튜터" : "학습자"}]: ${m.content.slice(0, 700)}`)

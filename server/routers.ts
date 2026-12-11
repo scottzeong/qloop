@@ -46,6 +46,7 @@ import { getMasteryInfo, listSessionMasteryQuestions, makeMasteryDeps, masteryEn
 import { answerMasteryTurn, formatHinted, startMasteryTurn, type TurnContext, type TurnResult } from "./mastery/turn";
 import { getUnitMastery, loadUnitObjectives, reconcileMastery, resetMastery, saveUnitMastery, type MasteryOwner } from "./mastery/store";
 import { buildTutorialReportPrompt } from "./mastery/report";
+import { KOREAN_STYLE_GUIDE, koreanStyleFor } from "./mastery/koreanStyle";
 import { mergeUnitSources } from "../shared/learningUnits";
 import { canContinueSameSession as canContinueSessionRule } from "./mastery/lifecycle";
 import type { LearningUnit } from "../shared/learningUnits";
@@ -1089,7 +1090,7 @@ CRITICAL RULES:
 - The question should be open-ended and thought-provoking.
 - Assess the learner's baseline understanding of the topic concept itself.
 - Be directly related to the topic.
-- Use the same language as the topic title (Korean if Korean).${openQloopInstruction}${languageInstruction}${libraryContextInstruction}${topicContextInstruction}${LEARNER_LEVEL_INSTRUCTIONS[learnerLevel] ?? ""}
+- Use the same language as the topic title (Korean if Korean).${KOREAN_STYLE_GUIDE}${openQloopInstruction}${languageInstruction}${libraryContextInstruction}${topicContextInstruction}${LEARNER_LEVEL_INSTRUCTIONS[learnerLevel] ?? ""}
 Return only the question text, nothing else.`,
       },
       {
@@ -1493,7 +1494,7 @@ async function generateNextMessage(
 - Do NOT ask the learner to read, look at, or refer to any document, book, or material.
 - Do NOT say things like "according to the document", "as described in the text", "what does the document say about...".
 - All questions and feedback must be based on the learner's own thinking and understanding.
-- Use the same language as the conversation (Korean if Korean).${langInstruction2}${topicContextInstruction}${learnerLevelInstruction}`;
+- Use the same language as the conversation (Korean if Korean).${KOREAN_STYLE_GUIDE}${langInstruction2}${topicContextInstruction}${learnerLevelInstruction}`;
 
   if (isUserQuestion) {
     const response = await aiInvoke(userId, {
@@ -1886,7 +1887,7 @@ async function handleMasteryMessage(opts: {
             content: `You are the professor-level tutor of this one-to-one tutorial (Oxford/Cambridge supervision style). The learner has asked you a question in the middle of the tutorial. Respond in ${ctxT.languageName}, speaking directly to the learner, as a good tutor would:
 - If it asks for a fact, the meaning of a term, or an example that is NOT what the pending question asks the learner to work out, answer it clearly and accurately in at most 4 sentences, based on the SOURCE TEXT — connecting to what the learner has said when it helps.
 - If answering it would give away what the pending question asks the learner to work out (see HIDDEN CHECKPOINTS), do NOT give the answer. Take the question seriously, offer ONE foothold — a concrete case to consider or a distinction to look at — and tell the learner you would like them to work out the rest themselves. At most 3 sentences.
-- Do NOT ask a new question (the pending question will be shown again right after). No lecture, no generic praise. Do NOT tell the learner to read the document.${ctxT.learnerLevelInstruction ?? ""}`,
+- Do NOT ask a new question (the pending question will be shown again right after). No lecture, no generic praise. Do NOT tell the learner to read the document.${koreanStyleFor(ctxT.languageName)}${ctxT.learnerLevelInstruction ?? ""}`,
           },
           {
             role: "user" as const,

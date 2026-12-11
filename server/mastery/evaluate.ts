@@ -4,6 +4,7 @@
  * 그래도 실패하면 null을 돌려준다 → 호출 측은 진행 상태를 바꾸지 않고 확인 질문으로 대체한다(설계서 6장).
  */
 import type { RubricLevel } from "../../shared/objectives";
+import { koreanStyleFor } from "./koreanStyle";
 import type { CheckpointResult, Evaluation, Misconception } from "./rules";
 
 export type EvalCheckpoint = { id: string; text: string; critical: boolean; target: boolean };
@@ -80,7 +81,7 @@ Rules:
 THIS WAS A BROAD OPENING QUESTION about what the learner already knows about the whole unit. The checkpoints of ALL objectives are listed; most will naturally be "missed" — that is expected and costs the learner nothing. Mark "met"/"partial" ONLY for what the answer actually shows (with a verbatim quote). Report misconceptions as usual.
 For this opening question, "shortFeedback" instead: ONE warm sentence in ${ctx.languageName} that acknowledges what the learner already brings (or that it is fine not to know yet) and that you will explore the unit together. Do NOT reveal answers.`
       : ""
-  }
+  }${koreanStyleFor(ctx.languageName) ? `\n(The style rules below apply to "shortFeedback".)${koreanStyleFor(ctx.languageName)}` : ""}
 Return ONLY raw JSON (no markdown):
 {"results":[{"id":string,"status":"met"|"partial"|"missed"|"invalid","evidence":string}],"misconceptions":[{"checkpointId":string,"text":string}],"confidence":number,"shortFeedback":string,"stuck":boolean,"strengths":[string],"weaknesses":[string],"dimensionScores":{${DIMENSION_KEYS.map((k) => `"${k}":number`).join(",")}}}${retry}`;
   const cps = ctx.checkpoints

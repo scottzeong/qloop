@@ -135,3 +135,47 @@ describe("fallbackQuestion", () => {
     expect(fallbackQuestion({ level: "L1", mode: "sweep", objectives: o, languageName: "English" })).toBe('Explain "수요" in your own words.');
   });
 });
+
+describe("자연스러운 한국어", () => {
+  it("flags clear translationese and points to the fix", async () => {
+    const { translationeseIssues } = await import("./koreanStyle");
+    expect(translationeseIssues("마을 사람들이 원하는 물보다 제공되는 물의 양이 적은 상황에서, 사람들은 어떤 이유 때문에 선택을 해야 할까요?")).toHaveLength(2);
+    expect(translationeseIssues("마을 사람들이 쓰고 싶은 만큼 물이 없다면, 물을 어디에 쓸지 왜 골라야 할까요?")).toEqual([]);
+  });
+
+  it("rejects a translationese question in Korean and keeps it only as a last resort", async () => {
+    const { parseGeneratedQuestion, generateQuestion } = await import("./generate");
+    const bad = { question: "가격이 오르면 사람들은 어떤 이유로 덜 살까요?", targetCheckpointIds: ["L1-1"] };
+    expect(parseGeneratedQuestion(bad, ["L1-1"], { korean: true }).ok).toBe(false);
+    expect(parseGeneratedQuestion(bad, ["L1-1"]).ok).toBe(true);
+    const ctx = {
+      unitTitle: "수요", languageName: "Korean", level: "L1", mode: "sweep", questionType: "explain",
+      objectives: [{ title: "수요 법칙", statement: "값이 오르면 덜 산다" }], checkpoints: [{ id: "L1-1", text: "값과 수요량의 관계" }], sourceText: "",
+    } as never;
+    const always = async () => bad;
+    const r = await generateQuestion(always, ctx);
+    expect(r.source).toBe("ai");
+    expect(r.calls).toBe(3);
+    const good = { question: "값이 오르면 사람들은 왜 덜 살까요?", targetCheckpointIds: ["L1-1"] };
+    let n = 0;
+    const r2 = await generateQuestion(async () => (n++ === 0 ? bad : good), ctx);
+    expect(r2.question).toBe(good.question);
+  });
+
+  it("puts the style guide in Korean prompts only", async () => {
+    const { buildQuestionPrompt } = await import("./generate");
+    const base = { unitTitle: "u", level: "L1", mode: "sweep", questionType: "explain", objectives: [{ title: "t", statement: "s" }], checkpoints: [{ id: "L1-1", text: "c" }], sourceText: "" };
+    expect(buildQuestionPrompt({ ...base, languageName: "Korean" } as never).system).toContain("KOREAN STYLE");
+    expect(buildQuestionPrompt({ ...base, languageName: "English" } as never).system).not.toContain("KOREAN STYLE");
+  });
+});
+
+describe("질문 모양", () => {
+  it("flags a why-question that contains its own answer, and an over-long question sentence", async () => {
+    const { questionShapeIssues } = await import("./koreanStyle");
+    expect(questionShapeIssues("물이 한 통뿐이라면, 왜 둘 다 할 수 없어서 어디에 먼저 쓸지 골라야 할까요?")).toHaveLength(1);
+    expect(questionShapeIssues("깨끗한 물을 마시고 싶고 씻는 데도 쓰고 싶은데 지금 가진 물이 한 통뿐이라면 어디에 먼저 쓸지 정하는 일은 무엇과 관련이 있을까요?")).toHaveLength(1);
+    expect(questionShapeIssues("물이 딱 한 통 있어요. 마시고도 싶고 씻고도 싶다면, 무엇을 고민하게 될까요?")).toEqual([]);
+    expect(questionShapeIssues("값이 오르면 사람들은 왜 덜 살까요?")).toEqual([]);
+  });
+});

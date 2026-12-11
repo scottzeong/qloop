@@ -3,6 +3,7 @@
  * 체크포인트는 숨김(질문에 드러내거나 힌트를 주지 않음). 출력 검증에 실패하면 시간이 남을 때 1회 재시도하고,
  * 그래도 실패하면 수준별 기본 문장으로 대체한다(학습이 멈추지 않도록).
  */
+import { koreanStyleFor, questionShapeIssues, translationeseIssues } from "./koreanStyle";
 import type { RubricLevel } from "../../shared/objectives";
 import type { JsonInvoke } from "./evaluate";
 import type { PlanMode } from "./planner";
@@ -122,7 +123,7 @@ Rules:
 ${diagnostic ? "- Keep it broad and inviting: name the unit's topic, but do not ask about one specific term, definition or detail." : "- Be concrete: mention the specific concept, term or situation. No vague, generic questions."}
 - Exactly ONE question (a single question mark), at most 3 short sentences (a one-sentence scenario + the question is ideal). Write it in ${ctx.languageName}, speaking directly to the learner in a warm, natural spoken register (in Korean: 해요체 throughout — never 반말 pronouns like "너", "네가", "너의": drop the pronoun or say "스스로"; never "귀하", "학습자", or meta-phrases like "묻고 싶습니다").
 - Base facts on the SOURCE TEXT.
-- Do not repeat a question that was already asked.${ctx.learnerLevelInstruction ?? ""}
+- Do not repeat a question that was already asked.${koreanStyleFor(ctx.languageName)}${ctx.learnerLevelInstruction ?? ""}
 ${hint ? `
 The learner has been struggling with this point, so as the tutor you have decided to give a hint together with the question.
 ${hint}
@@ -165,11 +166,14 @@ const ROTE_DEFINITION = /^[^.?!。]{0,40}(이란|란|이라는 것은|라는 것
 
 const DOC_REFERENCE = /(문서|자료|본문|교재|텍스트|지문)\s*(에서|에 따르면|를 보면|을 보면|에 나온|에 제시된|에 나와|에서는)|according to the (document|text|material)|in the (document|text|passage)/i;
 
+const STYLE_ISSUE = "unnatural Korean (translationese)";
+const MULTI_ISSUE = "ask exactly ONE question";
+
 /** AI 출력 검증. 대상 체크포인트가 비거나 잘못되면 계획의 대상을 그대로 쓴다(계획이 기준) */
 export function parseGeneratedQuestion(
   raw: unknown,
   planTargets: string[],
-  opts?: { level?: RubricLevel; hintLevel?: number }
+  opts?: { level?: RubricLevel; hintLevel?: number; korean?: boolean }
 ): { ok: boolean; question: string; hint: string | null; targetCheckpointIds: string[]; issues: string[] } {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const issues: string[] = [];
@@ -180,13 +184,21 @@ export function parseGeneratedQuestion(
   if (DOC_REFERENCE.test(question)) issues.push("the question refers to the document/text — ask about the concept itself");
   if ((question.match(/[?？]/g) ?? []).length > 1) issues.push("ask exactly ONE question — a single question mark; no follow-up question such as \"그리고 …?\"");
   if (opts?.level && opts.level !== "L1" && ROTE_DEFINITION.test(question)) issues.push("this is a rote definition question — ask about reasons, relationships or a concrete case instead");
+  if (opts?.korean) {
+    const style = [...translationeseIssues(question), ...questionShapeIssues(question)];
+    if (style.length) issues.push(`${STYLE_ISSUE} in the question — rewrite it as natural spoken Korean: ${style.join("; ")}`);
+  }
   let hint: string | null = null;
   if ((opts?.hintLevel ?? 0) > 0) {
     const h = typeof r.hint === "string" ? r.hint.trim().replace(/^["'“”]+|["'“”]+$/g, "").replace(/^(💡\s*)?(힌트|Hint)\s*[:：—-]\s*/i, "").trim() : "";
     if (h.length < 5) issues.push('a "hint" is required (the tutor decided to give one)');
     else if (h.length > 300) issues.push("the hint is too long (1-2 short sentences)");
     else if (/[?？]/.test(h)) issues.push("the hint must be a statement, not a question");
-    else hint = h;
+    else {
+      hint = h;
+      const style = opts?.korean ? translationeseIssues(h) : [];
+      if (style.length) issues.push(`${STYLE_ISSUE} in the hint — rewrite it as natural spoken Korean: ${style.join("; ")}`);
+    }
   }
   const allowed = new Set(planTargets);
   const ids = Array.isArray(r.targetCheckpointIds)
@@ -236,27 +248,28 @@ export async function generateQuestion(
   let feedback: string[] | undefined;
   let calls = 0;
   const allIssues: string[] = [];
-  // 묶인 질문만 문제였던 후보 (끝까지 실패하면 첫 질문까지만 살려 쓴다)
-  let multiQuestion: { question: string; hint: string | null; targetCheckpointIds: string[] } | null = null;
+  // 묶인 질문·문체만 문제였던 후보 (끝까지 실패하면 기본 질문 대신 이것을 살려 쓴다; 묶인 질문은 첫 질문까지만)
+  let salvage: { question: string; hint: string | null; targetCheckpointIds: string[] } | null = null;
+  const korean = koreanStyleFor(ctx.languageName) !== "";
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0 && opts.deadline !== undefined && now() >= opts.deadline) break;
     const { system, user } = buildQuestionPrompt(ctx, feedback);
     calls++;
     try {
-      const parsed = parseGeneratedQuestion(await invoke(system, user), planTargets, { level: ctx.level, hintLevel: ctx.hintLevel });
+      const parsed = parseGeneratedQuestion(await invoke(system, user), planTargets, { level: ctx.level, hintLevel: ctx.hintLevel, korean });
       if (parsed.ok) return { question: parsed.question, hint: parsed.hint, targetCheckpointIds: parsed.targetCheckpointIds, source: "ai", issues: allIssues, calls };
       feedback = parsed.issues;
       allIssues.push(...parsed.issues);
-      if (parsed.issues.length === 1 && parsed.issues[0].startsWith("ask exactly ONE question")) {
-        const first = firstQuestionOnly(parsed.question);
-        if (first) multiQuestion = { question: first, hint: parsed.hint, targetCheckpointIds: parsed.targetCheckpointIds };
+      if (parsed.issues.every((i) => i.startsWith(MULTI_ISSUE) || i.startsWith(STYLE_ISSUE))) {
+        const q = parsed.issues.some((i) => i.startsWith(MULTI_ISSUE)) ? firstQuestionOnly(parsed.question) : parsed.question;
+        if (q) salvage = { question: q, hint: parsed.hint, targetCheckpointIds: parsed.targetCheckpointIds };
       }
     } catch (e) {
       allIssues.push(`질문 생성 호출 실패: ${e instanceof Error ? e.message : String(e)}`);
       feedback = undefined;
     }
   }
-  if (multiQuestion) return { ...multiQuestion, source: "ai", issues: allIssues, calls };
+  if (salvage) return { ...salvage, source: "ai", issues: allIssues, calls };
   // 기본 질문에는 힌트를 붙이지 않는다 (튜터가 쓴 힌트가 없으면 힌트 없이 물은 것으로 기록)
   return { question: fallbackQuestion(ctx), hint: null, targetCheckpointIds: planTargets, source: "fallback", issues: allIssues, calls };
 }
