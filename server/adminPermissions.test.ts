@@ -27,7 +27,6 @@ const saves: Record<string, (role: Role) => Promise<unknown>> = {
   "질문 유형": (role) => callerFor(role).socratic.updateQuestionType({ id: 1, displayName: "정의 질문", promptInstruction: "사례로 시작" }),
   "평가 요소": (role) => callerFor(role).socratic.updateEvaluationDimension({ id: 1, displayName: "명확성" }),
   "가중치": (role) => callerFor(role).socratic.updateWeights({ questionTypeId: 1, weights: [{ evaluationDimensionId: 1, weight: 100 }] }),
-  "평가 정책": (role) => callerFor(role).socratic.upsertPolicy({ id: 1, name: "기본" }),
 };
 
 describe("관리자 설정 저장 권한", () => {
@@ -50,6 +49,15 @@ describe("관리자 설정 저장 권한", () => {
   it("수정한 내용이 그대로 저장된다", async () => {
     await saves["질문 유형"]("superadmin");
     expect(updates[0]).toEqual({ displayName: "정의 질문", promptInstruction: "사례로 시작" });
+  });
+});
+
+describe("학습 품질 점검 권한", () => {
+  it.each(["user", "instructor"] as const)("%s는 학습목표·채점 기준과 채점 점검을 볼 수 없다", async (role) => {
+    const { quality } = callerFor(role);
+    for (const call of [() => quality.objectives(), () => quality.reviewStatus(), () => quality.sample({ evaluationId: 1 }), () => quality.saveReview({ evaluationId: 1, judgments: {} }), () => quality.removeReview({ id: 1 })]) {
+      await expect(call()).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
   });
 });
 

@@ -77,6 +77,7 @@ import { socraticRouter } from "./routers/socratic";
 import { libraryRouter } from "./routers/library";
 import { aiConnectionRouter } from "./routers/aiConnection";
 import { contextaRouter } from "./routers/contexta";
+import { qualityRouter } from "./routers/quality";
 import { getDb } from "./db";
 import {
   questions,
@@ -1975,6 +1976,7 @@ export const appRouter = router({
   library: libraryRouter,
   aiConnection: aiConnectionRouter,
   contexta: contextaRouter,
+  quality: qualityRouter,
 
   // ─── 학습목표(LO)·루브릭 (설계서 1c) ───────────────────────────────────────
   objectives: router({
@@ -2566,8 +2568,6 @@ export const appRouter = router({
           topicTitle: z.string(),
           topicDescription: z.string(),
           groupId: z.number().optional(),
-          evaluationEnabled: z.boolean().optional(),
-          evaluationPolicyId: z.number().optional(),
           selectedStructure: z.enum(["tree", "conceptMap", "learningPath"]).optional(),
           qloopModel: z.enum(["core", "curated", "open"]).default("core"),
           learnerLevel: z.enum(["student", "college", "general"]).default("general"),
@@ -2638,8 +2638,6 @@ export const appRouter = router({
           totalQuestions: 0,
           answeredQuestions: 0,
           openQloopMode: openQloopModeVal,
-          evaluationEnabled: input.evaluationEnabled ? 1 : 0,
-          evaluationPolicyId: input.evaluationPolicyId ?? null,
           selectedStructure: input.selectedStructure ?? null,
           libraryContextIds: null, // 예전 공통자료 선택 칸 (더 이상 쓰지 않음)
           masteryMode: masteryUnitId ? 1 : 0,

@@ -2,7 +2,7 @@
  * 숙달 엔진을 실제 DB·AI에 연결한다 (설계서 2c). 라우터는 여기서 만든 deps로 turn.ts를 호출한다.
  */
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { documentChunks, questionEvaluations, questionTypes, questions } from "../../drizzle/schema";
+import { documentChunks, evaluationDimensions, questionEvaluations, questionTypeDimensionWeights, questionTypes, questions } from "../../drizzle/schema";
 import { getDb } from "../db";
 import { aiInvoke } from "../ai/aiRouter";
 import { buildSourceBundle, mergeUnitSources, type UnitSource } from "../../shared/learningUnits";
@@ -118,8 +118,17 @@ export function hintAdjustedScore(score: number | null, hintLevel: number, polic
   return Math.round(score * f);
 }
 
-/** 기존 프로필 집계용 0~100 점수: 6차원 평균(0~5) × 20, 없으면 커버리지 × 100 */
-export function legacyScore(e: { dimensionScores: Record<string, number | undefined>; coverage: number | null }): number | null {
+/**
+ * 학습 성취에 쓰는 0~100 점수: 평가 요소 점수(0~5)를 질문 유형별 가중치로 평균해 환산한다. 통과 판정에는 쓰지 않는다.
+ * 가중치가 없으면 단순 평균, 평가 요소 점수가 없으면 커버리지 × 100
+ */
+export function legacyScore(
+  e: { dimensionScores: Record<string, number | undefined>; coverage: number | null },
+  weights: Record<string, number> = {}
+): number | null {
+  const weighted = Object.entries(e.dimensionScores).flatMap(([k, v]) => (typeof v === "number" && (weights[k] ?? 0) > 0 ? [{ v, w: weights[k] }] : []));
+  const sum = weighted.reduce((a, x) => a + x.w, 0);
+  if (sum > 0) return Math.round((weighted.reduce((a, x) => a + x.v * x.w, 0) / sum) * 20);
   const dims = Object.values(e.dimensionScores).filter((v): v is number => typeof v === "number");
   if (dims.length > 0) return Math.round((dims.reduce((a, b) => a + b, 0) / dims.length) * 20);
   return e.coverage === null ? null : Math.round(e.coverage * 100);
@@ -204,6 +213,14 @@ export function makeMasteryDeps(scope: MasteryScope): MasteryTurnDeps {
     saveEvaluation: async (e) => {
       const db = await requireDb();
       const [q] = await db.select({ questionTypeId: questions.questionTypeId }).from(questions).where(eq(questions.id, e.questionId)).limit(1);
+      const weightRows = q
+        ? await db
+            .select({ name: evaluationDimensions.name, weight: questionTypeDimensionWeights.weight })
+            .from(questionTypeDimensionWeights)
+            .innerJoin(evaluationDimensions, eq(evaluationDimensions.id, questionTypeDimensionWeights.evaluationDimensionId))
+            .where(eq(questionTypeDimensionWeights.questionTypeId, q.questionTypeId))
+        : [];
+      const score = hintAdjustedScore(legacyScore(e, Object.fromEntries(weightRows.map((w) => [w.name, w.weight]))), e.hintLevel);
       await db.insert(questionEvaluations).values({
         learnerId: scope.userId,
         sessionId: scope.sessionId,
@@ -213,8 +230,8 @@ export function makeMasteryDeps(scope: MasteryScope): MasteryTurnDeps {
         dimensionScoresJson: e.dimensionScores,
         // 기존 학습 프로필(socratic.completeModule)이 읽는 형식: 0~100 종합 점수, 수준, 오개념 문자열 목록
         // 힌트를 받은 답은 힌트 단계만큼 점수를 낮춰 반영 (힌트 없이 한 답과 차등)
-        weightedScore: hintAdjustedScore(legacyScore(e), e.hintLevel),
-        level: legacyLevel(hintAdjustedScore(legacyScore(e), e.hintLevel)),
+        weightedScore: score,
+        level: legacyLevel(score),
         misconceptionsJson: e.misconceptions.map((m) => m.text).filter((t): t is string => !!t),
         evaluationComment: e.shortFeedback,
         // QLoop 프로파일의 강점·연습할 점 집계용 (예전 숙달 모드 평가에는 비어 있었음)
@@ -286,7 +303,11 @@ export async function getMasteryInfo(scope: MasteryScope, hasQuestion: boolean):
 /** 이 학습 단위의 근거 원문 (학습자가 펼쳐 볼 때만 불러온다) */
 export async function getUnitSourceText(owner: MasteryOwner, unitId: string, maxChars = 6000): Promise<string> {
   const { objectives } = await loadUnitObjectives(owner, unitId);
-  const sources = mergeUnitSources(objectives.flatMap((o) => o.sources));
+  return getSourceTextOf(mergeUnitSources(objectives.flatMap((o) => o.sources)), maxChars);
+}
+
+/** 근거 위치가 가리키는 원문 */
+export async function getSourceTextOf(sources: UnitSource[], maxChars = 6000): Promise<string> {
   const { text } = buildSourceBundle(sources, await loadChunksFor(sources), maxChars);
   return text.replace(/^\[\[S\d+\]\]\n/gm, "").trim();
 }

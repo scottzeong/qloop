@@ -527,3 +527,18 @@ export const unitWebNotes = mysqlTable("unitWebNotes", {
   notesJson: json("notesJson").notNull(),
   searchedAt: bigint("searchedAt", { mode: "number" }).notNull(),
 });
+
+/** 채점 점검: 관리자가 직접 판정한 결과. 자료를 지워도 비교할 수 있게 질문·답변·기준·AI 판정을 함께 남긴다 */
+export const gradingReviews = mysqlTable(
+  "gradingReviews",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    reviewerId: int("reviewerId").notNull(),
+    evaluationId: int("evaluationId").notNull(),
+    judgmentsJson: json("judgmentsJson").notNull(),
+    note: text("note"),
+    snapshotJson: json("snapshotJson").notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  (t) => ({ reviewKey: uniqueIndex("gradingReviews_review_uq").on(t.reviewerId, t.evaluationId) })
+);

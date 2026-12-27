@@ -12,7 +12,7 @@ import ObjectivesProgress from "@/components/ObjectivesProgress";
 import { useGroupAnalysisDriver } from "@/hooks/useAnalysisDriver";
 import {
   Folder, ChevronRight,
-  AlertCircle, CheckCircle2, Lock, GitBranch, Map, Route,
+  CheckCircle2, Lock, GitBranch, Map, Route,
   Pencil, Check, X
 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -39,12 +39,9 @@ export default function GroupDetail() {
     { enabled: isAuthenticated && !isNaN(groupId) }
   );
   const topicProgress: Record<string, "completed" | "active"> = topicProgressData ?? {};
-  const { data: policies } = trpc.socratic.getPolicies.useQuery(undefined, { enabled: isAuthenticated });
 
-  const [showEvalModal, setShowEvalModal] = useState(false);
+  const [showStartModal, setShowStartModal] = useState(false);
   const [pendingTopic, setPendingTopic] = useState<{ id: string; title: string; documentId: number } | null>(null);
-  const [evalEnabled, setEvalEnabled] = useState<boolean | null>(null);
-  const [selectedPolicyId, setSelectedPolicyId] = useState<number | null>(null);
   const [starting, setStarting] = useState(false);
 
   const [isEditingGroup, setIsEditingGroup] = useState(false);
@@ -112,16 +109,12 @@ export default function GroupDetail() {
 
   const handleStartLearning = (topicId: string, topicTitle: string, documentId: number) => {
     setPendingTopic({ id: topicId, title: topicTitle, documentId });
-    setEvalEnabled(null);
-    setSelectedPolicyId(null);
-    setShowEvalModal(true);
+    setShowStartModal(true);
   };
 
   const handleConfirmStart = async () => {
     if (!pendingTopic || starting) return;
-    if (evalEnabled === null) { toast.error("평가 여부를 선택해주세요."); return; }
-    if (evalEnabled && !selectedPolicyId) { toast.error("평가 정책을 선택해주세요."); return; }
-    setShowEvalModal(false);
+    setShowStartModal(false);
     setStarting(true);
     try {
       const { sessionId } = await startSessionMutation.mutateAsync({
@@ -130,8 +123,6 @@ export default function GroupDetail() {
         topicTitle: pendingTopic.title,
         topicDescription: findTopicDescription(pendingTopic.id, pendingTopic.title),
         groupId,
-        evaluationEnabled: evalEnabled,
-        evaluationPolicyId: evalEnabled ? (selectedPolicyId ?? undefined) : undefined,
         qloopModel: "curated",
       });
       navigate(`/sessions/${sessionId}`);
@@ -634,11 +625,11 @@ export default function GroupDetail() {
         )}
       </main>
 
-      {/* 평가 선택 모달 */}
-      <Dialog open={showEvalModal} onOpenChange={(open) => { if (!open) { setShowEvalModal(false); setPendingTopic(null); } }}>
+      {/* 학습 시작 창 */}
+      <Dialog open={showStartModal} onOpenChange={(open) => { if (!open) { setShowStartModal(false); setPendingTopic(null); } }}>
         <DialogContent className="max-w-md p-0 flex flex-col max-h-[90vh] rounded-2xl overflow-hidden">
           <DialogHeader className="px-6 py-5 border-b border-[var(--line)] shrink-0">
-            <DialogTitle className="text-lg font-semibold">평가 설정</DialogTitle>
+            <DialogTitle className="text-lg font-semibold">학습 시작</DialogTitle>
           </DialogHeader>
           <div className="px-6 py-5 space-y-5 overflow-y-auto flex-1">
             {pendingTopic && (
@@ -657,72 +648,16 @@ export default function GroupDetail() {
               </div>
             </div>
 
-            {/* 평가 여부 */}
-            <div>
-              <p className="pm-label mb-3">평가 여부 선택 <span className="text-[var(--danger)]">*필수</span></p>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  onClick={() => { setEvalEnabled(false); setSelectedPolicyId(null); }}
-                  className={`rounded-xl p-4 text-left border transition-all bg-[var(--surface)] ${evalEnabled === false ? "border-[var(--navy)] ring-2 ring-[var(--navy)]/15" : "border-[var(--line)] hover:border-[var(--line-strong)]"}`}
-                >
-                  <div className="text-sm font-semibold mb-1 text-[var(--ink)]">평가 없이 학습</div>
-                  <div className="text-xs text-[var(--subtle)]">자유롭게 학습합니다</div>
-                </button>
-                <button
-                  onClick={() => setEvalEnabled(true)}
-                  className={`rounded-xl p-4 text-left border transition-all bg-[var(--surface)] ${evalEnabled === true ? "border-[var(--navy)] ring-2 ring-[var(--navy)]/15" : "border-[var(--line)] hover:border-[var(--line-strong)]"}`}
-                >
-                  <div className="text-sm font-semibold mb-1 text-[var(--ink)]">평가 포함 학습</div>
-                  <div className="text-xs text-[var(--subtle)]">학습 중 평가가 진행됩니다</div>
-                </button>
-              </div>
-            </div>
-
-            {/* 평가 정책 */}
-            {evalEnabled === true && (
-              <div>
-                <p className="pm-label mb-3">평가 정책 선택 <span className="text-[var(--danger)]">*필수</span></p>
-                {!policies || policies.length === 0 ? (
-                  <div className="flex items-center gap-2.5 text-sm text-[var(--subtle)] border border-[var(--line)] rounded-xl p-4">
-                    <AlertCircle size={14} />
-                    <span>등록된 평가 정책이 없습니다. 관리자에게 평가 정책 설정을 요청하세요.</span>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {policies.map((policy) => (
-                      <button
-                        key={policy.id}
-                        onClick={() => setSelectedPolicyId(policy.id)}
-                        className={`w-full rounded-xl p-3.5 text-left border transition-all ${
-                          selectedPolicyId === policy.id ? "border-[var(--navy)] bg-[var(--navy-light)]" : "border-[var(--line)] bg-card hover:border-[var(--line-strong)]"
-                        }`}
-                      >
-                        <div className="flex items-center gap-2">
-                          {selectedPolicyId === policy.id && <CheckCircle2 size={14} style={{ color: "var(--pm-indigo)" }} className="flex-shrink-0" />}
-                          <div>
-                            <div className="text-sm font-semibold">{policy.name}</div>
-                            {policy.description && <div className="text-xs text-[var(--subtle)] mt-0.5">{policy.description}</div>}
-                            <div className="text-xs text-[var(--faint)] mt-0.5">모드: {policy.mode}</div>
-                          </div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
             {/* 버튼 */}
             <div className="flex gap-3 pt-1">
               <button
-                onClick={() => { setShowEvalModal(false); setPendingTopic(null); }}
+                onClick={() => { setShowStartModal(false); setPendingTopic(null); }}
                 className="flex-1 rounded-xl border border-[var(--line)] py-2.5 text-xs font-semibold hover:bg-[var(--wash)] transition-colors"
               >
                 취소
               </button>
               <button
                 onClick={handleConfirmStart}
-                disabled={evalEnabled === null || (evalEnabled === true && !selectedPolicyId)}
                 className="flex-1 rounded-xl py-2.5 text-sm font-semibold bg-[var(--navy)] text-white hover:bg-[var(--navy-dark)] disabled:opacity-40 transition-colors"
               >
                 학습 시작

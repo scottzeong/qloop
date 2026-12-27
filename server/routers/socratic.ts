@@ -174,13 +174,6 @@ export const socraticRouter = router({
     return { weights, types, dims };
   }),
 
-  // ── 정책 목록 조회 ────────────────────────────────────────
-  getPolicies: protectedProcedure.query(async () => {
-    const db = await getDb();
-    if (!db) return [];
-    return db.select().from(socraticEvaluationPolicies).orderBy(desc(socraticEvaluationPolicies.createdAt));
-  }),
-
   // ── 관리자: 질문유형 업데이트 ─────────────────────────────
   updateQuestionType: protectedProcedure
     .input(z.object({
@@ -244,49 +237,6 @@ export const socraticRouter = router({
           );
       }
       return { success: true };
-    }),
-
-  // ── 관리자: 정책 생성/업데이트 ────────────────────────────
-  upsertPolicy: protectedProcedure
-    .input(z.object({
-      id: z.number().optional(),
-      courseId: z.number().optional(),
-      courseType: z.enum(["document", "group", "global"]).default("global"),
-      name: z.string(),
-      description: z.string().optional(),
-      mode: z.enum(["socratic", "exam_prep", "project", "critical_thinking", "custom"]).default("socratic"),
-      enabledQuestionTypeIds: z.array(z.number()).optional(),
-      enabledDimensionIds: z.array(z.number()).optional(),
-      constraintsJson: z.record(z.string(), z.unknown()).optional(),
-      moduleCompletionRulesJson: z.record(z.string(), z.unknown()).optional(),
-      isDefault: z.number().min(0).max(1).optional(),
-    }))
-    .mutation(async ({ ctx, input }) => {
-      if (!isInstructorRole(ctx.user.role)) {
-        throw new TRPCError({ code: "FORBIDDEN", message: "교수자 또는 관리자 권한이 필요합니다." });
-      }
-      const db = await getDb();
-      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
-      const data = {
-        courseId: input.courseId ?? null,
-        courseType: input.courseType,
-        name: input.name,
-        description: input.description ?? null,
-        mode: input.mode,
-        enabledQuestionTypeIdsJson: input.enabledQuestionTypeIds ?? null,
-        enabledDimensionIdsJson: input.enabledDimensionIds ?? null,
-        constraintsJson: input.constraintsJson ?? null,
-        moduleCompletionRulesJson: input.moduleCompletionRulesJson ?? null,
-        isDefault: input.isDefault ?? 0,
-        createdBy: ctx.user.id,
-      };
-      if (input.id) {
-        await db.update(socraticEvaluationPolicies).set(data).where(eq(socraticEvaluationPolicies.id, input.id));
-        return { id: input.id };
-      } else {
-        const [result] = await db.insert(socraticEvaluationPolicies).values(data);
-        return { id: (result as any).insertId };
-      }
     }),
 
   // ── 질문 생성 엔진 ────────────────────────────────────────

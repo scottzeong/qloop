@@ -103,7 +103,8 @@ function buildNav(path: string, query: URLSearchParams, role: string | undefined
       ["question_types", "질문 유형"],
       ["dimensions", "평가 요소"],
       ["weights", "가중치 매트릭스"],
-      ["policies", "평가 정책"],
+      ["objectives", "학습목표와 채점 기준"],
+      ["grading", "채점 점검"],
     ];
     if (role === "superadmin") tabs.push(["users", "사용자 관리"]);
     settings.push({

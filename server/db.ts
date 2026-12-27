@@ -124,6 +124,17 @@ export async function runStartupMigrations() {
       PRIMARY KEY (\`id\`),
       UNIQUE KEY \`unitWebNotes_unit_uq\` (\`ownerType\`, \`ownerId\`, \`unitId\`)
     )`,
+    `CREATE TABLE IF NOT EXISTS \`gradingReviews\` (
+      \`id\` int NOT NULL AUTO_INCREMENT,
+      \`reviewerId\` int NOT NULL,
+      \`evaluationId\` int NOT NULL,
+      \`judgmentsJson\` json NOT NULL,
+      \`note\` text,
+      \`snapshotJson\` json NOT NULL,
+      \`createdAt\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (\`id\`),
+      UNIQUE KEY \`gradingReviews_review_uq\` (\`reviewerId\`, \`evaluationId\`)
+    )`,
   ];
   for (const query of creates) {
     try {

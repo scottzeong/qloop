@@ -1256,11 +1256,9 @@ export default function DocumentDetail() {
 
   // 구조 선택 state: null=미선택, 'tree'|'conceptMap'|'learningPath'=미리보기 중
   const [previewStructure, setPreviewStructure] = useState<"tree" | "conceptMap" | "learningPath" | null>(null);
-  // 평가 선택 모달 state
-  const [showEvalModal, setShowEvalModal] = useState(false);
+  // 학습 시작 창 state
+  const [showStartModal, setShowStartModal] = useState(false);
   const [pendingTopic, setPendingTopic] = useState<{ id: string; title: string; description: string } | null>(null);
-  const [selectedPolicyId, setSelectedPolicyId] = useState<number | null>(null);
-  const [evalEnabled, setEvalEnabled] = useState<boolean | null>(null);
   // QLoop 모델 선택 state
   const [qloopModel, setQloopModel] = useState<"core" | "open">("core");
   // 학습자 레벨 선택 state
@@ -1301,7 +1299,6 @@ export default function DocumentDetail() {
     },
     onError: (e) => toast.error(`재분석 실패: ${e.message}`),
   });
-  const { data: policies } = trpc.socratic.getPolicies.useQuery();
 
   const startSession = trpc.session.start.useMutation();
   const { data: viewUrlData, refetch: refetchViewUrl } = trpc.document.getViewUrl.useQuery(
@@ -1348,28 +1345,18 @@ export default function DocumentDetail() {
       : null
   );
 
-  // 학습 시작 전 평가 선택 모달 표시
+  // 학습 시작 전 학습 시작 창 표시
   const handleSelectTopic = (topic: TopicNode) => {
     if (!doc || starting) return;
     setPendingTopic({ id: topic.id, title: topic.title, description: topic.description });
-    setEvalEnabled(null);
-    setSelectedPolicyId(null);
     setQloopModel("core");
-    setShowEvalModal(true);
+    setShowStartModal(true);
   };
 
-  // 평가 선택 후 실제 세션 시작
+  // 실제 세션 시작
   const handleConfirmStart = async () => {
     if (!pendingTopic || !doc || starting) return;
-    if (evalEnabled === null) {
-      toast.error("평가 여부를 선택해주세요.");
-      return;
-    }
-    if (evalEnabled && !selectedPolicyId) {
-      toast.error("평가 정책을 선택해주세요.");
-      return;
-    }
-    setShowEvalModal(false);
+    setShowStartModal(false);
     setStarting(true);
     try {
       const selectedStructure = (doc as any).selectedStructure as "tree" | "conceptMap" | "learningPath" | null;
@@ -1378,8 +1365,6 @@ export default function DocumentDetail() {
         topicId: pendingTopic.id,
         topicTitle: pendingTopic.title,
         topicDescription: pendingTopic.description,
-        evaluationEnabled: evalEnabled,
-        evaluationPolicyId: evalEnabled ? (selectedPolicyId ?? undefined) : undefined,
         selectedStructure: selectedStructure ?? undefined,
         qloopModel,
         learnerLevel,
@@ -1417,9 +1402,7 @@ export default function DocumentDetail() {
     } else {
       // 토픽을 못 찾으면 단계 자체를 토픽으로 사용
       setPendingTopic({ id: step.id, title: step.title, description: step.description });
-      setEvalEnabled(null);
-      setSelectedPolicyId(null);
-      setShowEvalModal(true);
+      setShowStartModal(true);
     }
   };
 
@@ -1427,9 +1410,7 @@ export default function DocumentDetail() {
   const handleStartFromNode = (nodeLabel: string, nodeDescription: string) => {
     const nodeId = `concept-${nodeLabel.replace(/\s+/g, '-').toLowerCase()}`;
     setPendingTopic({ id: nodeId, title: nodeLabel, description: nodeDescription || nodeLabel });
-    setEvalEnabled(null);
-    setSelectedPolicyId(null);
-    setShowEvalModal(true);
+    setShowStartModal(true);
   };
 
   if (isLoading) {
@@ -1997,11 +1978,11 @@ export default function DocumentDetail() {
 
       </main>
 
-      {/* 평가 선택 모달 */}
-      <Dialog open={showEvalModal} onOpenChange={(open) => { if (!open) { setShowEvalModal(false); setPendingTopic(null); } }}>
+      {/* 학습 시작 창 */}
+      <Dialog open={showStartModal} onOpenChange={(open) => { if (!open) { setShowStartModal(false); setPendingTopic(null); } }}>
         <DialogContent className="max-w-lg p-0 flex flex-col max-h-[90vh]">
           <DialogHeader className="px-6 py-4 border-b border-[var(--line-strong)] shrink-0">
-            <DialogTitle className="text-sm font-semibold">평가 설정</DialogTitle>
+            <DialogTitle className="text-sm font-semibold">학습 시작</DialogTitle>
           </DialogHeader>
           <div className="px-6 py-5 space-y-5 overflow-y-auto flex-1">
             {/* 구조 미리보기 */}
@@ -2086,71 +2067,15 @@ export default function DocumentDetail() {
                 <p className="text-xs text-[var(--subtle)] pt-1">여러 자료를 함께 학습하려면 학습그룹을 만들어 Curated QLoop로 시작하세요.</p>
               </div>
             </div>
-                        <div>
-              <p className="text-xs font-semibold text-[var(--faint)] mb-3">평가 여부 선택 <span className="text-[var(--navy)]">*필수</span></p>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  onClick={() => { setEvalEnabled(false); setSelectedPolicyId(null); }}
-                  className={`rounded-lg border-2 p-4 text-left transition-colors ${
-                    evalEnabled === false ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line-strong)] hover:border-[var(--navy)]"
-                  }`}
-                >
-                  <div className="text-sm font-bold mb-1">평가 없이 학습</div>
-                  <div className="text-xs opacity-60">평가 없이 자유롭게 학습합니다</div>
-                </button>
-                <button
-                  onClick={() => setEvalEnabled(true)}
-                  className={`rounded-lg border-2 p-4 text-left transition-colors ${
-                    evalEnabled === true ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line-strong)] hover:border-[var(--ink-soft)]"
-                  }`}
-                >
-                  <div className="text-sm font-bold mb-1">평가 포함 학습</div>
-                  <div className="text-xs opacity-60">학습 중 평가가 진행됩니다</div>
-                </button>
-              </div>
-            </div>
-            {evalEnabled === true && (
-              <div>
-                <p className="text-xs font-semibold text-[var(--faint)] mb-3">평가 정책 선택 <span className="text-[var(--navy)]">*필수</span></p>
-                {!policies || policies.length === 0 ? (
-                  <div className="flex items-center gap-2 text-sm text-[var(--faint)] rounded-lg border border-[var(--line-strong)] p-3">
-                    <AlertCircle size={14} />
-                    <span>등록된 평가 정책이 없습니다. 관리자에게 평가 정책 설정을 요청하세요.</span>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    {policies.map((policy) => (
-                      <button
-                        key={policy.id}
-                        onClick={() => setSelectedPolicyId(policy.id)}
-                        className={`w-full rounded-lg border-2 p-3 text-left transition-colors ${
-                          selectedPolicyId === policy.id ? "border-[var(--navy)] bg-[var(--navy-light)]" : "border-[var(--line-strong)] hover:border-[var(--ink-soft)]"
-                        }`}
-                      >
-                        <div className="flex items-center gap-2">
-                          {selectedPolicyId === policy.id && <CheckCircle2 size={14} className="text-[var(--navy)] flex-shrink-0" />}
-                          <div>
-                            <div className="text-sm font-bold">{policy.name}</div>
-                            {policy.description && <div className="text-xs text-[var(--faint)] mt-0.5">{policy.description}</div>}
-                            <div className="text-xs text-[var(--faint)] mt-0.5">모드: {policy.mode}</div>
-                          </div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
             <div className="flex gap-3 pt-2">
               <button
-                onClick={() => { setShowEvalModal(false); setPendingTopic(null); }}
+                onClick={() => { setShowStartModal(false); setPendingTopic(null); }}
                 className="flex-1 rounded-lg border border-[var(--line-strong)] py-2.5 text-xs font-semibold hover:border-[var(--ink-soft)] transition-colors"
               >
                 취소
               </button>
               <button
                 onClick={handleConfirmStart}
-                disabled={evalEnabled === null || (evalEnabled === true && !selectedPolicyId)}
                 className="flex-1 bg-[var(--navy)] text-white py-2.5 text-xs font-semibold hover:bg-[var(--navy-dark)] transition-colors disabled:opacity-40"
               >
                 학습 시작

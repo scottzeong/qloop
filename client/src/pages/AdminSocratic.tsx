@@ -5,14 +5,16 @@ import { useSearch } from "wouter";
 import { useState } from "react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
+import { GradingReview, ObjectiveBrowser } from "@/components/QualityPanels";
 import { Save, ChevronDown, ChevronUp } from "lucide-react";
 
-type Tab = "question_types" | "dimensions" | "weights" | "policies" | "users";
+type Tab = "question_types" | "dimensions" | "weights" | "objectives" | "grading" | "users";
 const TAB_LABELS: Record<Tab, string> = {
   question_types: "질문 유형",
   dimensions: "평가 요소",
   weights: "가중치 매트릭스",
-  policies: "평가 정책",
+  objectives: "학습목표와 채점 기준",
+  grading: "채점 점검",
   users: "사용자 관리",
 };
 
@@ -220,7 +222,7 @@ function WeightMatrixEditor() {
   return (
     <div>
       <p className="pm-label mb-1.5">가중치 매트릭스</p>
-      <p className="text-xs text-[var(--subtle)] mb-6">각 질문유형별로 평가요소 가중치를 설정합니다. 행의 합계는 반드시 100이어야 합니다.</p>
+      <p className="text-xs text-[var(--subtle)] mb-6">질문 유형마다 어떤 평가 요소를 더 중요하게 볼지 정합니다. 저장한 뒤의 답변부터 학습 성취 점수에 반영되며, 단계 통과 여부에는 영향을 주지 않습니다. 행의 합계는 100이어야 합니다.</p>
       <div className="pm-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
@@ -278,181 +280,6 @@ function WeightMatrixEditor() {
           </table>
         </div>
       </div>
-    </div>
-  );
-}
-
-// ── Policy Editor ──────────────────────────────────────────────────────────
-function PolicyEditor() {
-  const { data: policies, refetch } = trpc.socratic.getPolicies.useQuery();
-  const { data: types } = trpc.socratic.getQuestionTypes.useQuery();
-  const { data: dims } = trpc.socratic.getEvaluationDimensions.useQuery();
-  const upsertMutation = trpc.socratic.upsertPolicy.useMutation();
-
-  const [editing, setEditing] = useState<number | "new" | null>(null);
-  const [form, setForm] = useState({
-    name: "",
-    description: "",
-    mode: "socratic" as "socratic" | "exam_prep" | "project" | "critical_thinking" | "custom",
-    enabledQuestionTypeIds: [] as number[],
-    enabledDimensionIds: [] as number[],
-    isDefault: 0,
-    maxQuestionsPerSession: 15,
-    minQuestionsPerSession: 10,
-  });
-
-  const startNew = () => {
-    setForm({
-      name: "", description: "", mode: "socratic",
-      enabledQuestionTypeIds: (types ?? []).map((t) => t.id),
-      enabledDimensionIds: (dims ?? []).map((d) => d.id),
-      isDefault: 0, maxQuestionsPerSession: 15, minQuestionsPerSession: 10,
-    });
-    setEditing("new");
-  };
-
-  const startEdit = (p: NonNullable<typeof policies>[0]) => {
-    setForm({
-      name: p.name, description: p.description ?? "",
-      mode: (p.mode ?? "socratic") as typeof form.mode,
-      enabledQuestionTypeIds: (p.enabledQuestionTypeIdsJson as number[]) ?? [],
-      enabledDimensionIds: (p.enabledDimensionIdsJson as number[]) ?? [],
-      isDefault: p.isDefault ?? 0,
-      maxQuestionsPerSession: ((p.constraintsJson as { maxQuestionsPerSession?: number }) ?? {}).maxQuestionsPerSession ?? 15,
-      minQuestionsPerSession: ((p.constraintsJson as { minQuestionsPerSession?: number }) ?? {}).minQuestionsPerSession ?? 10,
-    });
-    setEditing(p.id);
-  };
-
-  const save = async () => {
-    try {
-      await upsertMutation.mutateAsync({
-        id: editing !== "new" ? (editing ?? undefined) : undefined,
-        name: form.name, description: form.description, mode: form.mode,
-        enabledQuestionTypeIds: form.enabledQuestionTypeIds,
-        enabledDimensionIds: form.enabledDimensionIds,
-        isDefault: form.isDefault,
-        constraintsJson: { maxQuestionsPerSession: form.maxQuestionsPerSession, minQuestionsPerSession: form.minQuestionsPerSession },
-      });
-      toast.success("정책이 저장되었습니다.");
-      setEditing(null);
-      refetch();
-    } catch (e: unknown) { toast.error(e instanceof Error ? e.message : "저장 실패"); }
-  };
-
-  const toggleId = (arr: number[], id: number) => arr.includes(id) ? arr.filter((x) => x !== id) : [...arr, id];
-
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-5">
-        <p className="pm-label">평가 정책 관리</p>
-        <button
-          className="text-xs font-semibold px-4 py-2 rounded-lg text-white hover:opacity-90 transition-colors"
-          style={{ backgroundColor: "var(--pm-indigo)" }}
-          onClick={startNew}
-        >
-          + 새 정책
-        </button>
-      </div>
-
-      <div className="space-y-2.5 mb-8">
-        {(policies ?? []).map((p) => (
-          <div key={p.id} className="pm-card px-5 py-4 flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-2.5 mb-1">
-                <span className="text-sm font-semibold">{p.name}</span>
-                <span className="pm-badge pm-badge-gray">{p.mode}</span>
-                {p.isDefault ? <span className="pm-badge pm-badge-green">기본값</span> : null}
-              </div>
-              <div className="text-xs text-[var(--subtle)]">{p.description}</div>
-            </div>
-            <button
-              className="text-xs font-semibold px-3 py-1.5 rounded-lg border border-[var(--line)] hover:bg-[var(--wash)] transition-colors"
-              onClick={() => startEdit(p)}
-            >
-              편집
-            </button>
-          </div>
-        ))}
-      </div>
-
-      {editing !== null && (
-        <div className="pm-card p-6 border-t-4" style={{ borderTopColor: "var(--pm-indigo)" }}>
-          <p className="pm-label mb-5">{editing === "new" ? "새 정책 생성" : "정책 편집"}</p>
-          <div className="grid grid-cols-2 gap-4 mb-4">
-            <div>
-              <label className="pm-label mb-1 block">정책 이름</label>
-              <input className="pm-input text-sm" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            </div>
-            <div>
-              <label className="pm-label mb-1 block">모드</label>
-              <select className="pm-input text-sm" value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value as typeof form.mode })}>
-                <option value="socratic">Socratic</option>
-                <option value="exam_prep">Exam Prep</option>
-                <option value="project">Project</option>
-                <option value="critical_thinking">Critical Thinking</option>
-                <option value="custom">Custom</option>
-              </select>
-            </div>
-          </div>
-          <div className="mb-4">
-            <label className="pm-label mb-1 block">설명</label>
-            <textarea className="pm-input text-sm h-16 resize-none" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-          </div>
-          <div className="grid grid-cols-2 gap-4 mb-4">
-            <div>
-              <label className="pm-label mb-1 block">최소 질문 수</label>
-              <input type="number" min={10} className="pm-input text-sm" value={form.minQuestionsPerSession} onChange={(e) => setForm({ ...form, minQuestionsPerSession: Math.max(10, Number(e.target.value)) })} />
-            </div>
-            <div>
-              <label className="pm-label mb-1 block">최대 질문 수</label>
-              <input type="number" className="pm-input text-sm" value={form.maxQuestionsPerSession} onChange={(e) => setForm({ ...form, maxQuestionsPerSession: Number(e.target.value) })} />
-            </div>
-          </div>
-          <div className="mb-4">
-            <label className="pm-label mb-2 block">활성 질문유형</label>
-            <div className="flex flex-wrap gap-2">
-              {(types ?? []).map((t) => (
-                <button
-                  key={t.id}
-                  className={`pm-badge cursor-pointer transition-colors ${form.enabledQuestionTypeIds.includes(t.id) ? "pm-badge-indigo" : "pm-badge-gray hover:bg-[var(--navy-light)] hover:text-[var(--navy-dark)]"}`}
-                  onClick={() => setForm({ ...form, enabledQuestionTypeIds: toggleId(form.enabledQuestionTypeIds, t.id) })}
-                >
-                  {t.displayName ?? t.name}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="mb-5">
-            <label className="pm-label mb-2 block">활성 평가요소</label>
-            <div className="flex flex-wrap gap-2">
-              {(dims ?? []).map((d) => (
-                <button
-                  key={d.id}
-                  className={`pm-badge cursor-pointer transition-colors ${form.enabledDimensionIds.includes(d.id) ? "pm-badge-indigo" : "pm-badge-gray hover:bg-[var(--navy-light)] hover:text-[var(--navy-dark)]"}`}
-                  onClick={() => setForm({ ...form, enabledDimensionIds: toggleId(form.enabledDimensionIds, d.id) })}
-                >
-                  {d.displayName ?? d.name}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="flex items-center gap-3 mb-6">
-            <input type="checkbox" id="isDefault" checked={form.isDefault === 1} onChange={(e) => setForm({ ...form, isDefault: e.target.checked ? 1 : 0 })} className="rounded" />
-            <label htmlFor="isDefault" className="text-sm text-[var(--ink-soft)]">기본 정책으로 설정</label>
-          </div>
-          <div className="flex justify-end gap-3">
-            <button className="text-xs text-[var(--subtle)] hover:text-[var(--ink)] transition-colors" onClick={() => setEditing(null)}>취소</button>
-            <button
-              className="flex items-center gap-1.5 text-xs font-semibold px-4 py-2 rounded-lg text-white hover:opacity-90"
-              style={{ backgroundColor: "var(--pm-indigo)" }}
-              onClick={save}
-            >
-              <Save size={11} /> 저장
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -556,7 +383,8 @@ export default function AdminSocratic() {
         {activeTab === "question_types" && <QuestionTypeManager />}
         {activeTab === "dimensions" && <DimensionManager />}
         {activeTab === "weights" && <WeightMatrixEditor />}
-        {activeTab === "policies" && <PolicyEditor />}
+        {activeTab === "objectives" && <ObjectiveBrowser />}
+        {activeTab === "grading" && <GradingReview />}
         {activeTab === "users" && <UserManager />}
       </div>
     </div>
