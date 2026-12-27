@@ -2,6 +2,7 @@ import { z } from "zod";
 import { router, protectedProcedure } from "../_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { getDb } from "../db";
+import { isAdminRole } from "../../shared/roles";
 import {
   knowledgeLibrary,
   documents,
@@ -278,7 +279,7 @@ export const libraryRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      if (ctx.user.role !== "admin") {
+      if (!isAdminRole(ctx.user.role)) {
         throw new TRPCError({ code: "FORBIDDEN", message: "관리자만 Library에 업로드할 수 있습니다." });
       }
       if (!ALLOWED_MIME_TYPES.includes(input.mimeType as AllowedMime)) {
@@ -317,7 +318,7 @@ export const libraryRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      if (ctx.user.role !== "admin") {
+      if (!isAdminRole(ctx.user.role)) {
         throw new TRPCError({ code: "FORBIDDEN", message: "관리자만 Library에 추가할 수 있습니다." });
       }
       const db = await getDb();
@@ -348,7 +349,7 @@ export const libraryRouter = router({
 
   // 관리자: Library 목록 조회 (비공개 포함)
   listLibraryAdmin: protectedProcedure.query(async ({ ctx }) => {
-    if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
+    if (!isAdminRole(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "관리자 권한이 필요합니다." });
     const db = await getDb();
     if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB 연결 실패" });
 
@@ -438,7 +439,7 @@ export const libraryRouter = router({
   removeFromLibrary: protectedProcedure
     .input(z.object({ libraryItemId: z.number() }))
     .mutation(async ({ ctx, input }) => {
-      if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
+      if (!isAdminRole(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "관리자 권한이 필요합니다." });
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB 연결 실패" });
       const [item] = await db
@@ -480,7 +481,7 @@ export const libraryRouter = router({
   toggleLibraryVisibility: protectedProcedure
     .input(z.object({ libraryItemId: z.number(), isPublic: z.boolean() }))
     .mutation(async ({ ctx, input }) => {
-      if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
+      if (!isAdminRole(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "관리자 권한이 필요합니다." });
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB 연결 실패" });
       await db

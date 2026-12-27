@@ -2,6 +2,7 @@ import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { router, protectedProcedure, publicProcedure } from "../_core/trpc";
 import { getDb } from "../db";
+import { isAdminRole, isInstructorRole } from "../../shared/roles";
 import { invokeLLM, type Message } from "../_core/llm";
 import { aiInvoke } from "../ai/aiRouter";
 import { applyTranslations, buildTranslatePrompt, collectForeignTexts, parseTranslations } from "../learning/koreanizeFeedback";
@@ -191,7 +192,7 @@ export const socraticRouter = router({
       defaultEnabled: z.number().min(0).max(1).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
+      if (!isAdminRole(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "관리자 권한이 필요합니다." });
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
       const { id, ...data } = input;
@@ -208,7 +209,7 @@ export const socraticRouter = router({
       enabled: z.number().min(0).max(1).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
+      if (!isAdminRole(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "관리자 권한이 필요합니다." });
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
       const { id, ...data } = input;
@@ -226,7 +227,7 @@ export const socraticRouter = router({
       })),
     }))
     .mutation(async ({ ctx, input }) => {
-      if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
+      if (!isAdminRole(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "관리자 권한이 필요합니다." });
       const total = input.weights.reduce((s, w) => s + w.weight, 0);
       if (total !== 100) throw new TRPCError({ code: "BAD_REQUEST", message: "가중치 합계는 100이어야 합니다" });
       const db = await getDb();
@@ -261,8 +262,8 @@ export const socraticRouter = router({
       isDefault: z.number().min(0).max(1).optional(),
     }))
     .mutation(async ({ ctx, input }) => {
-      if (ctx.user.role !== "admin" && ctx.user.role !== "instructor") {
-        throw new TRPCError({ code: "FORBIDDEN" });
+      if (!isInstructorRole(ctx.user.role)) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "교수자 또는 관리자 권한이 필요합니다." });
       }
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR" });
@@ -814,8 +815,8 @@ ${dimensionDescriptions}
   getInstructorAnalytics: protectedProcedure
     .input(z.object({ limit: z.number().default(20) }))
     .query(async ({ ctx }) => {
-      if (ctx.user.role !== "admin" && ctx.user.role !== "instructor") {
-        throw new TRPCError({ code: "FORBIDDEN" });
+      if (!isInstructorRole(ctx.user.role)) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "교수자 또는 관리자 권한이 필요합니다." });
       }
       const db = await getDb();
       if (!db) return [];

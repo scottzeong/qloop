@@ -4,6 +4,7 @@ import { useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useEffect } from "react";
+import { SIGNUP_CLOSED_MSG, SIGNUP_OPEN } from "@shared/const";
 
 type Mode = "login" | "register";
 
@@ -139,18 +140,22 @@ export default function Login() {
             </form>
 
             <div className="mt-6 pt-5 border-t border-[var(--line)] text-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode(mode === "login" ? "register" : "login");
-                  setError("");
-                }}
-                className="text-xs text-[var(--subtle)] hover:text-[var(--ink)] transition-colors"
-              >
-                {mode === "login"
-                  ? "계정이 없으신가요? 회원가입"
-                  : "이미 계정이 있으신가요? 로그인"}
-              </button>
+              {SIGNUP_OPEN ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode(mode === "login" ? "register" : "login");
+                    setError("");
+                  }}
+                  className="text-xs text-[var(--subtle)] hover:text-[var(--ink)] transition-colors"
+                >
+                  {mode === "login"
+                    ? "계정이 없으신가요? 회원가입"
+                    : "이미 계정이 있으신가요? 로그인"}
+                </button>
+              ) : (
+                <p className="text-xs text-[var(--subtle)]">{SIGNUP_CLOSED_MSG}</p>
+              )}
             </div>
           </div>
         </div>

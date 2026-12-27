@@ -1,5 +1,6 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
+import { isAdminRole } from "@shared/roles";
 import { useSearch } from "wouter";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -39,7 +40,7 @@ function QuestionTypeManager() {
       toast.success("저장되었습니다.");
       setEditing(null);
       refetch();
-    } catch { toast.error("저장 실패"); }
+    } catch (e: unknown) { toast.error(e instanceof Error ? `저장하지 못했습니다. ${e.message}` : "저장하지 못했습니다."); }
   };
 
   return (
@@ -123,12 +124,12 @@ function DimensionManager() {
       toast.success("저장되었습니다.");
       setEditing(null);
       refetch();
-    } catch { toast.error("저장 실패"); }
+    } catch (e: unknown) { toast.error(e instanceof Error ? `저장하지 못했습니다. ${e.message}` : "저장하지 못했습니다."); }
   };
 
   return (
     <div>
-      <p className="pm-label mb-5">평가 요소 관리 <span className="text-[var(--ink)] font-bold">6개</span></p>
+      <p className="pm-label mb-5">평가 요소 관리 <span className="text-[var(--ink)] font-bold">{dims ? `${dims.length}개` : ""}</span></p>
       <div className="space-y-2.5">
         {(dims ?? []).map((d) => {
           const isEditing = editing === d.id;
@@ -509,12 +510,10 @@ function UserManager() {
                     <select
                       className="border border-[var(--line)] rounded-lg text-xs px-2.5 py-1.5 bg-card focus:outline-none focus:border-[var(--pm-indigo)] cursor-pointer"
                       value={u.role ?? "user"}
-                      onChange={(e) => updateRole.mutate({ openId: u.openId, role: e.target.value as "user" | "admin" | "instructor" | "superadmin" })}
+                      onChange={(e) => updateRole.mutate({ openId: u.openId, role: e.target.value as "user" | "instructor" })}
                     >
                       <option value="user">일반 사용자</option>
                       <option value="instructor">교수자</option>
-                      <option value="admin">관리자</option>
-                      <option value="superadmin">슈퍼관리자</option>
                     </select>
                   )}
                 </td>
@@ -534,7 +533,7 @@ export default function AdminSocratic() {
   const activeTab: Tab =
     tabParam && tabParam in TAB_LABELS && (tabParam !== "users" || user?.role === "superadmin") ? (tabParam as Tab) : "question_types";
 
-  const isAdminOrAbove = user?.role === "admin" || user?.role === "superadmin";
+  const isAdminOrAbove = isAdminRole(user?.role);
   if (!isAuthenticated || !isAdminOrAbove) {
     return (
       <div className="min-h-screen bg-[var(--paper)] flex items-center justify-center">

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { COOKIE_NAME, ONE_YEAR_MS, SESSION_TTL_MS } from "../shared/const";
+import { COOKIE_NAME, ONE_YEAR_MS, SESSION_TTL_MS, SIGNUP_CLOSED_MSG, SIGNUP_OPEN } from "../shared/const";
 import {
   DOC_ANALYSIS_CHAR_LIMIT,
   computeDocumentCoverage,
@@ -2060,6 +2060,7 @@ export const appRouter = router({
         name: z.string().min(1),
       }))
       .mutation(async ({ input, ctx }) => {
+        if (!SIGNUP_OPEN) throw new TRPCError({ code: "FORBIDDEN", message: SIGNUP_CLOSED_MSG });
         const db = await getDb();
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
         const { users } = await import("../drizzle/schema");
@@ -2135,7 +2136,8 @@ export const appRouter = router({
     updateUserRole: protectedProcedure
       .input(z.object({
         openId: z.string(),
-        role: z.enum(["user", "admin", "instructor", "superadmin"]),
+        // 관리자와 슈퍼관리자는 운영자 한 명만 두므로 이 요청으로는 부여할 수 없다
+        role: z.enum(["user", "instructor"]),
       }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.user.role !== "superadmin") throw new TRPCError({ code: "FORBIDDEN", message: "권한이 없습니다" });

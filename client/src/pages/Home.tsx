@@ -1,3 +1,4 @@
+import { SIGNUP_CLOSED_MSG, SIGNUP_OPEN } from "@shared/const";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { getLoginUrl } from "@/const";
 import { useLocation } from "wouter";
@@ -53,10 +54,10 @@ export default function Home() {
                 href={getLoginUrl()}
                 className="inline-flex items-center gap-2 bg-[var(--navy)] text-white px-6 py-3.5 rounded-lg font-semibold text-sm hover:bg-[var(--navy-dark)] transition-colors"
               >
-                무료로 시작하기
+                {SIGNUP_OPEN ? "무료로 시작하기" : "로그인"}
                 <ArrowRight size={16} />
               </a>
-              <span className="text-sm text-[var(--subtle)]">신용카드 불필요</span>
+              <span className="text-sm text-[var(--subtle)]">{SIGNUP_OPEN ? "신용카드 불필요" : SIGNUP_CLOSED_MSG}</span>
             </div>
           </div>
 

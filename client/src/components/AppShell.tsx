@@ -1,3 +1,4 @@
+import { isAdminRole } from "@shared/roles";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
 import {
@@ -97,7 +98,7 @@ function buildNav(path: string, query: URLSearchParams, role: string | undefined
     },
   ];
   const settings: NavItem[] = [{ label: "AI 연결", href: "/ai-connection", icon: Cpu, active: under("/ai-connection") }];
-  if (role === "admin" || role === "superadmin") {
+  if (isAdminRole(role)) {
     const tabs: Array<[string, string]> = [
       ["question_types", "질문 유형"],
       ["dimensions", "평가 요소"],
