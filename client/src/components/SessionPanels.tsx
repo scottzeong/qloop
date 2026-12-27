@@ -65,6 +65,7 @@ export function SessionProgressPanel({
 /** 튜터가 근거로 인정한 내 말, 관련 원문, 이번 세션 기록. 채점 기준은 정답을 드러내므로 보여 주지 않는다 */
 export function SessionNotesPanel({
   sessionId,
+  isOpen,
   isMastery,
   quotes,
   questions,
@@ -73,6 +74,8 @@ export function SessionNotesPanel({
   summary,
 }: {
   sessionId: number;
+  /** Open QLoop: 함께 쓰는 인터넷 자료를 보여 준다 */
+  isOpen: boolean;
   isMastery: boolean;
   quotes: Array<{ text: string; status: "met" | "partial" }>;
   questions: number;
@@ -82,6 +85,7 @@ export function SessionNotesPanel({
 }) {
   const [showSource, setShowSource] = useState(false);
   const { data: source, isLoading } = trpc.session.unitSource.useQuery({ sessionId }, { enabled: isMastery && showSource, staleTime: Infinity });
+  const { data: web } = trpc.session.webNotes.useQuery({ sessionId }, { enabled: isMastery && isOpen });
   const stats: Array<[string, number]> = [["질문", questions], ["답변", answers]];
   if (assisted !== null) stats.push(["힌트 도움", assisted]);
 
@@ -135,6 +139,28 @@ export function SessionNotesPanel({
           ) : (
             <p className="text-xs text-[var(--subtle)]">먼저 스스로 떠올려 본 뒤 확인하면 더 오래 기억됩니다.</p>
           )}
+        </section>
+      )}
+      {isMastery && isOpen && web && (
+        <section className="border-t border-[var(--line)] pt-6">
+          <h2 className="text-base font-semibold mb-1">인터넷 자료</h2>
+          <p className="text-xs text-[var(--subtle)] mb-3">
+            {web.notes.length > 0 ? "튜터가 질문의 사례를 만들 때 참고합니다. 채점은 올린 자료를 기준으로 합니다." : "관련 자료를 찾지 못해 올린 자료만으로 학습합니다."}
+          </p>
+          <ul className="space-y-4">
+            {web.notes.map((n) => (
+              <li key={n.text} className="text-sm text-[var(--ink-soft)]">
+                <p>{n.text}</p>
+                <p className="mt-1 flex flex-wrap gap-x-3">
+                  {n.sources.map((s) => (
+                    <a key={s.url} href={s.url} target="_blank" rel="noopener noreferrer" className="text-xs font-semibold text-[var(--navy)] underline underline-offset-2 break-all">
+                      {s.title}
+                    </a>
+                  ))}
+                </p>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       <section className={isMastery || summary ? "border-t border-[var(--line)] pt-6" : ""}>

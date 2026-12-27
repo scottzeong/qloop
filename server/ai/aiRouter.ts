@@ -66,6 +66,17 @@ async function _getCachedConn(userId: number): Promise<_CachedConn> {
   }
 }
 
+/** 사용자가 기본으로 정한 AI 연결. 없거나 읽을 수 없으면 null (시스템 기본 AI 사용) */
+export async function getUserConnection(userId: number): Promise<{ provider: ProviderName; apiKey: string; model: string } | null> {
+  const conn = await _getCachedConn(userId);
+  if (!conn.providerName || !conn.apiKeyEncrypted) return null;
+  try {
+    return { provider: conn.providerName, apiKey: decryptApiKey(conn.apiKeyEncrypted), model: conn.selectedModel ?? "" };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * 사용자 AI 연결 캐시 무효화 (AI 설정 변경 시 호출)
  */

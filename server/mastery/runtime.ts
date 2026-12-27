@@ -2,7 +2,7 @@
  * 숙달 엔진을 실제 DB·AI에 연결한다 (설계서 2c). 라우터는 여기서 만든 deps로 turn.ts를 호출한다.
  */
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
-import { documentChunks, knowledgeLibrary, questionEvaluations, questionTypes, questions } from "../../drizzle/schema";
+import { documentChunks, questionEvaluations, questionTypes, questions } from "../../drizzle/schema";
 import { getDb } from "../db";
 import { aiInvoke } from "../ai/aiRouter";
 import { buildSourceBundle, mergeUnitSources, type UnitSource } from "../../shared/learningUnits";
@@ -10,7 +10,7 @@ import type { RubricLevel } from "../../shared/objectives";
 import type { JsonInvoke } from "./evaluate";
 import { reviewCellDone, type PlanMode } from "./planner";
 import { DEFAULT_MASTERY_POLICY, computeProgress, type AnswerOutcome, type Progress, type TopicStatus } from "./rules";
-import { selectReference, type ReferenceItem } from "./reference";
+import { NO_REFERENCE, loadWebNotes, selectWebReference } from "../webNotes";
 import { getUnitMastery, loadUnitObjectives, reconcileMastery, saveUnitMastery, type MasteryOwner } from "./store";
 import type { MasteryQuestionRecord, MasteryTurnDeps } from "./turn";
 import { acknowledgedQuotes, nextCell, toObjectiveViews, type ObjectiveView } from "./overview";
@@ -135,23 +135,9 @@ export type MasteryScope = {
   sessionId: number;
   owner: MasteryOwner;
   unitId: string;
-  /** 이 세션에서 공통자료를 참고하는지 (Curated/Open) */
-  useLibrary?: boolean;
+  /** 이 세션에서 인터넷 자료를 함께 쓰는지 (Open) */
+  useWeb?: boolean;
 };
-
-/** 학습자가 등록한 공통자료. 읽지 못해도 학습은 기본 자료로 계속한다 */
-async function loadLibraryItems(userId: number): Promise<ReferenceItem[]> {
-  try {
-    const db = await requireDb();
-    return await db
-      .select({ title: knowledgeLibrary.title, text: knowledgeLibrary.extractedText })
-      .from(knowledgeLibrary)
-      .where(eq(knowledgeLibrary.addedBy, userId));
-  } catch (e) {
-    console.warn("[MASTERY] 공통자료를 읽지 못해 기본 자료만 사용합니다:", e);
-    return [];
-  }
-}
 
 export function makeMasteryDeps(scope: MasteryScope): MasteryTurnDeps {
   const invoke = makeJsonInvoke(scope.userId);
@@ -184,7 +170,15 @@ export function makeMasteryDeps(scope: MasteryScope): MasteryTurnDeps {
     loadMastery: () => getUnitMastery(scope.userId, scope.owner, scope.unitId),
     saveMastery: (m) => saveUnitMastery(scope.userId, scope.owner, scope.unitId, m),
     loadSourceText: async (sources, maxChars) => buildSourceBundle(sources, await loadChunksFor(sources), maxChars).text,
-    loadReference: async (query) => (scope.useLibrary ? selectReference(await loadLibraryItems(scope.userId), query) : ""),
+    loadReference: async (query) => {
+      if (!scope.useWeb) return NO_REFERENCE;
+      try {
+        return selectWebReference((await loadWebNotes(scope.owner, scope.unitId))?.notes ?? [], query);
+      } catch (e) {
+        console.warn("[MASTERY] 인터넷 자료를 읽지 못해 올린 자료만 사용합니다:", e);
+        return NO_REFERENCE;
+      }
+    },
     listSessionQuestions: () => listSessionMasteryQuestions(scope.sessionId),
     saveQuestion: async (q) => {
       const db = await requireDb();

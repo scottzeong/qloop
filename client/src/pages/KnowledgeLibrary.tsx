@@ -13,7 +13,7 @@ import {
   Loader2, CheckCircle2, X, ChevronDown, ChevronUp,
 } from "lucide-react";
 import { toast } from "sonner";
-import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL, uploadTooLargeMessage } from "@shared/uploadLimits";
+import { MAX_UPLOAD_BYTES, UPLOAD_ACCEPT, UPLOAD_GUIDE, UPLOAD_TYPE_MESSAGE, isUploadMime, uploadTooLargeMessage } from "@shared/uploadLimits";
 
 // ─── 파일 타입 뱃지 ──────────────────────────────────────────────────────────
 function FileTypeBadge({ fileType }: { fileType?: string | null }) {
@@ -29,19 +29,12 @@ function parseTags(raw: string | null | undefined): string[] {
   return raw.split(",").map((t) => t.trim()).filter(Boolean);
 }
 
-const ALLOWED_TYPES: Record<string, string> = {
-  "application/pdf": "PDF",
-  "application/msword": "DOC",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "DOCX",
-  "application/vnd.ms-powerpoint": "PPT",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "PPTX",
-};
-const FILE_ACCEPT = ".pdf,.doc,.docx,.ppt,.pptx";
 
 // ─── 메인 페이지 ─────────────────────────────────────────────────────────────
 export default function KnowledgeLibrary() {
   const [, navigate] = useLocation();
   const { user } = useAuth();
+  const utils = trpc.useUtils();
 
   // 업로드 상태
   const [pendingFile, setPendingFile] = useState<File | null>(null);
@@ -97,10 +90,31 @@ export default function KnowledgeLibrary() {
     onError: (err) => toast.error(err.message || "삭제에 실패했습니다."),
   });
 
+  // 학습자료로 가져오기: 원본 파일을 복사하므로 공통자료는 그대로 남는다
+  const { data: groups } = trpc.group.list.useQuery();
+  const importMutation = trpc.library.addToMaterials.useMutation();
+  const analyzeMutation = trpc.document.analyze.useMutation();
+  const handleImport = async (libraryItemId: number, target: string) => {
+    const groupId = target === "single" ? undefined : Number(target);
+    try {
+      const { documentId } = await importMutation.mutateAsync({ libraryItemId, groupId });
+      if (groupId) {
+        utils.group.get.invalidate({ groupId });
+        toast.success("그룹에 추가했습니다. 그룹 화면에서 통합 분석을 실행하면 학습에 반영됩니다.");
+        navigate(`/groups/${groupId}`);
+      } else {
+        await analyzeMutation.mutateAsync({ documentId });
+        navigate(`/documents/${documentId}`);
+      }
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "가져오지 못했습니다.");
+    }
+  };
+
   // 파일 선택 처리
   const handleFileSelect = useCallback((file: File) => {
-    if (!ALLOWED_TYPES[file.type]) {
-      toast.error("PDF, DOC, DOCX, PPT, PPTX 파일만 지원합니다.");
+    if (!isUploadMime(file.type)) {
+      toast.error(UPLOAD_TYPE_MESSAGE);
       return;
     }
     if (file.size > MAX_UPLOAD_BYTES) {
@@ -168,7 +182,7 @@ export default function KnowledgeLibrary() {
         <header className="mb-8">
           <h1 className="q-page-title">라이브러리</h1>
           <p className="text-sm text-[var(--ink-soft)] mt-2 max-w-2xl leading-relaxed">
-            여러 학습에 두루 활용하고 싶은 공통자료를 등록하는 곳입니다. 학습을 시작할 때 Curated QLoop나 Open QLoop를 고르면, 튜터가 지금 다루는 내용과 관련된 부분만 찾아 질문의 사례와 역질문 답변에 활용합니다. 학습목표와 채점 기준은 학습자료만으로 정합니다.
+            여러 학습에 두루 쓰는 공통자료를 보관하는 곳입니다. 필요할 때 개별 학습자료로 가져오거나 학습그룹에 넣으면, 원문 전체를 바탕으로 학습목표와 질문을 만듭니다.
           </p>
         </header>
 
@@ -194,15 +208,15 @@ export default function KnowledgeLibrary() {
                 </div>
                 <p className="text-sm font-semibold text-[var(--ink)] mb-1">파일을 드래그하거나 클릭하여 업로드</p>
                 <div className="flex justify-center gap-2 flex-wrap mt-2">
-                  {["PDF", "DOC", "DOCX", "PPT", "PPTX"].map((t) => (
+                  {["PDF", "DOCX"].map((t) => (
                     <span key={t} className="text-micro font-semibold tracking-wider border border-[var(--line-strong)] bg-[var(--surface)] rounded px-1.5 py-[1px] text-[var(--subtle)]">{t}</span>
                   ))}
                 </div>
-                <p className="text-xs text-muted-foreground mt-2">최대 {MAX_UPLOAD_LABEL}</p>
+                <p className="text-xs text-muted-foreground mt-2">{UPLOAD_GUIDE}</p>
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept={FILE_ACCEPT}
+                  accept={UPLOAD_ACCEPT}
                   className="hidden"
                   onChange={(e) => { const f = e.target.files?.[0]; if (f) handleFileSelect(f); }}
                 />
@@ -372,6 +386,19 @@ export default function KnowledgeLibrary() {
                           </div>
                         </div>
                         <div className="flex items-center gap-1 flex-shrink-0">
+                          {(item.fileType === "pdf" || item.fileType === "docx") && (
+                            <select
+                              aria-label={`${item.title} 학습자료로 가져오기`}
+                              className="h-9 px-2 rounded-lg border border-[var(--line-strong)] bg-[var(--surface)] text-xs font-semibold text-[var(--ink-soft)] disabled:opacity-50"
+                              value=""
+                              disabled={importMutation.isPending}
+                              onChange={(e) => handleImport(item.id, e.target.value)}
+                            >
+                              <option value="" disabled>{importMutation.isPending && importMutation.variables?.libraryItemId === item.id ? "가져오는 중..." : "학습에 사용"}</option>
+                              <option value="single">개별 자료로 학습 (Core·Open)</option>
+                              {(groups ?? []).map((g) => <option key={g.id} value={g.id}>그룹에 추가: {g.name}</option>)}
+                            </select>
+                          )}
                           {(item as any).extractedText && (
                             <button
                               onClick={() => toggleExpand(item.id)}
@@ -400,7 +427,7 @@ export default function KnowledgeLibrary() {
                       {/* 미리보기 펼침 영역 */}
                       {expandedIds.has(item.id) && (item as any).extractedText && (
                         <div className="mt-3 ml-12 p-3 bg-[var(--paper)] rounded-lg text-xs text-muted-foreground leading-relaxed border border-border/50">
-                          <div className="font-semibold text-foreground mb-1.5 text-micro">추출 텍스트 미리보기</div>
+                          <div className="font-semibold text-foreground mb-1.5 text-micro">원문 미리보기</div>
                           {((item as any).extractedText as string).slice(0, 500)}
                           {((item as any).extractedText as string).length > 500 && (
                             <span className="text-muted-foreground/60"> ...이하 {((item as any).extractedText as string).length - 500}자 생략</span>

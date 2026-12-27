@@ -71,7 +71,7 @@ export type QuestionContext = {
   /** 대상 체크포인트 (숨김) */
   checkpoints: { id: string; text: string }[];
   sourceText: string;
-  /** 학습자의 공통자료 중 관련 부분 (사례·연결용. 채점 기준은 언제나 sourceText) */
+  /** 이 단원과 관련된 인터넷 자료, [W1] 표지 포함 (사례·연결용. 채점 기준은 언제나 sourceText) */
   referenceText?: string;
   languageName: string;
   /** 학습자 수준 문체 지침 (student/college/general) */
@@ -132,7 +132,7 @@ Rules:
 ${diagnostic ? "- Keep it broad and inviting: name the unit's topic, but do not ask about one specific term, definition or detail." : "- Be concrete: mention the specific concept, term or situation. No vague, generic questions."}
 - Exactly ONE question (a single question mark), at most 3 short sentences (a one-sentence scenario + the question is ideal). Write it in ${ctx.languageName}, speaking directly to the learner in a warm, natural spoken register (in Korean: 해요체 throughout — never 반말 pronouns like "너", "네가", "너의": drop the pronoun or say "스스로"; never "귀하", "학습자", or meta-phrases like "묻고 싶습니다").
 - Base facts on the SOURCE TEXT.${ctx.referenceText ? `
-- SUPPLEMENTARY MATERIAL is background the learner has chosen to study alongside. If a passage there offers a fitting concrete case or a connection to the idea being asked about, you may build the scenario on it; otherwise ignore it. It never changes WHAT you ask (the PRIMARY checkpoint), the question must be answerable without having read it (state any fact the learner needs inside the scenario), and where it conflicts with the SOURCE TEXT the SOURCE TEXT wins.` : ""}
+- SUPPLEMENTARY MATERIAL is background found on the internet for this unit, in passages labelled [W1], [W2] ... The learner chose to study this unit together with real-world material, so ${ctx.level === "L1" ? "if a passage gives a simple, familiar case for the PRIMARY checkpoint, use it as the scenario" : "build the scenario on a real case, figure or finding from ONE of these passages whenever any of them can serve the PRIMARY checkpoint, instead of inventing an everyday scene; ignore them only if none fits, and prefer a passage not yet used in the questions already asked"}. Keep facts and figures exactly as the passage states them. It never changes WHAT you ask (the PRIMARY checkpoint), the question must be answerable without having read it (state any fact the learner needs inside the scenario), and where it conflicts with the SOURCE TEXT the SOURCE TEXT wins. Never write the labels in the question; instead add "usedReferences":[string] to the JSON with the labels of the passages the question actually draws on ([] if none).` : ""}
 - Do not repeat a question that was already asked.${koreanStyleFor(ctx.languageName)}${ctx.learnerLevelInstruction ?? ""}
 ${hint ? `
 The learner has been struggling with this point, so as the tutor you have decided to give a hint together with the question.
@@ -184,7 +184,7 @@ export function parseGeneratedQuestion(
   raw: unknown,
   planTargets: string[],
   opts?: { level?: RubricLevel; hintLevel?: number; korean?: boolean }
-): { ok: boolean; question: string; hint: string | null; targetCheckpointIds: string[]; issues: string[] } {
+): { ok: boolean; question: string; hint: string | null; targetCheckpointIds: string[]; usedReferences: string[]; issues: string[] } {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const issues: string[] = [];
   let question = typeof r.question === "string" ? r.question.trim() : "";
@@ -214,7 +214,8 @@ export function parseGeneratedQuestion(
   const ids = Array.isArray(r.targetCheckpointIds)
     ? (r.targetCheckpointIds as unknown[]).map((x) => String(x).trim()).filter((x) => allowed.has(x))
     : [];
-  return { ok: issues.length === 0, question, hint, targetCheckpointIds: ids.length > 0 ? Array.from(new Set(ids)) : planTargets, issues };
+  const usedReferences = Array.isArray(r.usedReferences) ? r.usedReferences.map(String) : [];
+  return { ok: issues.length === 0, question, hint, targetCheckpointIds: ids.length > 0 ? Array.from(new Set(ids)) : planTargets, usedReferences, issues };
 }
 
 /** 생성에 실패했을 때 쓰는 수준별 기본 질문 */
@@ -252,14 +253,14 @@ export async function generateQuestion(
   invoke: JsonInvoke,
   ctx: QuestionContext,
   opts: { deadline?: number; now?: () => number } = {}
-): Promise<{ question: string; hint: string | null; targetCheckpointIds: string[]; source: "ai" | "fallback"; issues: string[]; calls: number }> {
+): Promise<{ question: string; hint: string | null; targetCheckpointIds: string[]; usedReferences: string[]; source: "ai" | "fallback"; issues: string[]; calls: number }> {
   const now = opts.now ?? Date.now;
   const planTargets = ctx.checkpoints.map((c) => c.id);
   let feedback: string[] | undefined;
   let calls = 0;
   const allIssues: string[] = [];
   // 묶인 질문·문체만 문제였던 후보 (끝까지 실패하면 기본 질문 대신 이것을 살려 쓴다; 묶인 질문은 첫 질문까지만)
-  let salvage: { question: string; hint: string | null; targetCheckpointIds: string[]; score: number } | null = null;
+  let salvage: { question: string; hint: string | null; targetCheckpointIds: string[]; usedReferences: string[]; score: number } | null = null;
   const korean = koreanStyleFor(ctx.languageName) !== "";
   for (let attempt = 0; attempt < 3; attempt++) {
     if (attempt > 0 && opts.deadline !== undefined && now() >= opts.deadline) break;
@@ -267,21 +268,21 @@ export async function generateQuestion(
     calls++;
     try {
       const parsed = parseGeneratedQuestion(await invoke(system, user), planTargets, { level: ctx.level, hintLevel: ctx.hintLevel, korean });
-      if (parsed.ok) return { question: parsed.question, hint: parsed.hint, targetCheckpointIds: parsed.targetCheckpointIds, source: "ai", issues: allIssues, calls };
+      if (parsed.ok) return { question: parsed.question, hint: parsed.hint, targetCheckpointIds: parsed.targetCheckpointIds, usedReferences: parsed.usedReferences, source: "ai", issues: allIssues, calls };
       feedback = parsed.issues;
       allIssues.push(...parsed.issues);
       if (parsed.issues.every((i) => i.startsWith(MULTI_ISSUE) || i.startsWith(STYLE_ISSUE))) {
         const q = parsed.issues.some((i) => i.startsWith(MULTI_ISSUE)) ? firstQuestionOnly(parsed.question) : parsed.question;
         // 여러 후보 중 문제가 가장 적고 짧은 것을 남긴다
         const score = parsed.issues.join(";").split(";").length * 100 + (q?.length ?? 0);
-        if (q && (!salvage || score < salvage.score)) salvage = { question: q, hint: parsed.hint, targetCheckpointIds: parsed.targetCheckpointIds, score };
+        if (q && (!salvage || score < salvage.score)) salvage = { question: q, hint: parsed.hint, targetCheckpointIds: parsed.targetCheckpointIds, usedReferences: parsed.usedReferences, score };
       }
     } catch (e) {
       allIssues.push(`질문 생성 호출 실패: ${e instanceof Error ? e.message : String(e)}`);
       feedback = undefined;
     }
   }
-  if (salvage) return { question: salvage.question, hint: salvage.hint, targetCheckpointIds: salvage.targetCheckpointIds, source: "ai", issues: allIssues, calls };
+  if (salvage) return { question: salvage.question, hint: salvage.hint, targetCheckpointIds: salvage.targetCheckpointIds, usedReferences: salvage.usedReferences, source: "ai", issues: allIssues, calls };
   // 기본 질문에는 힌트를 붙이지 않는다 (튜터가 쓴 힌트가 없으면 힌트 없이 물은 것으로 기록)
-  return { question: fallbackQuestion(ctx), hint: null, targetCheckpointIds: planTargets, source: "fallback", issues: allIssues, calls };
+  return { question: fallbackQuestion(ctx), hint: null, targetCheckpointIds: planTargets, usedReferences: [], source: "fallback", issues: allIssues, calls };
 }

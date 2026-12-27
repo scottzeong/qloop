@@ -1,3 +1,4 @@
+import { QLOOP_MODELS, qloopModelOf } from "@shared/qloopModel";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
 import { useLocation, useParams, useSearch } from "wouter";
@@ -183,6 +184,7 @@ export default function LearningSession() {
     { sessionId },
     { enabled: isAuthenticated && !!sessionId && isMasterySession }
   );
+  const utils = trpc.useUtils();
   const prepareMastery = trpc.session.prepareMastery.useMutation();
   const isPreparing =
     isMasterySession && session?.status === "active" && (session?.totalQuestions ?? 0) === 0 && !!messages && messages.length === 0;
@@ -293,8 +295,7 @@ export default function LearningSession() {
 
   useEffect(() => {
     if (!session) return;
-    const openQloopMode = (session as any).openQloopMode;
-    setCurrentModel(openQloopMode === 1 ? "open" : openQloopMode === 2 ? "curated" : "core");
+    setCurrentModel(qloopModelOf(session));
   }, [session]);
 
   useEffect(() => {
@@ -472,6 +473,7 @@ export default function LearningSession() {
   const notesPanel = session ? (
     <SessionNotesPanel
       sessionId={sessionId}
+      isOpen={currentModel === "open" && !isPreparing}
       isMastery={isMasterySession}
       quotes={masteryInfo?.quotes ?? []}
       questions={session.totalQuestions ?? 0}
@@ -519,35 +521,44 @@ export default function LearningSession() {
               </span>
             )}
             {/* QLoop 모델 선택 */}
-            {!isCompleted && (
+            {!isCompleted && currentModel === "curated" && (
+              <span className="hidden sm:inline-flex items-center h-10 px-3 text-label font-semibold whitespace-nowrap text-[var(--ink-soft)]" title={QLOOP_MODELS.curated.description}>
+                {QLOOP_MODELS.curated.label}
+              </span>
+            )}
+            {!isCompleted && currentModel !== "curated" && (
               <div className="relative">
                 <button
+                  disabled={updateModel.isPending || sending || isPreparing}
                   onClick={() => setShowModelPicker(!showModelPicker)}
                   className="flex items-center gap-1.5 h-10 px-4 text-label font-semibold whitespace-nowrap rounded-[10px] border border-[var(--line-strong)] bg-[var(--surface)] text-[var(--ink-soft)] hover:border-[var(--faint)] transition-colors"
                 >
                   <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: modelConfig[currentModel].color }} />
-                  <span className="hidden sm:inline">{modelConfig[currentModel].label}</span>
+                  <span className="hidden sm:inline">{updateModel.isPending ? "바꾸는 중..." : modelConfig[currentModel].label}</span>
                   <ChevronDown size={11} className="opacity-50" />
                 </button>
                 {showModelPicker && (
                   <div className="absolute right-0 top-full mt-1.5 w-56 bg-card rounded-xl border border-[var(--line)] shadow-lg z-50 overflow-hidden">
-                    {(["core", "curated", "open"] as const).map((model) => {
-                      const descs: Record<string, string> = {
-                        core: "학습자료만 참조",
-                        curated: "자료 + 공통자료 중 관련 부분",
-                        open: "자료 + Library + 인터넷",
-                      };
+                    {(["core", "open"] as const).map((model) => {
                       return (
                         <button
                           key={model}
                           onClick={async () => {
-                            setCurrentModel(model);
                             setShowModelPicker(false);
+                            if (model === currentModel) return;
+                            const wait = model === "open" ? toast.loading("이 단원과 관련된 인터넷 자료를 찾고 있습니다. 30초쯤 걸립니다.") : undefined;
                             try {
-                              await updateModel.mutateAsync({ sessionId, qloopModel: model });
-                              toast.success(`${modelConfig[model].label}로 변경되었습니다.`, { duration: 3000 });
+                              const r = await updateModel.mutateAsync({ sessionId, qloopModel: model });
+                              setCurrentModel(model);
+                              if (model === "open" && r.webNotes === 0) toast.info("관련 인터넷 자료를 찾지 못했습니다. 올린 자료로 학습을 이어 갑니다.");
+                              else toast.success(`${modelConfig[model].label}로 바꾸었습니다. 다음 질문부터 적용됩니다.`, { duration: 3000 });
                               refetchSession();
-                            } catch { toast.error("모델 변경 실패"); }
+                              utils.session.webNotes.invalidate({ sessionId });
+                            } catch (e: unknown) {
+                              toast.error(e instanceof Error ? e.message : "학습 방식을 바꾸지 못했습니다.");
+                            } finally {
+                              if (wait !== undefined) toast.dismiss(wait);
+                            }
                           }}
                           className={`w-full px-4 py-2.5 text-left hover:bg-[var(--wash-2)] transition-colors border-b border-[var(--wash)] last:border-b-0 ${currentModel === model ? "bg-[var(--wash)]" : ""}`}
                         >
@@ -555,7 +566,7 @@ export default function LearningSession() {
                             <span className="w-1.5 h-1.5 rounded-full flex-shrink-0" style={{ backgroundColor: modelConfig[model].color }} />
                             <div>
                               <div className="text-xs font-semibold">{modelConfig[model].label}</div>
-                              <div className="text-micro text-[var(--faint)] mt-0.5">{descs[model]}</div>
+                              <div className="text-micro text-[var(--faint)] mt-0.5">{QLOOP_MODELS[model].description}</div>
                             </div>
                             {currentModel === model && <span className="ml-auto text-micro font-medium text-[var(--navy)]">현재</span>}
                           </div>
@@ -656,6 +667,7 @@ export default function LearningSession() {
                 <h2 className="text-lg font-semibold text-[var(--ink)]">이 단원의 학습 기준을 준비하고 있어요</h2>
                 <p className="text-xs text-[var(--subtle)] leading-relaxed">
                   자료를 바탕으로 학습목표와 평가 기준(기초 이해·심화 추론·응용)을 만들고 점검합니다.
+                  {currentModel === "open" && " 이어서 관련 인터넷 자료도 찾습니다."}
                   <br />
                   보통 30초~1분 걸리며, 단원마다 처음 한 번만 기다리면 됩니다.
                 </p>

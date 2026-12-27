@@ -91,7 +91,7 @@ export default function Home() {
             </div>
             <ol className="grid sm:grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--line)] border border-[var(--line)] rounded-2xl overflow-hidden">
               {[
-                { icon: <Upload size={18} />, title: "자료 업로드", desc: "PDF, Word, PPT 등 학습 자료를 드래그 앤 드롭으로 업로드합니다." },
+                { icon: <Upload size={18} />, title: "자료 업로드", desc: "A4 8장 정도의 PDF·DOCX 학습 자료를 드래그 앤 드롭으로 업로드합니다." },
                 { icon: <Layers size={18} />, title: "구조 탐색", desc: "AI가 분석한 계층적 목차를 확인하고 시작 토픽을 선택합니다." },
                 { icon: <MessageSquare size={18} />, title: "문답 학습", desc: "AI의 질문에 답하며 토픽을 완전히 이해해 나갑니다." },
                 { icon: <BarChart2 size={18} />, title: "진도 리포트", desc: "학습 완료 후 요약과 진도 리포트를 확인합니다." },

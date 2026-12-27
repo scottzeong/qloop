@@ -4,6 +4,7 @@
  * 결과는 documents.contextaAnalysis (JSON)에 저장
  */
 
+import { readPdf } from "../documentText";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { router, protectedProcedure } from "../_core/trpc";
@@ -299,24 +300,7 @@ async function extractDocumentText(doc: {
   const buffer = Buffer.from(arrayBuffer);
 
   if (doc.fileType === "pdf") {
-    const text = await new Promise<string | null>((resolve) => {
-      import("pdf2json").then(({ default: PDFParser }) => {
-        const parser = new PDFParser(null, true);
-        parser.on("pdfParser_dataReady", (pdfData: unknown) => {
-          try {
-            const pages = (pdfData as { Pages?: Array<{ Texts?: Array<{ R?: Array<{ T?: string }> }> }> }).Pages || [];
-            const extracted = pages.map(page =>
-              (page.Texts || []).map(t =>
-                (t.R || []).map(r => decodeURIComponent(r.T || "")).join("")
-              ).join(" ")
-            ).join("\n");
-            resolve(extracted.trim() || null);
-          } catch { resolve(null); }
-        });
-        parser.on("pdfParser_dataError", () => resolve(null));
-        parser.parseBuffer(buffer);
-      });
-    });
+    const text = (await readPdf(buffer))?.text;
     if (!text || text.length < 50) throw new Error("PDF에서 텍스트를 추출할 수 없습니다.");
     return text;
   }

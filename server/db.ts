@@ -10,6 +10,7 @@ import {
   learningObjectives,
   learningObjectiveJobs,
   learnerMasteryStates,
+  unitWebNotes,
   learningSessions,
   questions,
   sessionMessages,
@@ -112,6 +113,16 @@ export async function runStartupMigrations() {
       \`updatedAt\` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
       PRIMARY KEY (\`id\`),
       UNIQUE KEY \`learnerMasteryStates_unit_uq\` (\`userId\`, \`ownerType\`, \`ownerId\`, \`unitId\`)
+    )`,
+    `CREATE TABLE IF NOT EXISTS \`unitWebNotes\` (
+      \`id\` int NOT NULL AUTO_INCREMENT,
+      \`ownerType\` varchar(16) NOT NULL,
+      \`ownerId\` int NOT NULL,
+      \`unitId\` varchar(191) NOT NULL,
+      \`notesJson\` json NOT NULL,
+      \`searchedAt\` bigint NOT NULL,
+      PRIMARY KEY (\`id\`),
+      UNIQUE KEY \`unitWebNotes_unit_uq\` (\`ownerType\`, \`ownerId\`, \`unitId\`)
     )`,
   ];
   for (const query of creates) {
@@ -397,6 +408,7 @@ export async function deleteGroupAnalysisArtifacts(groupId: number) {
     await db.delete(learningObjectives).where(and(eq(learningObjectives.ownerType, "group"), eq(learningObjectives.ownerId, groupId)));
     await db.delete(learningObjectiveJobs).where(and(eq(learningObjectiveJobs.ownerType, "group"), eq(learningObjectiveJobs.ownerId, groupId)));
     await db.delete(learnerMasteryStates).where(and(eq(learnerMasteryStates.ownerType, "group"), eq(learnerMasteryStates.ownerId, groupId)));
+    await db.delete(unitWebNotes).where(and(eq(unitWebNotes.ownerType, "group"), eq(unitWebNotes.ownerId, groupId)));
   } catch (e) {
     console.warn("[DB] 그룹 분석 작업/학습목표 삭제 실패(무시):", e);
   }
@@ -418,6 +430,7 @@ export async function deleteAnalysisArtifacts(documentIds: number[]) {
     await db
       .delete(learnerMasteryStates)
       .where(and(eq(learnerMasteryStates.ownerType, "document"), inArray(learnerMasteryStates.ownerId, documentIds)));
+    await db.delete(unitWebNotes).where(and(eq(unitWebNotes.ownerType, "document"), inArray(unitWebNotes.ownerId, documentIds)));
   } catch (e) {
     console.warn("[DB] 분석 청크/작업 삭제 실패(무시):", e);
   }

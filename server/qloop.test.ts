@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { appRouter } from "./routers";
+import { makePdf } from "./testPdf";
 import type { TrpcContext } from "./_core/context";
 
 // ─── Mock DB helpers ──────────────────────────────────────────────────────────
@@ -298,7 +299,7 @@ describe("document", () => {
     const caller = appRouter.createCaller(ctx);
     const result = await caller.document.upload({
       fileName: "test.pdf",
-      fileData: Buffer.from("%PDF-1.4 fake pdf content").toString("base64"),
+      fileData: makePdf(2).toString("base64"),
       fileSize: 1024,
       mimeType: "application/pdf",
     });

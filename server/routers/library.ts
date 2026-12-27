@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { router, protectedProcedure } from "../_core/trpc";
 import { TRPCError } from "@trpc/server";
-import { getDb } from "../db";
+import { createDocument, getDb, getDocumentGroupById } from "../db";
 import { isAdminRole } from "../../shared/roles";
 import {
   knowledgeLibrary,
@@ -9,90 +9,11 @@ import {
 } from "../../drizzle/schema";
 import { eq, and, desc, like, or, inArray } from "drizzle-orm";
 import { storagePut, storageGetSignedUrl, storageDelete } from "../storage";
-import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL } from "../../shared/uploadLimits";
-import { invokeLLM, type Message } from "../_core/llm";
-import { aiInvoke } from "../ai/aiRouter";
+import { DOCX_MIME, UPLOAD_FILE_TYPE, UPLOAD_TYPE_MESSAGE, isUploadMime } from "../../shared/uploadLimits";
+import { checkUpload } from "../documentText";
 
-// ─── 허용 MIME 타입 ────────────────────────────────────────────────────────────
-
-const ALLOWED_MIME_TYPES = [
-  "application/pdf",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.ms-powerpoint",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-] as const;
-
-type AllowedMime = typeof ALLOWED_MIME_TYPES[number];
-
-const MIME_TO_FILE_TYPE: Record<AllowedMime, "pdf" | "doc" | "docx" | "ppt" | "pptx"> = {
-  "application/pdf": "pdf",
-  "application/msword": "doc",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
-  "application/vnd.ms-powerpoint": "ppt",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
-};
-
-// ─── 텍스트 추출 헬퍼 ─────────────────────────────────────────────────────────
-
-async function extractTextFromFile(fileUrl: string, mimeType: string): Promise<string | null> {
-  try {
-    const res = await fetch(fileUrl);
-    if (!res.ok) return null;
-    const buffer = Buffer.from(await res.arrayBuffer());
-    if (mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document") {
-      const mammoth = (await import("mammoth")).default;
-      const result = await mammoth.extractRawText({ buffer });
-      return result.value || null;
-    } else if (mimeType === "application/msword") {
-      const WordExtractor = (await import("word-extractor")).default;
-      const extractor = new WordExtractor();
-      const doc = await extractor.extract(buffer);
-      return doc.getBody() || null;
-    } else if (mimeType !== "application/pdf") {
-      // PPT / PPTX → officeparser
-      const { parseOffice } = await import("officeparser");
-      const ast = await parseOffice(buffer);
-      return ast.toText() || null;
-    }
-    // PDF: LLM이 직접 처리하므로 null 반환
-    return null;
-  } catch { return null; }
-}
-
-// ─── AI 문서 요약 추출 (Library 컨텍스트용, 간략 버전) ────────────────────────
-
-async function extractLibraryContext(fileUrl: string, docTitle: string, mimeType: string, userId: number | null = null): Promise<string> {
-  const isPdf = mimeType === "application/pdf";
-  let userContent: Message["content"];
-
-  if (isPdf) {
-    userContent = [
-      { type: "file_url" as const, file_url: { url: fileUrl, mime_type: "application/pdf" } },
-      { type: "text" as const, text: `Please extract the key concepts, main topics, and important facts from this document titled "${docTitle}". Provide a comprehensive summary that can be used as context for generating learning questions. Include: main themes, key terms, important facts, and core arguments. Be thorough but concise.` },
-    ];
-  } else {
-    const extractedText = await extractTextFromFile(fileUrl, mimeType);
-    if (!extractedText || extractedText.trim().length < 50) {
-      return `[Document: ${docTitle}] (텍스트 추출 실패)`;
-    }
-    const truncated = extractedText.length > 30000 ? extractedText.slice(0, 30000) + "\n...[truncated]" : extractedText;
-    userContent = `Please extract the key concepts, main topics, and important facts from this document titled "${docTitle}".\n\nDocument content:\n${truncated}\n\nProvide a comprehensive summary for learning context.`;
-  }
-
-  const response = await aiInvoke(userId, {
-    messages: [
-      {
-        role: "system",
-        content: "You are an expert educational content analyzer. Extract key concepts and important information from documents to create learning context summaries. Be comprehensive and use the same language as the document.",
-      },
-      { role: "user" as const, content: userContent },
-    ] satisfies Message[],
-  });
-
-  const raw = response.choices?.[0]?.message?.content;
-  return (typeof raw === "string" ? raw : null) ?? `[Document: ${docTitle}]`;
-}
+/** 원문 앞부분만 저장한다 (목록에서 내용을 확인하는 용도) */
+const PREVIEW_CHARS = 2000;
 
 // ─── Knowledge Library Router ─────────────────────────────────────────────────
 
@@ -212,36 +133,20 @@ export const libraryRouter = router({
       })
     )
     .mutation(async ({ ctx, input }) => {
-      // 모든 학습자가 본인 Library에 등록 가능 (본인 자료는 항상 비공개로 저장)
-      if (!ALLOWED_MIME_TYPES.includes(input.mimeType as AllowedMime)) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "지원하지 않는 파일 형식입니다. PDF, DOC, DOCX, PPT, PPTX만 가능합니다." });
-      }
-      // 운영(Vercel) 요청 본문 한도 안에서 base64 전송이 가능하도록 원본 3MB로 제한
-      if (input.fileSize > MAX_UPLOAD_BYTES) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: `파일 크기가 ${MAX_UPLOAD_LABEL}를 초과합니다.` });
-      }
-
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB 연결 실패" });
-
-      // 1. S3 업로드
+      if (!isUploadMime(input.mimeType)) throw new TRPCError({ code: "BAD_REQUEST", message: UPLOAD_TYPE_MESSAGE });
       const buffer = Buffer.from(input.fileData, "base64");
+      const { text } = await checkUpload(buffer, input.mimeType);
+
       const safeFileName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const prefix = input.isPublic ? "library/public" : `library/user/${ctx.user.id}`;
-      const key = `${prefix}/${Date.now()}-${safeFileName}`;
-      const { url } = await storagePut(key, buffer, input.mimeType);
-
-      const fileType = MIME_TO_FILE_TYPE[input.mimeType as AllowedMime] ?? "pdf";
-      const titleWithoutExt = input.title || input.fileName.replace(/\.(pdf|doc|docx|ppt|pptx)$/i, "");
-
-      // 2. 텍스트/컨텍스트 추출 (AI 활용)
-      let extractedText: string | null = null;
-      try {
-        const signedUrl = await storageGetSignedUrl(key);
-        extractedText = await extractLibraryContext(signedUrl, titleWithoutExt, input.mimeType, ctx.user.id);
-      } catch (_) {
-        // 추출 실패 시 null로 저장 (업로드는 계속 진행)
-      }
+      // 전체 공개는 관리자만 할 수 있다
+      const isPublic = input.isPublic && isAdminRole(ctx.user.role);
+      const prefix = isPublic ? "library/public" : `library/user/${ctx.user.id}`;
+      const { key, url } = await storagePut(`${prefix}/${Date.now()}-${safeFileName}`, buffer, input.mimeType);
+      const fileType = UPLOAD_FILE_TYPE[input.mimeType];
+      const titleWithoutExt = input.title || input.fileName.replace(/\.(pdf|docx)$/i, "");
+      const extractedText = text.slice(0, PREVIEW_CHARS);
 
       // 3. knowledgeLibrary 레코드 직접 생성 (documents 테이블 불필요)
       const [result] = await db.insert(knowledgeLibrary).values({
@@ -255,7 +160,7 @@ export const libraryRouter = router({
         title: titleWithoutExt,
         description: input.description ?? null,
         tags: input.tags ?? null,
-        isPublic: input.isPublic ? 1 : 0,
+        isPublic: isPublic ? 1 : 0,
       });
 
       return {
@@ -263,48 +168,6 @@ export const libraryRouter = router({
         libraryItemId: (result as any).insertId,
         hasContext: !!extractedText,
       };
-    }),
-
-  // 기존 uploadAndRegister 호환 유지 (관리자 전용, 공개 등록)
-  uploadAndRegister: protectedProcedure
-    .input(
-      z.object({
-        fileName: z.string(),
-        fileData: z.string(),
-        fileSize: z.number(),
-        mimeType: z.string(),
-        description: z.string().optional(),
-        tags: z.string().optional(),
-        isPublic: z.boolean().default(true),
-      })
-    )
-    .mutation(async ({ ctx, input }) => {
-      if (!isAdminRole(ctx.user.role)) {
-        throw new TRPCError({ code: "FORBIDDEN", message: "관리자만 Library에 업로드할 수 있습니다." });
-      }
-      if (!ALLOWED_MIME_TYPES.includes(input.mimeType as AllowedMime)) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "지원하지 않는 파일 형식입니다." });
-      }
-      const db = await getDb();
-      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB 연결 실패" });
-      const buffer = Buffer.from(input.fileData, "base64");
-      const safeFileName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const key = `library/public/${Date.now()}-${safeFileName}`;
-      const { url } = await storagePut(key, buffer, input.mimeType);
-      const fileType = MIME_TO_FILE_TYPE[input.mimeType as AllowedMime] ?? "pdf";
-      const titleWithoutExt = input.fileName.replace(/\.(pdf|doc|docx|ppt|pptx)$/i, "");
-      let extractedText: string | null = null;
-      try {
-        const signedUrl = await storageGetSignedUrl(key);
-        extractedText = await extractLibraryContext(signedUrl, titleWithoutExt, input.mimeType, ctx.user.id);
-      } catch (_) {}
-      const [result] = await db.insert(knowledgeLibrary).values({
-        storageKey: key, storageUrl: url, fileType, fileSize: input.fileSize,
-        extractedText, documentId: null, addedBy: ctx.user.id,
-        title: titleWithoutExt, description: input.description ?? null,
-        tags: input.tags ?? null, isPublic: input.isPublic ? 1 : 0,
-      });
-      return { success: true, libraryItemId: (result as any).insertId, hasContext: !!extractedText };
     }),
 
   // 관리자: Library에 기존 문서 추가 (구형 방식, 호환성 유지)
@@ -394,6 +257,7 @@ export const libraryRouter = router({
         fileSize: knowledgeLibrary.fileSize,
         createdAt: knowledgeLibrary.createdAt,
         isPublic: knowledgeLibrary.isPublic,
+        extractedText: knowledgeLibrary.extractedText,
       })
       .from(knowledgeLibrary)
       .where(eq(knowledgeLibrary.addedBy, ctx.user.id))
@@ -402,37 +266,42 @@ export const libraryRouter = router({
     return { items };
   }),
 
-  // Library 자료 컨텍스트 조회 (학습 세션에서 AI 프롬프트 구성용)
-  getLibraryContexts: protectedProcedure
-    .input(z.object({ libraryItemIds: z.array(z.number()) }))
-    .query(async ({ ctx, input }) => {
-      if (input.libraryItemIds.length === 0) return { contexts: [] };
+  // 내 공통자료의 원본 파일을 학습자료로 가져온다 (개별 학습 또는 학습그룹에 추가). 구조 분석은 화면이 이어서 요청한다
+  addToMaterials: protectedProcedure
+    .input(z.object({ libraryItemId: z.number(), groupId: z.number().optional() }))
+    .mutation(async ({ ctx, input }) => {
       const db = await getDb();
       if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB 연결 실패" });
-
-      const items = await db
-        .select({
-          id: knowledgeLibrary.id,
-          title: knowledgeLibrary.title,
-          extractedText: knowledgeLibrary.extractedText,
-          isPublic: knowledgeLibrary.isPublic,
-          addedBy: knowledgeLibrary.addedBy,
-        })
+      const [item] = await db
+        .select()
         .from(knowledgeLibrary)
-        .where(inArray(knowledgeLibrary.id, input.libraryItemIds));
-
-      // 접근 권한 확인: 공개이거나 본인 업로드만 허용
-      const accessible = items.filter(
-        item => item.isPublic === 1 || item.addedBy === ctx.user.id
-      );
-
-      return {
-        contexts: accessible.map(item => ({
-          id: item.id,
-          title: item.title,
-          text: item.extractedText ?? "",
-        })),
-      };
+        .where(and(eq(knowledgeLibrary.id, input.libraryItemId), eq(knowledgeLibrary.addedBy, ctx.user.id)))
+        .limit(1);
+      if (!item?.storageUrl) throw new TRPCError({ code: "NOT_FOUND", message: "원본 파일이 있는 공통자료를 찾을 수 없습니다." });
+      if (input.groupId) {
+        const group = await getDocumentGroupById(input.groupId);
+        if (!group || group.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "그룹을 찾을 수 없습니다." });
+      }
+      const mimeType = item.fileType === "pdf" ? "application/pdf" : item.fileType === "docx" ? DOCX_MIME : "";
+      const res = await fetch(await storageGetSignedUrl(item.storageUrl.replace(/^\/r2-storage\//, "")));
+      if (!res.ok) throw new TRPCError({ code: "NOT_FOUND", message: "원본 파일을 불러오지 못했습니다. 파일을 다시 등록해 주세요." });
+      const buffer = Buffer.from(await res.arrayBuffer());
+      const { pages } = await checkUpload(buffer, mimeType);
+      // 한쪽을 지워도 다른 쪽이 남도록 파일을 따로 저장한다
+      const { key, url } = await storagePut(`documents/${ctx.user.id}/${Date.now()}-library.${item.fileType}`, buffer, mimeType);
+      const documentId = await createDocument({
+        userId: ctx.user.id,
+        groupId: input.groupId ?? null,
+        title: item.title,
+        fileType: item.fileType === "docx" ? "docx" : "pdf",
+        storageKey: key,
+        storageUrl: url,
+        fileSize: buffer.length,
+        pageCount: pages,
+        analysisStatus: "pending",
+        analysisStep: "uploading",
+      });
+      return { documentId };
     }),
 
   // 관리자: Library에서 제거
@@ -489,43 +358,5 @@ export const libraryRouter = router({
         .set({ isPublic: input.isPublic ? 1 : 0 })
         .where(eq(knowledgeLibrary.id, input.libraryItemId));
       return { success: true };
-    }),
-
-  // ─── Open QLoop ──────────────────────────────────────────────────────────────
-
-  setOpenQloop: protectedProcedure
-    .input(z.object({ documentId: z.number(), enabled: z.boolean() }))
-    .mutation(async ({ ctx, input }) => {
-      const db = await getDb();
-      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB 연결 실패" });
-
-      const [doc] = await db
-        .select()
-        .from(documents)
-        .where(and(eq(documents.id, input.documentId), eq(documents.userId, ctx.user.id)))
-        .limit(1);
-
-      if (!doc) throw new TRPCError({ code: "NOT_FOUND", message: "문서를 찾을 수 없거나 권한이 없습니다." });
-
-      await db
-        .update(documents)
-        .set({ openQloopEnabled: input.enabled ? 1 : 0 })
-        .where(eq(documents.id, input.documentId));
-
-      return { success: true, openQloopEnabled: input.enabled };
-    }),
-
-  getDocumentSettings: protectedProcedure
-    .input(z.object({ documentId: z.number() }))
-    .query(async ({ ctx, input }) => {
-      const db = await getDb();
-      if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "DB 연결 실패" });
-      const [doc] = await db
-        .select({ openQloopEnabled: documents.openQloopEnabled })
-        .from(documents)
-        .where(and(eq(documents.id, input.documentId), eq(documents.userId, ctx.user.id)))
-        .limit(1);
-
-      return { openQloopEnabled: doc?.openQloopEnabled ?? false };
     }),
 });

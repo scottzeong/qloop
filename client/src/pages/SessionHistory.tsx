@@ -1,3 +1,4 @@
+import { QLOOP_MODELS, qloopModelOf } from "@shared/qloopModel";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
 import { useLocation, useSearch } from "wouter";
@@ -102,7 +103,6 @@ export default function SessionHistory() {
       ? <span className="px-2 py-0.5 rounded-full text-micro font-medium bg-[var(--wash)] text-[var(--subtle)]">일시중지</span>
       : <span className="px-2 py-0.5 rounded-full text-micro font-medium bg-[var(--navy-light)] text-[var(--navy)]">진행 중</span>;
 
-  const modelLabel = (mode: unknown) => (mode === 1 ? "Open" : mode === 2 ? "Curated" : "Core");
 
   return (
     <div className="min-h-screen bg-[var(--paper)] flex flex-col">
@@ -180,7 +180,7 @@ export default function SessionHistory() {
                             )}
                           </div>
                           <p className="text-xs text-[var(--subtle)]">
-                            {new Date(s.createdAt).toLocaleDateString("ko-KR")} · 답변 {s.answeredQuestions ?? 0}개 · {modelLabel((s as any).openQloopMode)}
+                            {new Date(s.createdAt).toLocaleDateString("ko-KR")} · 답변 {s.answeredQuestions ?? 0}개 · {QLOOP_MODELS[qloopModelOf(s)].label}
                           </p>
                         </div>
 

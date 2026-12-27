@@ -9,6 +9,7 @@ import AnalysisCoverageNotice from "@/components/AnalysisCoverageNotice";
 import ObjectivesProgress from "@/components/ObjectivesProgress";
 import { hasAnalysisStatusChanged } from "@shared/analysisStatus";
 import { MAX_UPLOAD_LABEL } from "@shared/uploadLimits";
+import { QLOOP_MODELS } from "@shared/qloopModel";
 import { useAnalysisDriver } from "@/hooks/useAnalysisDriver";
 import { Trash2, Lock, RotateCcw, CheckCircle2, AlertCircle, Search, X, Brain, ChevronDown, ChevronUp, BookOpen, BarChart2, GitBranch, Network, Lightbulb, MessageSquare, ArrowRight, ChevronRight, FileText } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -1217,33 +1218,6 @@ function ContextaResultPanel({
   );
 }
 
-// ─── Open QLoop Toggle ───────────────────────────────────────────────────────
-
-function OpenQloopToggle({ documentId }: { documentId: number }) {
-  const utils = trpc.useUtils();
-  const { data: settings } = trpc.library.getDocumentSettings.useQuery({ documentId });
-  const setOpenQloop = trpc.library.setOpenQloop.useMutation({
-    onSuccess: () => {
-      utils.library.getDocumentSettings.invalidate({ documentId });
-    },
-  });
-  const enabled = settings?.openQloopEnabled ?? false;
-  return (
-    <button
-      onClick={() => setOpenQloop.mutate({ documentId, enabled: !enabled })}
-      disabled={setOpenQloop.isPending}
-      title={enabled ? "Open QLoop 비활성화: 인터넷 검색 기반 확장 학습 모드 끄기" : "Open QLoop 활성화: 인터넷 검색 기반 확장 학습 모드 켜기"}
-      className={`text-xs font-semibold px-3 py-1.5 rounded-lg border transition-colors ${
-        enabled
-          ? "bg-[var(--navy)] text-white border-[var(--line-strong)] hover:bg-[var(--navy-dark)]"
-          : "border-[var(--line-strong)] text-[var(--faint)] hover:border-[var(--ink-soft)] hover:text-[var(--ink)]"
-      }`}
-    >
-      Open QLoop {enabled ? "ON" : "OFF"}
-    </button>
-  );
-}
-
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function DocumentDetail() {
@@ -1288,7 +1262,7 @@ export default function DocumentDetail() {
   const [selectedPolicyId, setSelectedPolicyId] = useState<number | null>(null);
   const [evalEnabled, setEvalEnabled] = useState<boolean | null>(null);
   // QLoop 모델 선택 state
-  const [qloopModel, setQloopModel] = useState<"core" | "curated" | "open">("core");
+  const [qloopModel, setQloopModel] = useState<"core" | "open">("core");
   // 학습자 레벨 선택 state
   const [learnerLevel, setLearnerLevel] = useState<"student" | "college" | "general">("general");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -1334,8 +1308,6 @@ export default function DocumentDetail() {
     { documentId: docId },
     { enabled: false } // 버튼 클릭 시에만 fetch
   );
-  const { data: myLibraryData } = trpc.library.listMyLibrary.useQuery();
-  const myLibraryItems = myLibraryData?.items ?? [];
   const { data: topicProgressData } = trpc.session.getTopicProgress.useQuery(
     { documentId: docId },
     { enabled: isAuthenticated && !!docId }
@@ -1744,7 +1716,6 @@ export default function DocumentDetail() {
               <p className="font-bold text-[var(--danger)]">파일 크기 또는 형식 문제일 수 있습니다:</p>
               <ul className="space-y-1 text-[var(--ink-soft)]">
                 <li>• <strong>Word (.docx)</strong>: 문서 내 이미지를 압축하세요. [구성요소] → [그림 압축]</li>
-                <li>• <strong>PPT (.pptx)</strong>: 슬라이드 이미지를 150dpi 이하로 줄이세요.</li>
                 <li>• <strong>PDF</strong>: 스캔 PDF는 텍스트 추출이 안 될 수 있습니다. 원본 파일로 저장하세요.</li>
                 <li>• 파일 크기가 <strong>{MAX_UPLOAD_LABEL}</strong>를 초과하지 않는지 확인하세요.</li>
               </ul>
@@ -2088,60 +2059,31 @@ export default function DocumentDetail() {
             <div>
               <p className="text-xs font-semibold text-[var(--faint)] mb-3">QLoop 모델 선택 <span className="text-[var(--navy)]">*필수</span></p>
               <div className="space-y-2">
-                {/* Core QLoop */}
-                <button
-                  onClick={() => setQloopModel("core")}
-                  className={`w-full rounded-lg border-2 p-3 text-left transition-colors ${
-                    qloopModel === "core" ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line-strong)] hover:border-[var(--navy)]"
-                  }`}
-                >
-                  <div className="flex items-start gap-2">
-                    <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex-shrink-0 flex items-center justify-center ${qloopModel === "core" ? "border-white" : "border-[var(--line-strong)]"}`}>
-                      {qloopModel === "core" && <div className="w-2 h-2 rounded-full bg-card" />}
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold">Core QLoop</div>
-                      <div className={`text-xs mt-0.5 ${qloopModel === "core" ? "opacity-70" : "text-[var(--faint)]"}`}>업로드한 학습자료 또는 학습그룹만으로 학습합니다</div>
-                    </div>
-                  </div>
-                </button>
-                {/* Curated QLoop */}
-                <button
-                  onClick={() => setQloopModel("curated")}
-                  className={`w-full rounded-lg border-2 p-3 text-left transition-colors ${
-                    qloopModel === "curated" ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line-strong)] hover:border-[var(--navy)]"
-                  }`}
-                >
-                  <div className="flex items-start gap-2">
-                    <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex-shrink-0 flex items-center justify-center ${qloopModel === "curated" ? "border-white" : "border-[var(--line-strong)]"}`}>
-                      {qloopModel === "curated" && <div className="w-2 h-2 rounded-full bg-card" />}
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold">Curated QLoop</div>
-                      <div className={`text-xs mt-0.5 ${qloopModel === "curated" ? "opacity-70" : "text-[var(--faint)]"}`}>
-                        Core QLoop + 내 공통자료 중 학습 내용과 관련된 부분 참고
-                        {myLibraryItems.length > 0 && <span className={`ml-1 font-bold ${qloopModel === "curated" ? "opacity-90" : "text-[var(--navy)]"}`}>({myLibraryItems.length}개 등록됨)</span>}
+                {(["core", "open"] as const).map((model) => {
+                  const selected = qloopModel === model;
+                  return (
+                    <button
+                      key={model}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => setQloopModel(model)}
+                      className={`w-full rounded-lg border-2 p-3 text-left transition-colors ${
+                        selected ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line-strong)] hover:border-[var(--navy)]"
+                      }`}
+                    >
+                      <div className="flex items-start gap-2">
+                        <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex-shrink-0 flex items-center justify-center ${selected ? "border-white" : "border-[var(--line-strong)]"}`}>
+                          {selected && <div className="w-2 h-2 rounded-full bg-card" />}
+                        </div>
+                        <div>
+                          <div className="text-sm font-bold">{QLOOP_MODELS[model].label}</div>
+                          <div className={`text-xs mt-0.5 ${selected ? "opacity-80" : "text-[var(--subtle)]"}`}>{QLOOP_MODELS[model].description}</div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                </button>
-                {/* Open QLoop */}
-                <button
-                  onClick={() => setQloopModel("open")}
-                  className={`w-full rounded-lg border-2 p-3 text-left transition-colors ${
-                    qloopModel === "open" ? "border-[var(--navy)] bg-[var(--navy)] text-white" : "border-[var(--line-strong)] hover:border-[var(--navy-mid)]"
-                  }`}
-                >
-                  <div className="flex items-start gap-2">
-                    <div className={`w-4 h-4 rounded-full border-2 mt-0.5 flex-shrink-0 flex items-center justify-center ${qloopModel === "open" ? "border-white" : "border-[var(--line-strong)]"}`}>
-                      {qloopModel === "open" && <div className="w-2 h-2 rounded-full bg-card" />}
-                    </div>
-                    <div>
-                      <div className="text-sm font-bold">Open QLoop</div>
-                      <div className={`text-xs mt-0.5 ${qloopModel === "open" ? "opacity-70" : "text-[var(--faint)]"}`}>Curated QLoop + 인터넷 검색으로 최신 정보까지 참조</div>
-                    </div>
-                  </div>
-                </button>
+                    </button>
+                  );
+                })}
+                <p className="text-xs text-[var(--subtle)] pt-1">여러 자료를 함께 학습하려면 학습그룹을 만들어 Curated QLoop로 시작하세요.</p>
               </div>
             </div>
                         <div>

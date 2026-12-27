@@ -10,6 +10,8 @@ import { mergeUnitSources, type UnitSource } from "../../shared/learningUnits";
 import { evaluateAnswer, type DimensionScores, type EvalCheckpoint, type JsonInvoke } from "./evaluate";
 import { generateQuestion, type LastExchange, type QuestionTypeGuide } from "./generate";
 import type { ReferenceQuery } from "./reference";
+import { NO_REFERENCE, detectReferences, sourcesOf, type Reference } from "../webNotes";
+import type { WebSource } from "../ai/webSearch";
 import { failedRecalls, beginReview, finishReview, scheduleFirstReview, type ReviewState } from "./review";
 import { planNext, type HistoryItem, type LastOutcome, type Plan, type PlanMode } from "./planner";
 import {
@@ -82,8 +84,8 @@ export type MasteryTurnDeps = {
   loadMastery(): Promise<UnitMastery | null>;
   saveMastery(m: UnitMastery): Promise<void>;
   loadSourceText(sources: UnitSource[], maxChars: number): Promise<string>;
-  /** 공통자료에서 지금 다루는 목표와 관련된 부분 (Curated/Open 세션만, 없으면 빈 문자열) */
-  loadReference?(query: ReferenceQuery): Promise<string>;
+  /** 지금 다루는 목표와 관련된 인터넷 자료 (Open 세션만) */
+  loadReference?(query: ReferenceQuery): Promise<Reference>;
   listSessionQuestions(): Promise<MasteryQuestionRecord[]>;
   saveQuestion(q: NewQuestion): Promise<number>;
   saveEvaluation(e: EvaluationRecord): Promise<void>;
@@ -114,7 +116,7 @@ export type TurnResult = {
   feedback: string;
   outcome: AnswerOutcome | null;
   next:
-    | { kind: "question"; question: string; questionId: number; hint: string | null; plan: Extract<Plan, { action: "ask" }> }
+    | { kind: "question"; question: string; questionId: number; hint: string | null; sources: WebSource[]; plan: Extract<Plan, { action: "ask" }> }
     | { kind: "complete"; topicStatus: Exclude<TopicStatus, "in_progress">; message: string }
     | { kind: "pause"; message: string };
   progress: Progress;
@@ -163,7 +165,7 @@ async function askPlanned(
   plan: Extract<Plan, { action: "ask" }>,
   records: MasteryQuestionRecord[],
   thread: { lastExchange?: LastExchange; established?: string[]; recall?: boolean } = {}
-): Promise<{ question: string; questionId: number; hint: string | null }> {
+): Promise<{ question: string; questionId: number; hint: string | null; sources: WebSource[] }> {
   const involved = involvedObjectives(objectives, plan);
   const checkpoints =
     plan.objectiveId === null
@@ -178,12 +180,12 @@ async function askPlanned(
     plan.objectiveId && lastRecord?.objectiveId && lastRecord.objectiveId !== plan.objectiveId
       ? objectives.find((o) => o.id === lastRecord.objectiveId)?.title
       : undefined;
-  const [typeGuide, sourceText, referenceText] = await Promise.all([
+  const [typeGuide, sourceText, reference] = await Promise.all([
     deps.typeGuide(plan.questionType),
     sourcesFor(deps, involved),
-    // 진단 질문은 이미 아는 것을 묻는 자리라 공통자료를 쓰지 않는다
+    // 진단 질문은 이미 아는 것을 묻는 자리라 인터넷 자료를 쓰지 않는다
     plan.mode === "diagnostic" || !deps.loadReference
-      ? ""
+      ? NO_REFERENCE
       : deps.loadReference({ unitTitle: ctx.unitTitle, objectives: involved.map((o) => ({ title: o.title, statement: o.statement })) }),
   ]);
   const generated = await generateQuestion(
@@ -199,7 +201,7 @@ async function askPlanned(
       tutorNotes: notesOf(involved),
       checkpoints: plan.mode === "diagnostic" ? [] : checkpoints.map((c) => ({ id: c.id, text: c.text })),
       sourceText,
-      referenceText,
+      referenceText: reference.text,
       languageName: ctx.languageName,
       learnerLevelInstruction: ctx.learnerLevelInstruction,
       recentConversation: ctx.recentConversation,
@@ -214,6 +216,7 @@ async function askPlanned(
     { deadline: ctx.startedAt + GENERATE_RETRY_BUDGET_MS, now: deps.now }
   );
   const hint = generated.hint;
+  const sources = sourcesOf(reference, [...generated.usedReferences, ...detectReferences(`${hint ?? ""} ${generated.question}`, reference, sourceText)]);
   const questionId = await deps.saveQuestion({
     objectiveId: plan.objectiveId,
     level: plan.level,
@@ -225,7 +228,7 @@ async function askPlanned(
     hintLevel: hint ? plan.hintLevel : 0,
     hintText: hint,
   });
-  return { question: hint ? formatHinted(hint, generated.question) : generated.question, questionId, hint };
+  return { question: hint ? formatHinted(hint, generated.question) : generated.question, questionId, hint, sources };
 }
 
 /** 학습자가 이미 통과한 수준이 있는 학습목표: "제목 (기초 이해·심화 추론)" */

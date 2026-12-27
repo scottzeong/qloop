@@ -1,4 +1,5 @@
 
+import { QLOOP_MODELS } from "@shared/qloopModel";
 import { getLoginUrl } from "@/const";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -45,7 +46,6 @@ export default function GroupDetail() {
   const [evalEnabled, setEvalEnabled] = useState<boolean | null>(null);
   const [selectedPolicyId, setSelectedPolicyId] = useState<number | null>(null);
   const [starting, setStarting] = useState(false);
-  const [qloopModel, setQloopModel] = useState<"core" | "curated" | "open">("core");
 
   const [isEditingGroup, setIsEditingGroup] = useState(false);
   const [editGroupName, setEditGroupName] = useState("");
@@ -114,7 +114,6 @@ export default function GroupDetail() {
     setPendingTopic({ id: topicId, title: topicTitle, documentId });
     setEvalEnabled(null);
     setSelectedPolicyId(null);
-    setQloopModel("core");
     setShowEvalModal(true);
   };
 
@@ -133,7 +132,7 @@ export default function GroupDetail() {
         groupId,
         evaluationEnabled: evalEnabled,
         evaluationPolicyId: evalEnabled ? (selectedPolicyId ?? undefined) : undefined,
-        qloopModel,
+        qloopModel: "curated",
       });
       navigate(`/sessions/${sessionId}`);
     } catch (e: unknown) {
@@ -651,31 +650,10 @@ export default function GroupDetail() {
 
             {/* QLoop 모델 선택 */}
             <div>
-              <p className="pm-label mb-3">QLoop 모델 선택</p>
-              <div className="space-y-2">
-                {([
-                  { key: "core" as const, name: "Core QLoop", desc: "업로드한 학습자료와 학습그룹만으로 학습", color: "var(--ink)" },
-                  { key: "curated" as const, name: "Curated QLoop", desc: "Core QLoop + 내 공통자료 중 학습 내용과 관련된 부분 참고", color: "var(--pm-indigo)" },
-                  { key: "open" as const, name: "Open QLoop", desc: "Curated QLoop + 인터넷 검색으로 최신 정보까지 참조", color: "var(--navy)" },
-                ]).map(({ key, name, desc }) => (
-                  <button
-                    key={key}
-                    onClick={() => setQloopModel(key)}
-                    className={`w-full rounded-xl p-3.5 text-left border transition-all bg-[var(--surface)] ${
-                      qloopModel === key ? "border-[var(--navy)] ring-2 ring-[var(--navy)]/15" : "border-[var(--line)] hover:border-[var(--line-strong)]"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div className={`w-4 h-4 rounded-full border-2 flex-shrink-0 flex items-center justify-center ${qloopModel === key ? "border-[var(--navy)]" : "border-[var(--line-strong)]"}`}>
-                        {qloopModel === key && <div className="w-2 h-2 rounded-full bg-[var(--navy)]" />}
-                      </div>
-                      <div>
-                        <div className="text-sm font-semibold text-[var(--ink)]">{name}</div>
-                        <div className="text-xs mt-0.5 text-[var(--subtle)]">{desc}</div>
-                      </div>
-                    </div>
-                  </button>
-                ))}
+              <p className="pm-label mb-3">학습 방식</p>
+              <div className="rounded-xl p-3.5 border border-[var(--line)] bg-[var(--wash-2)]">
+                <div className="text-sm font-semibold text-[var(--ink)]">{QLOOP_MODELS.curated.label}</div>
+                <div className="text-xs mt-0.5 text-[var(--subtle)]">{QLOOP_MODELS.curated.description}</div>
               </div>
             </div>
 

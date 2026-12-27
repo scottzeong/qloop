@@ -59,7 +59,10 @@ import { isContentlessCheckpoint, RUBRIC_LEVELS, type ObjectiveDraft } from "../
 import { documentChunks as documentChunksTable } from "../drizzle/schema";
 import { attachTopicSources } from "../shared/structureSources";
 import type { TextChunk } from "../shared/chunking";
-import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL } from "../shared/uploadLimits";
+import { MAX_UPLOAD_BYTES, UPLOAD_FILE_TYPE, UPLOAD_TYPE_MESSAGE, isUploadMime, lengthIssue } from "../shared/uploadLimits";
+import { modeValueOf, qloopModelOf, resolveQloopModel } from "../shared/qloopModel";
+import { checkUpload, readPdf } from "./documentText";
+import { NO_REFERENCE, ensureWebNotes, formatSources, hasFreshWebNotes, loadWebNotes, splitUsedSources } from "./webNotes";
 import { hashPassword, verifyPassword } from "./_core/password";
 import { sdk } from "./_core/sdk";
 import { nanoid } from "nanoid";
@@ -197,32 +200,6 @@ export interface DocumentStructure {
 
 // ─── MIME type helpers ────────────────────────────────────────────────────────
 
-const ALLOWED_MIME_TYPES = [
-  "application/pdf",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.ms-powerpoint",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-] as const;
-
-type AllowedMime = typeof ALLOWED_MIME_TYPES[number];
-
-const MIME_TO_FILE_TYPE: Record<AllowedMime, "pdf" | "doc" | "docx" | "ppt" | "pptx" | "text"> = {
-  "application/pdf": "pdf",
-  "application/msword": "doc",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
-  "application/vnd.ms-powerpoint": "ppt",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "pptx",
-};
-
-const MIME_TO_LLM_TYPE: Record<AllowedMime, "application/pdf"> = {
-  "application/pdf": "application/pdf",
-  "application/msword": "application/pdf",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "application/pdf",
-  "application/vnd.ms-powerpoint": "application/pdf",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "application/pdf",
-};
-
 // ─── AI Helpers ───────────────────────────────────────────────────────────────
 
 /**
@@ -274,29 +251,7 @@ async function extractTextFromPdf(fileUrl: string): Promise<string | null> {
     if (!res.ok) throw new Error(`PDF 다운로드 실패: ${res.status}`);
     const arrayBuffer = await res.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
-    if (process.env.NODE_ENV !== "production") console.log("[extractTextFromPdf] 버퍼 크기:", buffer.length);
-    const text = await new Promise<string | null>(async (resolve) => {
-      const PDFParser = (await import("pdf2json")).default;
-      const parser = new PDFParser(null, true);
-      parser.on("pdfParser_dataReady", (pdfData: unknown) => {
-        try {
-          const pages = (pdfData as { Pages?: Array<{ Texts?: Array<{ R?: Array<{ T?: string }> }> }> }).Pages || [];
-          const extracted = pages.map(page =>
-            (page.Texts || []).map(t =>
-              (t.R || []).map(r => decodeURIComponent(r.T || "")).join("")
-            ).join(" ")
-          ).join("\n");
-          resolve(extracted.trim() || null);
-        } catch { resolve(null); }
-      });
-      parser.on("pdfParser_dataError", (err: unknown) => {
-        console.error("[extractTextFromPdf] pdf2json 에러:", err);
-        resolve(null);
-      });
-      parser.parseBuffer(buffer);
-    });
-    if (process.env.NODE_ENV !== "production") console.log("[extractTextFromPdf] 추출 텍스트 길이:", text?.length ?? 0);
-    return text;
+    return (await readPdf(buffer))?.text || null;
   } catch (e) {
     console.error("[extractTextFromPdf] 실패:", e);
     return null;
@@ -1681,27 +1636,25 @@ function masteryTurnContext(opts: {
 
 /** 턴 결과를 학습자에게 보일 메시지로 */
 function masteryMessageContent(result: TurnResult): string {
-  const body = result.next.kind === "question" ? result.next.question : result.next.message;
+  const body = result.next.kind === "question" ? result.next.question + formatSources(result.next.sources) : result.next.message;
   return result.feedback ? `${result.feedback}\n\n${body}` : body;
 }
 
-async function loadLibraryContextFor(userId: number): Promise<string> {
-  try {
-    const db = await getDb();
-    if (!db) return "";
-    const { knowledgeLibrary } = await import("../drizzle/schema");
-    const libItems = await db
-      .select({ title: knowledgeLibrary.title, extractedText: knowledgeLibrary.extractedText })
-      .from(knowledgeLibrary)
-      .where(eq(knowledgeLibrary.addedBy, userId));
-    return libItems
-      .map((item) => `[Knowledge Library: ${item.title}]\n${item.extractedText ?? ""}`.trim())
-      .filter(Boolean)
-      .join("\n\n---\n\n");
-  } catch (e) {
-    console.warn("[Library Context] 컨텍스트 조회 실패:", e);
-    return "";
-  }
+/** Open QLoop: 이 단원의 인터넷 자료를 준비한다 (이미 찾아 두었으면 그대로 쓴다) */
+async function prepareWebNotes(
+  userId: number,
+  session: { documentId: number; groupId?: number | null; masteryUnitId?: string | null; startTopicTitle: string | null }
+) {
+  if (!session.masteryUnitId) return [];
+  const owner = masteryOwnerOf(session);
+  const [doc, { objectives }] = await Promise.all([getDocumentById(session.documentId), loadUnitObjectives(owner, session.masteryUnitId)]);
+  const languageCode = doc?.learningLanguage || "ko";
+  return ensureWebNotes(userId, owner, session.masteryUnitId, {
+    unitTitle: session.startTopicTitle ?? "",
+    objectives: objectives.map((o) => o.title),
+    languageCode,
+    languageName: LANGUAGE_NAMES[languageCode] || "Korean",
+  });
 }
 
 /** 첫 질문을 만들 권한을 한 요청만 갖도록 (totalQuestions 0 → 1 조건부 갱신) */
@@ -1735,7 +1688,7 @@ async function createMasteryFirstQuestion(opts: {
   const objectives = opts.useMastery ? (await loadUnitObjectives(owner, opts.unitId)).objectives : [];
 
   if (objectives.length > 0) {
-    const scope = { userId, sessionId: session.id, owner, unitId: opts.unitId, useLibrary: (session.openQloopMode ?? 0) >= 1 };
+    const scope = { userId, sessionId: session.id, owner, unitId: opts.unitId, useWeb: qloopModelOf(session) === "open" };
     const result = await startMasteryTurn(
       makeMasteryDeps(scope),
       masteryTurnContext({ unitTitle, languageCode, learnerLevel: opts.learnerLevel, messages: [], startedAt: Date.now() })
@@ -1759,14 +1712,13 @@ async function createMasteryFirstQuestion(opts: {
   await updateLearningSession(session.id, { masteryMode: 0 } as any);
   const structure = (group as any)?.structure ?? (doc as any)?.structure ?? null;
   const topicContext = extractTopicContext(structure, session.startTopicId ?? "", unitTitle);
-  const libraryContext = (session.openQloopMode ?? 0) >= 1 ? await loadLibraryContextFor(userId) : "";
   const firstQuestion = await generateFirstQuestion(
     unitTitle,
     "",
     group ? group.name : doc?.title ?? "",
-    session.openQloopMode === 1,
+    qloopModelOf(session) === "open",
     languageCode,
-    libraryContext,
+    "",
     userId,
     topicContext,
     opts.learnerLevel
@@ -1830,7 +1782,7 @@ async function continueInNewSession(opts: {
     currentTopicId: session.startTopicId,
     totalQuestions: 0,
     answeredQuestions: 0,
-    openQloopMode: session.openQloopMode ?? 0,
+    openQloopMode: modeValueOf(qloopModelOf(session)),
     evaluationEnabled: session.evaluationEnabled ?? 0,
     evaluationPolicyId: session.evaluationPolicyId ?? null,
     selectedStructure: session.selectedStructure ?? null,
@@ -1838,6 +1790,8 @@ async function continueInNewSession(opts: {
     masteryMode: session.masteryUnitId && masteryEnabled() ? 1 : 0,
     masteryUnitId: session.masteryUnitId ?? null,
   } as any);
+  // Open: 인터넷 자료를 아직 찾지 않았으면 학습 화면이 먼저 준비하고(prepareMastery) 첫 질문을 요청한다
+  if (session.masteryUnitId && masteryEnabled() && qloopModelOf(session) === "open" && !(await hasFreshWebNotes(owner, session.masteryUnitId).catch(() => false))) return newId;
   if (await claimFirstQuestion(newId)) {
     try {
       await createMasteryFirstQuestion({
@@ -1869,7 +1823,7 @@ async function handleMasteryMessage(opts: {
   const startedAt = Date.now();
   const { userId, session } = opts;
   const owner = masteryOwnerOf(session);
-  const scope = { userId, sessionId: session.id as number, owner, unitId: session.masteryUnitId as string, useLibrary: (session.openQloopMode ?? 0) >= 1 };
+  const scope = { userId, sessionId: session.id as number, owner, unitId: session.masteryUnitId as string, useWeb: qloopModelOf(session) === "open" };
   const deps = makeMasteryDeps(scope);
   const ctxT = masteryTurnContext({
     unitTitle: session.startTopicTitle ?? "",
@@ -1885,11 +1839,13 @@ async function handleMasteryMessage(opts: {
     const pending = [...records].reverse().find((r) => r.outcome === null) ?? null;
     const { objectives } = await deps.loadObjectives();
     const involved = pending?.objectiveId ? objectives.filter((o) => o.id === pending.objectiveId) : objectives;
-    const [sourceText, referenceText] = await Promise.all([
+    const [sourceText, reference] = await Promise.all([
       deps.loadSourceText(mergeUnitSources(involved.flatMap((o) => o.sources)), 6000),
-      // 역질문의 내용도 검색어로 써서 학습자가 물어본 부분을 공통자료에서 찾는다
-      deps.loadReference?.({ unitTitle: `${ctxT.unitTitle} ${opts.content}`, objectives: involved.map((o) => ({ title: o.title, statement: o.statement })) }) ?? "",
+      // 역질문의 내용도 검색어로 써서 학습자가 물어본 부분을 인터넷 자료에서 찾는다
+      deps.loadReference?.({ unitTitle: `${ctxT.unitTitle} ${opts.content}`, objectives: involved.map((o) => ({ title: o.title, statement: o.statement })) }) ?? NO_REFERENCE,
     ]);
+    const referenceText = reference.text;
+    let answerSources = "";
     // 대기 중인 질문이 평가하는 내용 (학습자 질문에 답하다가 정답을 내주지 않도록 튜터에게만 보여 준다)
     const pendingCheckpoints =
       pending?.objectiveId && involved[0]
@@ -1904,7 +1860,7 @@ async function handleMasteryMessage(opts: {
             content: `You are the professor-level tutor of this one-to-one tutorial (Oxford/Cambridge supervision style). The learner has asked you a question in the middle of the tutorial. Respond in ${ctxT.languageName}, speaking directly to the learner, as a good tutor would:
 - If it asks for a fact, the meaning of a term, or an example that is NOT what the pending question asks the learner to work out, answer it clearly and accurately in at most 4 sentences, based on the SOURCE TEXT${referenceText ? " (and the SUPPLEMENTARY MATERIAL where it is relevant; if they conflict, the SOURCE TEXT wins)" : ""} — connecting to what the learner has said when it helps.
 - If answering it would give away what the pending question asks the learner to work out (see HIDDEN CHECKPOINTS), do NOT give the answer. Take the question seriously, offer ONE foothold — a concrete case to consider or a distinction to look at — and tell the learner you would like them to work out the rest themselves. At most 3 sentences.
-- Do NOT ask a new question (the pending question will be shown again right after). No lecture, no generic praise. Do NOT tell the learner to read the document.${koreanStyleFor(ctxT.languageName)}${ctxT.learnerLevelInstruction ?? ""}`,
+- Do NOT ask a new question (the pending question will be shown again right after). No lecture, no generic praise. Do NOT tell the learner to read the document.${referenceText ? `\n- The SUPPLEMENTARY MATERIAL comes from the internet in passages labelled [W1], [W2] ... Never write the labels in the answer. If you used any passage, end with one extra line exactly like "SOURCES: W1, W2".` : ""}${koreanStyleFor(ctxT.languageName)}${ctxT.learnerLevelInstruction ?? ""}`,
           },
           {
             role: "user" as const,
@@ -1913,12 +1869,14 @@ async function handleMasteryMessage(opts: {
         ],
       });
       const raw = response.choices[0]?.message?.content;
-      answer = typeof raw === "string" ? raw.trim() : "";
+      const used = splitUsedSources(typeof raw === "string" ? raw.trim() : "", reference);
+      answer = used.text;
+      answerSources = formatSources(used.sources);
     } catch {
       throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "AI 응답 생성에 실패했습니다. 잠시 후 다시 시도해 주세요." });
     }
     const pendingText = pending ? (pending.hintText ? formatHinted(pending.hintText, pending.questionText) : pending.questionText) : "";
-    const content = pending ? `${answer || "좋은 질문이에요."}\n\n다시 앞의 질문으로 돌아가 볼게요.\n\n${pendingText}` : answer;
+    const content = pending ? `${answer || "좋은 질문이에요."}${answerSources}\n\n다시 앞의 질문으로 돌아가 볼게요.\n\n${pendingText}` : answer + answerSources;
     await createSessionMessage({
       sessionId: session.id,
       role: "ai",
@@ -2338,7 +2296,7 @@ export const appRouter = router({
   }),
   // ─── Documents ──────────────────────────────────────────────────────────────
   document: router({
-    // 파일 업로드 (PDF / DOC / DOCX / PPT / PPTX)
+    // 파일 업로드 (PDF / DOCX, A4 8장 정도)
     upload: protectedProcedure
       .input(
         z.object({
@@ -2350,17 +2308,8 @@ export const appRouter = router({
         })
       )
       .mutation(async ({ ctx, input }) => {
-        // 허용된 MIME 타입 검증
-        if (!ALLOWED_MIME_TYPES.includes(input.mimeType as AllowedMime)) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "지원하지 않는 파일 형식입니다. PDF, DOC, DOCX, PPT, PPTX만 업로드 가능합니다." });
-        }
-
-        // 파일 크기 제한: 50MB
-        // 운영(Vercel) 요청 본문 한도 4.5MB 안에서 base64 전송이 가능하도록 원본 3MB로 제한
-        const MAX_FILE_SIZE = MAX_UPLOAD_BYTES;
-        if (input.fileSize > MAX_FILE_SIZE) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: `파일 크기가 너무 큽니다. 최대 ${MAX_UPLOAD_LABEL}까지 업로드할 수 있습니다.` });
-        }
+        // 큰 요청은 파일을 풀기 전에 돌려보낸다. 실제 형식·크기·분량은 checkUpload에서 확인한다
+        if (!isUploadMime(input.mimeType)) throw new TRPCError({ code: "BAD_REQUEST", message: UPLOAD_TYPE_MESSAGE });
 
         // 사용자당 문서 수 제한
         const MAX_DOCUMENTS_PER_USER = 200;
@@ -2371,34 +2320,13 @@ export const appRouter = router({
 
         const buffer = Buffer.from(input.fileData, "base64");
 
-        // 실제 버퍼 크기 재검증 (클라이언트가 fileSize를 속일 수 있으므로)
-        if (buffer.length > MAX_FILE_SIZE) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: `파일 크기가 너무 큽니다. 최대 ${MAX_UPLOAD_LABEL}까지 업로드할 수 있습니다.` });
-        }
-
-        // magic bytes로 실제 파일 형식 검증
-        const MAGIC_BYTES: Record<string, number[][]> = {
-          "application/pdf": [[0x25, 0x50, 0x44, 0x46]], // %PDF
-          "application/msword": [[0xD0, 0xCF, 0x11, 0xE0]], // OLE2
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [[0x50, 0x4B, 0x03, 0x04]], // ZIP (OOXML)
-          "application/vnd.openxmlformats-officedocument.presentationml.presentation": [[0x50, 0x4B, 0x03, 0x04]], // ZIP (OOXML)
-          "application/vnd.ms-powerpoint": [[0xD0, 0xCF, 0x11, 0xE0]], // OLE2
-        };
-        const expectedMagic = MAGIC_BYTES[input.mimeType];
-        if (expectedMagic) {
-          const matches = expectedMagic.some(magic =>
-            magic.every((byte, i) => buffer[i] === byte)
-          );
-          if (!matches) {
-            throw new TRPCError({ code: "BAD_REQUEST", message: "파일 내용이 선언된 형식과 일치하지 않습니다." });
-          }
-        }
+        const { pages } = await checkUpload(buffer, input.mimeType);
         const safeFileName = input.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
         const key = `documents/${ctx.user.id}/${Date.now()}-${safeFileName}`;
         const { url } = await storagePut(key, buffer, input.mimeType);
 
-        const fileType = MIME_TO_FILE_TYPE[input.mimeType as AllowedMime] ?? "pdf";
-        const titleWithoutExt = input.fileName.replace(/\.(pdf|doc|docx|ppt|pptx)$/i, "");
+        const fileType = UPLOAD_FILE_TYPE[input.mimeType];
+        const titleWithoutExt = input.fileName.replace(/\.(pdf|docx)$/i, "");
 
         const docId = await createDocument({
           userId: ctx.user.id,
@@ -2407,7 +2335,8 @@ export const appRouter = router({
           fileType,
           storageKey: key,
           storageUrl: url,
-          fileSize: input.fileSize,
+          fileSize: buffer.length,
+          pageCount: pages,
           analysisStatus: "pending",
           analysisStep: "uploading",
         });
@@ -2425,6 +2354,8 @@ export const appRouter = router({
         })
       )
       .mutation(async ({ ctx, input }) => {
+        const issue = lengthIssue(input.text);
+        if (issue) throw new TRPCError({ code: "BAD_REQUEST", message: issue });
         // 텍스트를 S3에 저장하여 재분석 시에도 사용 가능하도록
         const textKey = `text-documents/${ctx.user.id}/${Date.now()}.txt`;
         const { url: textUrl } = await storagePut(textKey, Buffer.from(input.text, "utf8"), "text/plain; charset=utf-8");
@@ -2645,37 +2576,17 @@ export const appRouter = router({
       .mutation(async ({ ctx, input }) => {
          const doc = await getDocumentById(input.documentId);
         if (!doc || doc.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "문서를 찾을 수 없습니다." });
-        // QLoop 모델 분기: core=0, curated=2, open=1
-        const openQloopModeVal = input.qloopModel === "open" ? 1 : input.qloopModel === "curated" ? 2 : 0;
-        const openQloopMode = openQloopModeVal === 1; // 인터넷 검색 여부 (Open QLoop)
-        // Curated / Open: Library 자동 로드
-        let libraryContext = "";
-        if (input.qloopModel === "curated" || input.qloopModel === "open") {
-          try {
-            const db = await getDb();
-            if (db) {
-              const { knowledgeLibrary } = await import("../drizzle/schema");
-              const libItems = await db
-                .select({ id: knowledgeLibrary.id, title: knowledgeLibrary.title, extractedText: knowledgeLibrary.extractedText })
-                .from(knowledgeLibrary)
-                .where(eq(knowledgeLibrary.addedBy, ctx.user.id));
-              if (libItems.length > 0) {
-                libraryContext = libItems
-                  .map(item => `[Knowledge Library: ${item.title}]\n${item.extractedText ?? ""}`.trim())
-                  .filter(Boolean)
-                  .join("\n\n---\n\n");
-              }
-            }
-          } catch (e) {
-            console.warn("[Library Context] 컨텍스트 조회 실패:", e);
-          }
-        }
+        const qloopModel = resolveQloopModel(input.qloopModel, input.groupId);
+        const openQloopModeVal = modeValueOf(qloopModel);
+        const openQloopMode = qloopModel === "open";
 
         // ── ⑤ 세션 재개: 같은 토픽의 active 세션이 있으면 재사용 ────────────────
         const existingSessions = await getSessionsByDocumentId(input.documentId, ctx.user.id);
         // 진행 중(active) 또는 나중에 이어하기(paused)로 멈춘 같은 주제의 세션 중 같은 세션에서 이어갈 수 있는 것 (설계서 3.11.3)
         let resumableSession: (typeof existingSessions)[number] | undefined;
         for (const s of existingSessions) {
+          // 같은 자료라도 그룹 학습과 개별 학습은 단원과 진도가 다르다
+          if ((s.groupId ?? null) !== (input.groupId ?? null)) continue;
           if (s.startTopicId !== input.topicId || (s.status !== "active" && s.status !== "paused")) continue;
           if (await canContinueSameSession(s)) {
             resumableSession = s;
@@ -2693,6 +2604,13 @@ export const appRouter = router({
         );
 
         if (resumableSession) {
+          // 진행 중이던 세션에도 이번에 고른 학습 방식을 적용한다
+          if (qloopModelOf(resumableSession) !== qloopModel) {
+            if (openQloopMode && (resumableSession.totalQuestions ?? 0) > 0) {
+              await prepareWebNotes(ctx.user.id, resumableSession).catch((e) => console.warn("[WEB] 인터넷 자료 준비 실패:", e));
+            }
+            await updateLearningSession(resumableSession.id, { openQloopMode: openQloopModeVal });
+          }
           const existingMessages = await getSessionMessages(resumableSession.id);
           const lastAIQuestion = [...existingMessages].reverse().find(
             (m) => m.role === "ai" && m.messageType === "question"
@@ -2723,14 +2641,15 @@ export const appRouter = router({
           evaluationEnabled: input.evaluationEnabled ? 1 : 0,
           evaluationPolicyId: input.evaluationPolicyId ?? null,
           selectedStructure: input.selectedStructure ?? null,
-          libraryContextIds: null, // qloopModel로 대체 (Curated/Open은 런타임에 자동 로드)
+          libraryContextIds: null, // 예전 공통자료 선택 칸 (더 이상 쓰지 않음)
           masteryMode: masteryUnitId ? 1 : 0,
           masteryUnitId,
         } as any);
 
         if (masteryUnitId) {
-          if (ensured?.reason !== "ready") {
-            // 학습목표를 만드는 중 → 학습 화면이 준비를 기다렸다가 첫 질문을 요청한다 (prepareMastery)
+          const owner: MasteryOwner = input.groupId ? { type: "group", id: input.groupId } : { type: "document", id: input.documentId };
+          if (ensured?.reason !== "ready" || (openQloopMode && !(await hasFreshWebNotes(owner, masteryUnitId).catch(() => false)))) {
+            // 학습목표를 만드는 중이거나 인터넷 자료를 찾기 전 → 학습 화면이 준비를 기다렸다가 첫 질문을 요청한다 (prepareMastery)
             return { sessionId, firstQuestion: "", preparing: true };
           }
           // 준비됨(승인 또는 대체) → 바로 첫 질문 (대체된 단위는 기존 방식으로 전환)
@@ -2769,7 +2688,7 @@ export const appRouter = router({
             startGroup ? startGroup.name : doc.title,
             openQloopMode, // open=true
             learningLang,
-            libraryContext,
+            "",
             ctx.user.id,
             firstTopicContext,
             input.learnerLevel
@@ -2846,9 +2765,7 @@ export const appRouter = router({
         }));
 
         // AI 응답 생성 — 문서 직접 참조 없이 순수 문답
-        const sessionOpenQloopVal = (session as any).openQloopMode as number ?? 0;
-        const sessionOpenQloop = sessionOpenQloopVal === 1; // Open: 인터넷 검색
-        const sessionIsCurated = sessionOpenQloopVal >= 1; // Curated(2) or Open(1): Library 참조
+        const sessionOpenQloop = qloopModelOf(session) === "open";
         // 다음 질문 생성 시 현재 답변을 반영한 누적 답변 수 기준으로 난이도 계산
         const currentAnsweredForTier = (session.answeredQuestions || 0) + (input.isUserQuestion ? 0 : 1);
         const docLearningLang = (doc as any)?.learningLanguage ?? (sessionGroup as any)?.learningLanguage ?? "ko";
@@ -2865,29 +2782,6 @@ export const appRouter = router({
             languageCode: docLearningLang,
           });
         }
-        // Curated / Open: 세션 openQloopMode 기반으로 Library 자동 로드
-        let libraryContext = "";
-        if (sessionIsCurated) {
-          try {
-            const db = await getDb();
-            if (db) {
-              const { knowledgeLibrary } = await import("../drizzle/schema");
-              const libItems = await db
-                .select({ id: knowledgeLibrary.id, title: knowledgeLibrary.title, extractedText: knowledgeLibrary.extractedText })
-                .from(knowledgeLibrary)
-                .where(eq(knowledgeLibrary.addedBy, ctx.user.id));
-              if (libItems.length > 0) {
-                libraryContext = libItems
-                  .map(item => `[Knowledge Library: ${item.title}]\n${item.extractedText ?? ""}`.trim())
-                  .filter(Boolean)
-                  .join("\n\n---\n\n");
-              }
-            }
-          } catch (e) {
-            console.warn("[Library Context] 컨텍스트 조회 실패:", e);
-          }
-        }
-
         // 문서 구조에서 토픽 컨텍스트 추출 (그룹 세션은 group.structure 우선)
         const structureForContext = (sessionGroup as any)?.structure ?? (doc as any)?.structure ?? null;
         const topicContext = extractTopicContext(
@@ -2907,7 +2801,7 @@ export const appRouter = router({
             sessionOpenQloop,
             currentAnsweredForTier,
             docLearningLang,
-            libraryContext,
+            "",
             ctx.user.id,
             topicContext,
             input.learnerLevel
@@ -3060,14 +2954,15 @@ export const appRouter = router({
     updateModel: protectedProcedure
       .input(z.object({
         sessionId: z.number(),
-        qloopModel: z.enum(["core", "curated", "open"]),
+        qloopModel: z.enum(["core", "open"]),
       }))
       .mutation(async ({ ctx, input }) => {
         const session = await getLearningSessionById(input.sessionId);
         if (!session || session.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "세션을 찾을 수 없습니다." });
-        const openQloopMode = input.qloopModel === "open" ? 1 : input.qloopModel === "curated" ? 2 : 0;
-        await updateLearningSession(input.sessionId, { openQloopMode });
-        return { success: true, qloopModel: input.qloopModel };
+        if (session.groupId) throw new TRPCError({ code: "BAD_REQUEST", message: "학습그룹은 Curated QLoop로 학습합니다." });
+        const webNotes = input.qloopModel === "open" ? (await prepareWebNotes(ctx.user.id, session)).length : 0;
+        await updateLearningSession(input.sessionId, { openQloopMode: modeValueOf(input.qloopModel) });
+        return { success: true, qloopModel: input.qloopModel, webNotes };
       }),
     // 세션 종료
        complete: protectedProcedure
@@ -3198,6 +3093,17 @@ export const appRouter = router({
           const ensured = await ensureObjectiveUnit(makeObjectiveDeps(ctx.user.id), owner, session.startTopicId ?? "");
           if (ensured.queued || ensured.reason === "busy") return { status: "preparing" as const };
           if (ensured.reason !== "ready") useMastery = false;
+          // Open: 첫 질문 전에 인터넷 자료를 찾아 둔다. 첫 질문 생성과 합치면 요청 제한 시간을 넘을 수 있어 나누어 처리한다
+          if (useMastery && qloopModelOf(session) === "open") {
+            try {
+              if (!(await hasFreshWebNotes(owner, s.masteryUnitId))) {
+                await prepareWebNotes(ctx.user.id, session);
+                return { status: "preparing" as const };
+              }
+            } catch (e) {
+              console.warn("[WEB] 인터넷 자료 준비 실패, 올린 자료만으로 시작합니다:", e);
+            }
+          }
         }
         if (!(await claimFirstQuestion(session.id))) return { status: "ready" as const };
         try {
@@ -3224,6 +3130,16 @@ export const appRouter = router({
           console.warn("[MASTERY] 진행 정보 조회 실패:", e);
           return null;
         }
+      }),
+
+    // Open QLoop: 이 단원에서 함께 쓰는 인터넷 자료와 출처
+    webNotes: protectedProcedure
+      .input(z.object({ sessionId: z.number() }))
+      .query(async ({ ctx, input }) => {
+        const session = await getLearningSessionById(input.sessionId);
+        if (!session || session.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "세션을 찾을 수 없습니다." });
+        if (qloopModelOf(session) !== "open" || !session.masteryUnitId) return { notes: [] };
+        return { notes: (await loadWebNotes(masteryOwnerOf(session), session.masteryUnitId))?.notes ?? [] };
       }),
 
     // 이 단원의 근거 원문 (학습자가 "관련 원문"을 펼칠 때만 호출)
@@ -3471,8 +3387,7 @@ export const appRouter = router({
       }
 
       for (const s of sessions) {
-        const mode = (s as any).openQloopMode as number ?? 0;
-        const key = mode === 1 ? "open" : mode === 2 ? "curated" : "core";
+        const key = qloopModelOf(s);
         modelMap[key].count++;
         const score = sessionIdToScore[s.id] ?? null;
         if (score !== null) {

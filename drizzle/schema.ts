@@ -517,3 +517,13 @@ export const learnerMasteryStates = mysqlTable(
   (t) => ({ unitKey: uniqueIndex("learnerMasteryStates_unit_uq").on(t.userId, t.ownerType, t.ownerId, t.unitId) })
 );
 export type LearnerMasteryState = typeof learnerMasteryStates.$inferSelect;
+
+/** Open QLoop: 단원별로 찾아 둔 인터넷 자료 (문단과 출처) */
+export const unitWebNotes = mysqlTable("unitWebNotes", {
+  id: int("id").autoincrement().primaryKey(),
+  ownerType: varchar("ownerType", { length: 16 }).notNull(),
+  ownerId: int("ownerId").notNull(),
+  unitId: varchar("unitId", { length: 191 }).notNull(),
+  notesJson: json("notesJson").notNull(),
+  searchedAt: bigint("searchedAt", { mode: "number" }).notNull(),
+});

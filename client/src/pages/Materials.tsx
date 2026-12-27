@@ -6,7 +6,7 @@ import { useRef, useState, useCallback } from "react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
 import MaterialsTable, { toMaterialRows } from "@/components/MaterialsTable";
-import { MAX_UPLOAD_BYTES, MAX_UPLOAD_LABEL, uploadTooLargeMessage } from "@shared/uploadLimits";
+import { GUIDE_PAGES, MAX_UPLOAD_BYTES, UPLOAD_ACCEPT, UPLOAD_GUIDE, UPLOAD_TYPE_MESSAGE, estimatePages, isUploadMime, lengthIssue, uploadTooLargeMessage } from "@shared/uploadLimits";
 import {
   Upload,
   Trash2,
@@ -28,16 +28,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-const ALLOWED_TYPES: Record<string, string> = {
-  "application/pdf": "PDF",
-  "application/msword": "DOC",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "DOCX",
-  "application/vnd.ms-powerpoint": "PPT",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "PPTX",
-};
-
-const FILE_ACCEPT = ".pdf,.doc,.docx,.ppt,.pptx";
-
 function FileTypeBadge({ fileType }: { fileType?: string }) {
   const label = (fileType ?? "pdf").toUpperCase();
   return (
@@ -49,7 +39,7 @@ function FileTypeBadge({ fileType }: { fileType?: string }) {
 
 const VIEW_TITLES = {
   all: { title: "내 학습자료", desc: "자료를 선택하면 학습 구조와 단원별 진도를 볼 수 있습니다." },
-  groups: { title: "학습그룹", desc: "여러 자료를 하나의 학습 구조로 묶어 함께 학습합니다." },
+  groups: { title: "학습그룹", desc: "여러 자료를 하나의 학습 구조로 묶어 Curated QLoop로 함께 학습합니다." },
   upload: { title: "자료 등록", desc: "자료를 올리면 튜터가 학습 구조를 분석하고 질문을 준비합니다." },
 } as const;
 
@@ -116,8 +106,8 @@ export default function Materials() {
 
   const handleFile = useCallback(
     async (file: File, groupId?: number) => {
-      if (!ALLOWED_TYPES[file.type]) {
-        toast.error("PDF, DOC, DOCX, PPT, PPTX 파일만 업로드할 수 있습니다.");
+      if (!isUploadMime(file.type)) {
+        toast.error(UPLOAD_TYPE_MESSAGE);
         return;
       }
       if (file.size > MAX_UPLOAD_BYTES) {
@@ -190,6 +180,8 @@ export default function Materials() {
   const handleTextSubmit = useCallback(async () => {
     if (!textTitle.trim()) { toast.error("제목을 입력해주세요."); return; }
     if (textContent.trim().length < 10) { toast.error("내용을 10자 이상 입력해주세요."); return; }
+    const issue = lengthIssue(textContent);
+    if (issue) { toast.error(issue, { duration: 8000 }); return; }
     setTextUploading(true);
     try {
       const { documentId } = await uploadTextMutation.mutateAsync({
@@ -443,14 +435,14 @@ export default function Materials() {
                           <Upload size={20} className="text-white" />
                         </div>
                         <p className="text-sm font-semibold text-[var(--ink)] mb-1">파일을 드래그하거나 클릭하여 업로드</p>
-                        <p className="text-xs text-[var(--subtle)]">PDF / DOC / DOCX / PPT / PPTX · 최대 {MAX_UPLOAD_LABEL}</p>
+                        <p className="text-xs text-[var(--subtle)]">{UPLOAD_GUIDE}</p>
                       </>
                     )}
                   </div>
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept={FILE_ACCEPT}
+                    accept={UPLOAD_ACCEPT}
                     className="hidden"
                     onChange={(e) => {
                       const file = e.target.files?.[0];
@@ -482,7 +474,7 @@ export default function Materials() {
                       className="w-full border border-[var(--line)] rounded-lg px-3 py-2.5 text-sm text-[var(--ink)] outline-none focus:border-[var(--navy)] focus:ring-2 focus:ring-[var(--navy)]/10 transition-all resize-y"
                       disabled={textUploading}
                     />
-                    <p className="text-xs text-[var(--faint)] mt-1">{textContent.length.toLocaleString()}자</p>
+                    <p className="text-xs text-[var(--faint)] mt-1">{textContent.length.toLocaleString()}자 · A4 약 {estimatePages(textContent)}장 (한 자료는 {GUIDE_PAGES}장 정도까지)</p>
                   </div>
                   <button
                     onClick={handleTextSubmit}
@@ -503,9 +495,10 @@ export default function Materials() {
             <aside className="q-panel p-6 space-y-3">
               <h2 className="text-lg font-semibold">잘 분석되는 자료</h2>
               <ul className="space-y-2.5 text-sm text-[var(--ink-soft)] list-disc pl-5">
-                <li>한 문서는 15,000~25,000자(A4 10~15쪽)가 가장 좋습니다.</li>
-                <li>제목이 있는 절 4~6개로 나뉘어 있으면 단원이 고르게 만들어집니다.</li>
-                <li>25,000자를 넘는 부분은 분석되지 않습니다. 긴 자료는 나누어 올리고 학습그룹으로 묶어 주세요.</li>
+                <li>한 자료는 A4 {GUIDE_PAGES}장 정도까지 올릴 수 있습니다.</li>
+                <li>제목이 있는 절 3~5개로 나뉘어 있으면 단원이 고르게 만들어집니다.</li>
+                <li>긴 자료는 나누어 올린 뒤 학습그룹으로 묶으면 Curated QLoop로 함께 학습할 수 있습니다.</li>
+                <li>글을 선택할 수 있는 파일이어야 합니다. 스캔한 이미지는 읽지 못합니다.</li>
               </ul>
             </aside>
             </div>
@@ -610,7 +603,7 @@ export default function Materials() {
               <input
                 ref={groupFileInputRef}
                 type="file"
-                accept={FILE_ACCEPT}
+                accept={UPLOAD_ACCEPT}
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
@@ -766,7 +759,7 @@ function GroupRow({
               onClick={onAddFile}
               className="flex items-center gap-1.5 text-xs font-semibold text-[var(--subtle)] hover:text-[var(--navy)] transition-colors"
             >
-              <Plus size={12} /> 파일 추가 (PDF / DOC / DOCX / PPT / PPTX)
+              <Plus size={12} /> 파일 추가 (PDF / DOCX)
             </button>
           </div>
         </div>

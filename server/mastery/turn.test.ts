@@ -234,29 +234,29 @@ describe("완료 메시지 표시", () => {
   });
 });
 
-describe("공통자료 참고", () => {
+describe("인터넷 자료 참고 (Open QLoop)", () => {
   it("관련 부분을 질문 생성에만 넘기고 채점에는 넘기지 않는다", async () => {
     const { deps } = makeDeps();
-    deps.loadReference = vi.fn(async () => "[내 노트]\n공통자료 문단");
+    deps.loadReference = vi.fn(async () => ({ text: "[W1]\n인터넷 자료 문단", sources: { W1: [{ title: "통계청", url: "https://example.org/a" }] } }));
     const evaluate = vi.fn(deps.evaluateInvoke);
     deps.evaluateInvoke = evaluate;
     const ctx = { unitTitle: "단원", languageName: "Korean", startedAt: 0 };
     await startMasteryTurn(deps, ctx);
     const generate = vi.mocked(deps.generateInvoke);
-    expect(generate.mock.calls[0][1]).toContain("공통자료 문단");
+    expect(generate.mock.calls[0][1]).toContain("인터넷 자료 문단");
     expect(generate.mock.calls[0][0]).toContain("the SOURCE TEXT wins");
     await answerMasteryTurn(deps, ctx, GOOD);
-    expect(evaluate.mock.calls.flat().join("")).not.toContain("공통자료 문단");
+    expect(evaluate.mock.calls.flat().join("")).not.toContain("인터넷 자료 문단");
   });
 
   it("관련 부분이 없으면 지침도 넣지 않고, 도입 질문에서는 찾지 않는다", async () => {
     const ctx = { unitTitle: "단원", languageName: "Korean", startedAt: 0 };
     const none = makeDeps().deps;
-    none.loadReference = async () => "";
+    none.loadReference = async () => ({ text: "", sources: {} });
     await startMasteryTurn(none, ctx);
     expect(vi.mocked(none.generateInvoke).mock.calls[0].join("")).not.toContain("SUPPLEMENTARY MATERIAL");
     const diag = makeDeps({ policy: DEFAULT_MASTERY_POLICY }).deps;
-    diag.loadReference = vi.fn(async () => "x");
+    diag.loadReference = vi.fn(async () => ({ text: "x", sources: {} }));
     await startMasteryTurn(diag, ctx);
     expect(diag.loadReference).not.toHaveBeenCalled();
   });

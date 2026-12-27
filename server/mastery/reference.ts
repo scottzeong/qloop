@@ -1,12 +1,12 @@
 /**
- * 공통자료(Knowledge Library)를 학습 중에 참고한다 (2026-12-27).
- * - 학습목표와 채점 기준은 기본 자료만으로 만든다. 공통자료는 질문의 사례·연결과 역질문 답변에만 쓴다.
+ * Open QLoop의 인터넷 자료에서 지금 다루는 내용과 관련된 부분을 고른다 (2026-12-27).
+ * - 학습목표와 채점 기준은 올린 자료만으로 만든다. 인터넷 자료는 질문의 사례·연결과 역질문 답변에만 쓴다.
  * - 자료 전체가 아니라 지금 다루는 학습목표와 관련된 문단만 골라 넘긴다. 관련 문단이 없으면 넘기지 않는다.
  */
 export type ReferenceItem = { title: string; text: string | null };
 export type ReferenceQuery = { unitTitle: string; objectives: Array<{ title: string; statement: string }> };
 
-/** 한 번의 AI 호출에 넣는 공통자료 분량 */
+/** 한 번의 AI 호출에 넣는 참고 자료 분량 */
 export const REFERENCE_CHARS = 2400;
 const MAX_PASSAGES = 4;
 const PASSAGE_CHARS = 700;
@@ -57,7 +57,7 @@ const hasTerm = (passage: string, term: string) =>
   /^[a-z0-9]+$/.test(term) ? new RegExp(`(^|[^a-z0-9])${term}`).test(passage) : passage.includes(term);
 
 /**
- * 지금 다루는 학습목표와 관련된 공통자료 문단. 없으면 빈 문자열.
+ * 지금 다루는 학습목표와 관련된 참고 자료 문단. 없으면 빈 문자열.
  * 제목의 말이 하나 이상 있고, 서로 다른 검색어가 둘 이상 겹쳐야 관련 있다고 본다.
  */
 export function selectReference(items: ReferenceItem[], query: ReferenceQuery, maxChars = REFERENCE_CHARS): string {
