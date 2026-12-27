@@ -1,4 +1,5 @@
 import { COOKIE_NAME, ONE_YEAR_MS } from "../../shared/const";
+import { canUseService } from "../../shared/roles";
 import { ForbiddenError } from "../../shared/_core/errors";
 import { parse as parseCookieHeader } from "cookie";
 import type { Request } from "express";
@@ -83,6 +84,11 @@ class SDKServer {
 
     if (!user) {
       throw ForbiddenError("User not found");
+    }
+
+    // 정비 기간에는 이미 로그인된 일반 사용자의 세션도 받지 않는다
+    if (!canUseService(user.role)) {
+      throw ForbiddenError("Member login is closed");
     }
 
     return user;

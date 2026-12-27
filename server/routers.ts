@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { COOKIE_NAME, ONE_YEAR_MS, SESSION_TTL_MS, SIGNUP_CLOSED_MSG, SIGNUP_OPEN } from "../shared/const";
+import { COOKIE_NAME, ONE_YEAR_MS, SESSION_TTL_MS, SIGNUP_CLOSED_MSG, SIGNUP_OPEN, MEMBER_LOGIN_CLOSED_MSG } from "../shared/const";
+import { canUseService } from "../shared/roles";
 import {
   DOC_ANALYSIS_CHAR_LIMIT,
   computeDocumentCoverage,
@@ -2103,6 +2104,7 @@ export const appRouter = router({
           throw new TRPCError({ code: "UNAUTHORIZED", message: "이메일 또는 비밀번호가 올바르지 않습니다" });
         }
         resetLoginAttemptsDb(ip);
+        if (!canUseService(user.role)) throw new TRPCError({ code: "FORBIDDEN", message: MEMBER_LOGIN_CLOSED_MSG });
         const sessionToken = await sdk.createSessionToken(user.openId, { name: user.name || "", expiresInMs: SESSION_TTL_MS });
         const cookieOptions = getSessionCookieOptions(ctx.req);
         ctx.res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: SESSION_TTL_MS });
