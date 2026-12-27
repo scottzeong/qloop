@@ -1014,10 +1014,10 @@ function ContextaResultPanel({
           <p className="text-xs font-semibold opacity-70">핵심 요약</p>
           <p className="text-base font-bold leading-snug">{ca.one_sentence_summary as string}</p>
           <div className="flex flex-wrap gap-2 pt-0.5">
-            {ca.difficulty_level && <span className="text-xs bg-white/20 px-2.5 py-1 rounded-full font-medium">{ca.difficulty_level as string}</span>}
-            {ca.target_audience && <span className="text-xs bg-white/20 px-2.5 py-1 rounded-full font-medium">{ca.target_audience as string}</span>}
+            {!!ca.difficulty_level && <span className="text-xs bg-white/20 px-2.5 py-1 rounded-full font-medium">{ca.difficulty_level as string}</span>}
+            {!!ca.target_audience && <span className="text-xs bg-white/20 px-2.5 py-1 rounded-full font-medium">{ca.target_audience as string}</span>}
           </div>
-          {ca.keywords && <TagList items={(ca.keywords as string[]).slice(0, 8)} />}
+          {!!ca.keywords && <TagList items={(ca.keywords as string[]).slice(0, 8)} />}
         </div>
       )}
 
@@ -1031,13 +1031,13 @@ function ContextaResultPanel({
           {/* ① 내용 분석 */}
           {activeTab === "content" && ca && (
             <div className="space-y-4">
-              {ca.core_claims && (
+              {!!ca.core_claims && (
                 <div>
                   <p className="text-xs font-semibold text-[var(--subtle)] mb-2">핵심 주장</p>
                   <BulletList items={ca.core_claims as unknown[]} />
                 </div>
               )}
-              {ca.key_concepts && Array.isArray(ca.key_concepts) && ca.key_concepts.length > 0 && (
+              {!!ca.key_concepts && Array.isArray(ca.key_concepts) && ca.key_concepts.length > 0 && (
                 <div>
                   <p className="text-xs font-semibold text-[var(--subtle)] mb-2">핵심 개념</p>
                   <div className="space-y-2">
@@ -1051,7 +1051,7 @@ function ContextaResultPanel({
                   </div>
                 </div>
               )}
-              {ca.important_facts && (
+              {!!ca.important_facts && (
                 <div>
                   <p className="text-xs font-semibold text-[var(--subtle)] mb-2">중요 사실</p>
                   <BulletList items={ca.important_facts as unknown[]} />
@@ -1063,13 +1063,13 @@ function ContextaResultPanel({
           {/* ② 구조 분석 */}
           {activeTab === "structure" && sa && (
             <div className="space-y-4">
-              {sa.structure_type && (
+              {!!sa.structure_type && (
                 <div>
                   <p className="text-xs font-semibold text-[var(--subtle)] mb-2">구조 유형</p>
                   <span className="text-sm font-semibold bg-[var(--navy)]/10 text-[var(--navy)] px-3 py-1.5 rounded-lg">{sa.structure_type as string}</span>
                 </div>
               )}
-              {sa.flow && Array.isArray(sa.flow) && (
+              {!!sa.flow && Array.isArray(sa.flow) && (
                 <div>
                   <p className="text-xs font-semibold text-[var(--subtle)] mb-2">전개 흐름</p>
                   <div className="flex flex-wrap gap-2 items-center">
@@ -1082,7 +1082,7 @@ function ContextaResultPanel({
                   </div>
                 </div>
               )}
-              {sa.section_roles && Array.isArray(sa.section_roles) && (
+              {!!sa.section_roles && Array.isArray(sa.section_roles) && (
                 <div>
                   <p className="text-xs font-semibold text-[var(--subtle)] mb-2">섹션 역할</p>
                   <div className="space-y-2">
@@ -1101,10 +1101,10 @@ function ContextaResultPanel({
           {/* ③ 논리 분석 */}
           {activeTab === "logic" && la && (
             <div className="space-y-4">
-              {la.overall_logic_summary && (
+              {!!la.overall_logic_summary && (
                 <p className="text-sm text-[var(--subtle)] bg-[var(--wash-2)] border border-[var(--line)] rounded-lg p-3">{la.overall_logic_summary as string}</p>
               )}
-              {la.arguments && Array.isArray(la.arguments) && (
+              {!!la.arguments && Array.isArray(la.arguments) && (
                 <div className="space-y-3">
                   {(la.arguments as Array<{claim:string;grounds:unknown[];weaknesses:unknown[];strength:string}>).map((arg, i) => (
                     <div key={i} className="bg-[var(--wash-2)] border border-[var(--line)] rounded-lg p-4 space-y-2">
@@ -1127,7 +1127,7 @@ function ContextaResultPanel({
           {/* ④ 개념 요약 */}
           {activeTab === "concept" && cs && (
             <div className="space-y-3">
-              {cs.concepts && Array.isArray(cs.concepts) &&
+              {!!cs.concepts && Array.isArray(cs.concepts) &&
                 (cs.concepts as Array<{name:string;definition:string;why_it_matters:string;examples:string[]}>).map((c, i) => (
                   <div key={i} className="bg-[var(--wash-2)] border border-[var(--line)] rounded-lg p-4 space-y-1.5">
                     <p className="font-bold text-sm">{c.name}</p>
@@ -1143,10 +1143,10 @@ function ContextaResultPanel({
           {/* ⑤ 이해 요약 */}
           {activeTab === "understanding" && us && (
             <div className="space-y-4">
-              {us.plain_language_summary && (
+              {!!us.plain_language_summary && (
                 <p className="text-sm text-[var(--subtle)] bg-[var(--wash-2)] border border-[var(--line)] rounded-lg p-4 leading-relaxed">{us.plain_language_summary as string}</p>
               )}
-              {us.learning_path && Array.isArray(us.learning_path) && (
+              {!!us.learning_path && Array.isArray(us.learning_path) && (
                 <div>
                   <p className="text-xs font-semibold text-[var(--subtle)] mb-2">권장 학습 순서</p>
                   <div className="space-y-2">
@@ -1159,7 +1159,7 @@ function ContextaResultPanel({
                   </div>
                 </div>
               )}
-              {us.check_questions && Array.isArray(us.check_questions) && (us.check_questions as string[]).length > 0 && (
+              {!!us.check_questions && Array.isArray(us.check_questions) && (us.check_questions as string[]).length > 0 && (
                 <div>
                   <p className="text-xs font-semibold text-[var(--subtle)] mb-2">이해 확인 질문</p>
                   <div className="space-y-1.5">
@@ -1183,26 +1183,26 @@ function ContextaResultPanel({
                   ct.reliability_score === "높음" ? "bg-[var(--success-light)] text-[var(--success)]" :
                   ct.reliability_score === "보통" ? "bg-[var(--warning-light)] text-[var(--warning)]" : "bg-[var(--danger-light)] text-[var(--danger)]"
                 }`}>{ct.reliability_score as string}</span>
-                {ct.reliability_reason && <span className="text-xs text-[var(--faint)]">{ct.reliability_reason as string}</span>}
+                {!!ct.reliability_reason && <span className="text-xs text-[var(--faint)]">{ct.reliability_reason as string}</span>}
               </div>
-              {ct.overall_assessment && (
+              {!!ct.overall_assessment && (
                 <p className="text-sm text-[var(--subtle)] bg-[var(--wash-2)] border border-[var(--line)] rounded-lg p-3">{ct.overall_assessment as string}</p>
               )}
               <div className="grid grid-cols-2 gap-3">
-                {ct.strengths && (ct.strengths as string[]).length > 0 && (
+                {!!ct.strengths && (ct.strengths as string[]).length > 0 && (
                   <div className="bg-[var(--success-light)] border border-[var(--success)]/25 rounded-lg p-3">
                     <p className="text-xs font-bold text-[var(--success)] mb-2">강점</p>
                     <BulletList items={(ct.strengths as unknown[]).slice(0, 3)} />
                   </div>
                 )}
-                {ct.weaknesses && (ct.weaknesses as string[]).length > 0 && (
+                {!!ct.weaknesses && (ct.weaknesses as string[]).length > 0 && (
                   <div className="bg-[var(--danger-light)] border border-[var(--danger)]/25 rounded-lg p-3">
                     <p className="text-xs font-bold text-[var(--danger)] mb-2">약점</p>
                     <BulletList items={(ct.weaknesses as unknown[]).slice(0, 3)} />
                   </div>
                 )}
               </div>
-              {ct.unanswered_questions && Array.isArray(ct.unanswered_questions) && (ct.unanswered_questions as string[]).length > 0 && (
+              {!!ct.unanswered_questions && Array.isArray(ct.unanswered_questions) && (ct.unanswered_questions as string[]).length > 0 && (
                 <div>
                   <p className="text-xs font-semibold text-[var(--subtle)] mb-2">미답 질문</p>
                   <BulletList items={(ct.unanswered_questions as unknown[]).slice(0, 4)} />
@@ -2119,7 +2119,7 @@ export default function DocumentDetail() {
                     <div>
                       <div className="text-sm font-bold">Curated QLoop</div>
                       <div className={`text-xs mt-0.5 ${qloopModel === "curated" ? "opacity-70" : "text-[var(--faint)]"}`}>
-                        Core QLoop + 내 Knowledge Library 자료 자동 참조
+                        Core QLoop + 내 공통자료 중 학습 내용과 관련된 부분 참고
                         {myLibraryItems.length > 0 && <span className={`ml-1 font-bold ${qloopModel === "curated" ? "opacity-90" : "text-[var(--navy)]"}`}>({myLibraryItems.length}개 등록됨)</span>}
                       </div>
                     </div>

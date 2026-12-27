@@ -4,6 +4,7 @@ import { useLocation, useSearch } from "wouter";
 import PageHeader from "@/components/PageHeader";
 import { BookOpen, Play, Award, Trash2, X, Layers, CheckCircle2, MessageSquare, Clock, PauseCircle, MessagesSquare } from "lucide-react";
 import StatCard from "@/components/StatCard";
+import UnitProgressBar, { unitProgressText } from "@/components/UnitProgressBar";
 import { Streamdown } from "streamdown";
 import { useState, useMemo } from "react";
 import { toast } from "sonner";
@@ -15,12 +16,6 @@ const SORT_LABELS: Record<SortMode, string> = {
   progress: "진도율",
   toc: "목차순",
 };
-
-const MIN_QUESTIONS = 24;
-
-function calcProgress(answeredQuestions: number | null | undefined): number {
-  return Math.min(Math.round(((answeredQuestions ?? 0) / MIN_QUESTIONS) * 100), 100);
-}
 
 export default function SessionHistory() {
   const [, navigate] = useLocation();
@@ -34,6 +29,19 @@ export default function SessionHistory() {
   const { data: sessions, isLoading, refetch } = trpc.session.list.useQuery(undefined, {
     enabled: isAuthenticated,
   });
+
+  const { data: units } = trpc.session.unitProgress.useQuery(undefined, { enabled: isAuthenticated });
+  type SessionRow = NonNullable<typeof sessions>[number];
+  /** 이 세션이 다룬 단원의 숙달 진도 (예전 방식 세션이나 첫 질문 전이면 없음) */
+  const unitOf = (s: SessionRow) =>
+    s.masteryMode === 1
+      ? units?.find((u) => u.unitId === s.masteryUnitId && u.ownerType === (s.groupId ? "group" : "document") && u.ownerId === (s.groupId ?? s.documentId))
+      : undefined;
+  /** 진도는 단원 단위이므로 그 단원을 가장 최근에 학습한 세션에만 보여 준다 */
+  const progressOf = (s: SessionRow) => {
+    const unit = unitOf(s);
+    return unit?.latestSessionId === s.id ? unit : undefined;
+  };
 
   const { data: selectedSessionData } = trpc.session.get.useQuery(
     { sessionId: selectedSession ?? 0 },
@@ -58,7 +66,7 @@ export default function SessionHistory() {
   const isVisible = (st: string) => st === "active" || st === "paused" || st === "completed";
   const visibleSessions = sessions?.filter((s) => isVisible(s.status)) ?? [];
   const completedSessions = visibleSessions.filter((s) => s.status === "completed");
-  const fullyCompletedCount = visibleSessions.filter((s) => calcProgress(s.answeredQuestions) >= 100).length;
+  const masteredCount = units?.filter((u) => u.topicStatus === "mastered").length;
 
   const sortedSessions = useMemo(() => {
     if (!sessions) return [];
@@ -66,9 +74,15 @@ export default function SessionHistory() {
       (s) => isVisible(s.status) && (statusFilter === "all" || (statusFilter === "completed") === (s.status === "completed"))
     );
     if (sortMode === "time") return arr.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    if (sortMode === "progress") return arr.sort((a, b) => calcProgress(b.answeredQuestions) - calcProgress(a.answeredQuestions));
+    if (sortMode === "progress") {
+      const ratio = (s: SessionRow) => {
+        const p = progressOf(s);
+        return p && p.total > 0 ? p.passed / p.total : -1;
+      };
+      return arr.sort((a, b) => ratio(b) - ratio(a));
+    }
     return arr.sort((a, b) => (a.startTopicId ?? "").localeCompare(b.startTopicId ?? "", undefined, { numeric: true }));
-  }, [sessions, sortMode, statusFilter]);
+  }, [sessions, units, sortMode, statusFilter]);
 
   if (isLoading) {
     return (
@@ -100,7 +114,7 @@ export default function SessionHistory() {
           <dl className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 xl:gap-6">
             <StatCard icon={<Layers size={17} />} value={visibleSessions.length} label="전체 세션" tone="neutral" />
             <StatCard icon={<CheckCircle2 size={17} />} value={completedSessions.length} label="완료 세션" tone="success" />
-            <StatCard icon={<Award size={17} />} value={fullyCompletedCount} label="학습완료" />
+            <StatCard icon={<Award size={17} />} value={masteredCount ?? "–"} label="숙달한 단원" />
             <StatCard icon={<MessageSquare size={17} />} value={visibleSessions.reduce((acc, s) => acc + (s.answeredQuestions ?? 0), 0)} label="총 답변 수" tone="warning" />
           </dl>
         </header>
@@ -141,8 +155,8 @@ export default function SessionHistory() {
               <ol className="divide-y divide-[var(--line)]">
                 {sortedSessions.map((s) => {
                   const isSelected = selectedSession === s.id;
-                  const progress = calcProgress(s.answeredQuestions);
-                  const isFullyCompleted = progress >= 100;
+                  const progress = progressOf(s);
+                  const continuedLater = !progress && !!unitOf(s);
                   const isDeleting = deleteConfirm === s.id;
 
                   return (
@@ -159,9 +173,9 @@ export default function SessionHistory() {
                           <div className="flex items-center gap-2 mb-1 flex-wrap">
                             <p className="text-sm font-semibold truncate">{s.startTopicTitle || "학습 세션"}</p>
                             {statusPill(s.status)}
-                            {isFullyCompleted && (
+                            {progress?.topicStatus === "mastered" && (
                               <span className="flex items-center gap-0.5 text-micro text-[var(--navy)]">
-                                <Award size={11} /> 학습완료
+                                <Award size={11} /> 단원 숙달
                               </span>
                             )}
                           </div>
@@ -207,12 +221,14 @@ export default function SessionHistory() {
                       </div>
 
                       <div className="mt-3 pl-[3.125rem] flex items-center gap-3">
-                        <div className="flex-1 bg-[var(--wash)] h-1.5 rounded-full overflow-hidden">
-                          <div className={`h-1.5 rounded-full transition-all ${isFullyCompleted ? "bg-[var(--success)]" : "bg-[var(--navy)]"}`} style={{ width: `${progress}%` }} />
-                        </div>
-                        <span className={`text-xs tabular-nums w-9 text-right ${isFullyCompleted ? "text-[var(--navy)] font-semibold" : "text-[var(--faint)]"}`}>
-                          {progress}%
-                        </span>
+                        {progress ? (
+                          <>
+                            <UnitProgressBar progress={progress} />
+                            <span className="text-xs tabular-nums whitespace-nowrap text-[var(--ink-soft)]">{unitProgressText(progress)}</span>
+                          </>
+                        ) : continuedLater ? (
+                          <span className="text-xs text-[var(--subtle)]">같은 단원을 이후 세션에서 이어서 학습했습니다</span>
+                        ) : null}
                       </div>
                     </li>
                   );
@@ -249,11 +265,14 @@ export default function SessionHistory() {
                       </div>
 
                       <dl className="grid grid-cols-3 rounded-xl bg-[var(--paper)] border border-[var(--line)] mb-5 px-4">
-                        {[
-                          { value: selectedSessionData.answeredQuestions ?? 0, label: "답변 수" },
-                          { value: MIN_QUESTIONS, label: "목표 답변" },
-                          { value: `${calcProgress(selectedSessionData.answeredQuestions)}%`, label: "진도율", accent: true },
-                        ].map(({ value, label, accent }, k) => (
+                        {(() => {
+                          const unit = progressOf(selectedSessionData);
+                          return [
+                            { value: selectedSessionData.answeredQuestions ?? 0, label: "답변 수" },
+                            { value: unit ? `${unit.passed}/${unit.total}` : "–", label: "통과한 칸", accent: true },
+                            { value: unit ? unit.assisted : "–", label: "힌트 도움 통과" },
+                          ];
+                        })().map(({ value, label, accent }, k) => (
                           <div key={label} className={`py-4 ${k > 0 ? "pl-5 border-l border-[var(--line)]" : ""}`}>
                             <dd className={`q-serif text-2xl font-semibold ${accent ? "text-[var(--navy)]" : "text-[var(--ink)]"}`}>{value}</dd>
                             <dt className="text-xs text-[var(--subtle)] mt-0.5">{label}</dt>

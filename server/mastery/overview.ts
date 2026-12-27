@@ -5,12 +5,12 @@
  * 채점 기준(체크포인트) 문구는 정답을 드러내므로 어떤 응답에도 담지 않는다.
  */
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { documentGroups, documents, learnerMasteryStates, learningSessions, questionEvaluations } from "../../drizzle/schema";
+import { documentGroups, documents, learnerMasteryStates, learningSessions, questionEvaluations, type LearnerMasteryState } from "../../drizzle/schema";
 import { getDb } from "../db";
 import { listLearningUnits, type SelectedStructure } from "../../shared/learningUnits";
 import type { RubricLevel } from "../../shared/objectives";
-import { initialObjectiveState, isAssisted, requiredLevels, type LevelStatus, type MasteryObjective, type ObjectiveState } from "./rules";
-import { getUnitMastery, loadUnitObjectives, reconcileMastery, type MasteryOwner, type UnitObjective } from "./store";
+import { computeProgress, initialObjectiveState, isAssisted, requiredLevels, type LevelStatus, type MasteryObjective, type ObjectiveState, type TopicStatus } from "./rules";
+import { loadObjectivesForUnits, reconcileMastery, rowToMastery, unitKeyOf, type UnitMastery, type UnitObjective } from "./store";
 
 export type LevelView = { level: RubricLevel; status: LevelStatus; assisted: boolean };
 export type ObjectiveView = { id: string; title: string; importance: "core" | "supporting"; levels: LevelView[]; passed: boolean };
@@ -66,6 +66,79 @@ export function acknowledgedQuotes(state: ObjectiveState | undefined, max = 5): 
 }
 
 export type OwnerProgress = { ownerType: "document" | "group"; ownerId: number; totalUnits: number; startedUnits: number; masteredUnits: number };
+
+/** 단원 하나의 숙달 진도 (칸 = 학습목표 × 단계 + 통합 질문). 학습 세션 화면과 같은 계산 */
+export type UnitProgress = {
+  ownerType: "document" | "group";
+  ownerId: number;
+  unitId: string;
+  title: string;
+  passed: number;
+  total: number;
+  assisted: number;
+  gaps: number;
+  topicStatus: TopicStatus;
+  updatedAt: Date;
+  /** 이 단원을 가장 최근에 학습한 세션. 진도는 단원 단위라 예전 세션에는 붙이지 않는다 */
+  latestSessionId: number | null;
+};
+
+type UnitSessionRow = { id: number; documentId: number; groupId: number | null; masteryMode: number; masteryUnitId: string | null; startTopicTitle: string | null };
+
+export function buildUnitProgress(
+  rows: LearnerMasteryState[],
+  objectivesOf: Map<string, { version: number; objectives: UnitObjective[]; unitTitle: string | null }>,
+  sessions: UnitSessionRow[]
+): UnitProgress[] {
+  const latest = new Map<string, UnitSessionRow>();
+  for (const s of sessions) {
+    if (s.masteryMode !== 1 || !s.masteryUnitId) continue;
+    const key = s.groupId ? unitKeyOf("group", s.groupId, s.masteryUnitId) : unitKeyOf("document", s.documentId, s.masteryUnitId);
+    const prev = latest.get(key);
+    if (!prev || s.id > prev.id) latest.set(key, s);
+  }
+  return rows
+    .flatMap((row): UnitProgress[] => {
+      const key = unitKeyOf(row.ownerType, row.ownerId, row.unitId);
+      const loaded = objectivesOf.get(key);
+      if (!loaded || loaded.objectives.length === 0) return [];
+      const m = reconcileMastery(rowToMastery(row), loaded.version, loaded.objectives.map((o) => o.id));
+      const { passed, total, assisted, gaps } = computeProgress(loaded.objectives, m.states, m.synthesis);
+      const session = latest.get(key);
+      return [
+        {
+          ownerType: row.ownerType === "group" ? "group" : "document",
+          ownerId: row.ownerId,
+          unitId: row.unitId,
+          title: session?.startTopicTitle || loaded.unitTitle || "학습 단원",
+          passed,
+          total,
+          assisted,
+          gaps,
+          topicStatus: m.topicStatus,
+          updatedAt: row.updatedAt,
+          latestSessionId: session?.id ?? null,
+        },
+      ];
+    })
+    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+}
+
+/** 학습 리포트용: 목표별로 스스로 통과한 단계와 다시 볼 단계 (채점 기준 문구는 담지 않음) */
+export function summarizeUnitReport(objectives: UnitObjective[], m: UnitMastery) {
+  const label: Record<RubricLevel, string> = { L1: "기초 이해", L2: "심화 추론", L3: "응용" };
+  const views = toObjectiveViews(objectives, m.states);
+  const lines = (pick: (l: LevelView) => boolean, suffix = "") =>
+    views.flatMap((v) => {
+      const levels = v.levels.filter(pick).map((l) => label[l.level]);
+      return levels.length ? [`${v.title} — ${levels.join(", ")}${suffix}`] : [];
+    });
+  return {
+    progress: computeProgress(objectives, m.states, m.synthesis),
+    strong: lines((l) => l.status === "passed" && !l.assisted),
+    weak: [...lines((l) => l.status === "gap" || l.status === "skipped"), ...lines((l) => l.status === "passed" && l.assisted, " (힌트 도움)")],
+  };
+}
 
 type OwnerRow = { id: number; structure: unknown; selectedStructure: SelectedStructure | null; structureLocked: number };
 type StateRow = { ownerType: string; ownerId: number; unitId: string; topicStatus: string };
@@ -133,20 +206,25 @@ export async function getLearningOverview(userId: number) {
   const groupIds = new Set(groupRows.map((g) => g.id));
   const live = stateRows.filter((s) => (s.ownerType === "group" ? groupIds : docIds).has(s.ownerId));
 
-  const views = await Promise.all(
-    live.map(async (s) => {
-      const owner: MasteryOwner = { type: s.ownerType === "group" ? "group" : "document", id: s.ownerId };
-      return loadUnitViews(userId, owner, s.unitId);
-    })
-  );
-  const objectives = views.flat();
+  const session = sessionRows[0];
+  const sessionUnit =
+    session && session.masteryMode === 1 && session.masteryUnitId
+      ? { ownerType: session.groupId ? "group" : "document", ownerId: session.groupId ?? session.documentId, unitId: session.masteryUnitId }
+      : null;
+  const objectivesOf = await loadObjectivesForUnits(sessionUnit ? [...live, sessionUnit] : live);
+  const viewsOf = (u: { ownerType: string; ownerId: number; unitId: string }): ObjectiveView[] => {
+    const loaded = objectivesOf.get(unitKeyOf(u.ownerType, u.ownerId, u.unitId));
+    if (!loaded || loaded.objectives.length === 0) return [];
+    const row = live.find((s) => s.ownerType === u.ownerType && s.ownerId === u.ownerId && s.unitId === u.unitId);
+    const m = reconcileMastery(row ? rowToMastery(row) : null, loaded.version, loaded.objectives.map((o) => o.id));
+    return toObjectiveViews(loaded.objectives, m.states);
+  };
+  const objectives = live.flatMap(viewsOf);
   const passedCells = objectives.flatMap((o) => o.levels).filter((l) => l.status === "passed");
 
-  const session = sessionRows[0];
   let current = null;
   if (session) {
-    const owner: MasteryOwner = session.groupId ? { type: "group", id: session.groupId } : { type: "document", id: session.documentId };
-    const unit = session.masteryMode === 1 && session.masteryUnitId ? await loadUnitViews(userId, owner, session.masteryUnitId) : [];
+    const unit = sessionUnit ? viewsOf(sessionUnit) : [];
     const next = nextCell(unit);
     current = {
       sessionId: session.id,
@@ -172,9 +250,28 @@ export async function getLearningOverview(userId: number) {
   };
 }
 
-async function loadUnitViews(userId: number, owner: MasteryOwner, unitId: string): Promise<ObjectiveView[]> {
-  const { version, objectives } = await loadUnitObjectives(owner, unitId);
-  if (objectives.length === 0) return [];
-  const m = reconcileMastery(await getUnitMastery(userId, owner, unitId), version, objectives.map((o) => o.id));
-  return toObjectiveViews(objectives, m.states);
+/** 학습한 모든 단원의 진도 (최근 학습 순). 지워진 자료의 단원은 뺀다 */
+export async function listUnitProgress(userId: number): Promise<UnitProgress[]> {
+  const db = await getDb();
+  if (!db) throw new Error("DB 연결 실패");
+  const [rows, docs, groups, sessions] = await Promise.all([
+    db.select().from(learnerMasteryStates).where(eq(learnerMasteryStates.userId, userId)),
+    db.select({ id: documents.id }).from(documents).where(eq(documents.userId, userId)),
+    db.select({ id: documentGroups.id }).from(documentGroups).where(eq(documentGroups.userId, userId)),
+    db
+      .select({
+        id: learningSessions.id,
+        documentId: learningSessions.documentId,
+        groupId: learningSessions.groupId,
+        masteryMode: learningSessions.masteryMode,
+        masteryUnitId: learningSessions.masteryUnitId,
+        startTopicTitle: learningSessions.startTopicTitle,
+      })
+      .from(learningSessions)
+      .where(eq(learningSessions.userId, userId)),
+  ]);
+  const docIds = new Set(docs.map((d) => d.id));
+  const groupIds = new Set(groups.map((g) => g.id));
+  const live = rows.filter((r) => (r.ownerType === "group" ? groupIds : docIds).has(r.ownerId));
+  return buildUnitProgress(live, await loadObjectivesForUnits(live), sessions);
 }

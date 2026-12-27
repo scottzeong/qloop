@@ -83,7 +83,7 @@ export default function Materials() {
     enabled: isAuthenticated,
     // 분석 중인 문서가 있을 때만 3초 폴링 (단일 쿼리로 통합)
     refetchInterval: (query) => {
-      const docs = (query.state.data as typeof documents) ?? [];
+      const docs = query.state.data ?? [];
       const analyzing = docs.some(
         (d) => d.analysisStatus === "analyzing" || (d.analysisStatus === "pending" && (d as any).analysisStep)
       );

@@ -9,6 +9,7 @@ import { RUBRIC_LEVELS, type Checkpoint, type RubricLevel } from "../../shared/o
 import { mergeUnitSources, type UnitSource } from "../../shared/learningUnits";
 import { evaluateAnswer, type DimensionScores, type EvalCheckpoint, type JsonInvoke } from "./evaluate";
 import { generateQuestion, type LastExchange, type QuestionTypeGuide } from "./generate";
+import type { ReferenceQuery } from "./reference";
 import { planNext, type HistoryItem, type LastOutcome, type Plan, type PlanMode } from "./planner";
 import {
   applyAnswer,
@@ -74,6 +75,8 @@ export type MasteryTurnDeps = {
   loadMastery(): Promise<UnitMastery | null>;
   saveMastery(m: UnitMastery): Promise<void>;
   loadSourceText(sources: UnitSource[], maxChars: number): Promise<string>;
+  /** 공통자료에서 지금 다루는 목표와 관련된 부분 (Curated/Open 세션만, 없으면 빈 문자열) */
+  loadReference?(query: ReferenceQuery): Promise<string>;
   listSessionQuestions(): Promise<MasteryQuestionRecord[]>;
   saveQuestion(q: NewQuestion): Promise<number>;
   saveEvaluation(e: EvaluationRecord): Promise<void>;
@@ -169,6 +172,14 @@ async function askPlanned(
     plan.objectiveId && lastRecord?.objectiveId && lastRecord.objectiveId !== plan.objectiveId
       ? objectives.find((o) => o.id === lastRecord.objectiveId)?.title
       : undefined;
+  const [typeGuide, sourceText, referenceText] = await Promise.all([
+    deps.typeGuide(plan.questionType),
+    sourcesFor(deps, involved),
+    // 진단 질문은 이미 아는 것을 묻는 자리라 공통자료를 쓰지 않는다
+    plan.mode === "diagnostic" || !deps.loadReference
+      ? ""
+      : deps.loadReference({ unitTitle: ctx.unitTitle, objectives: involved.map((o) => ({ title: o.title, statement: o.statement })) }),
+  ]);
   const generated = await generateQuestion(
     deps.generateInvoke,
     {
@@ -177,11 +188,12 @@ async function askPlanned(
       level: plan.level,
       mode: plan.mode,
       questionType: plan.questionType,
-      typeGuide: await deps.typeGuide(plan.questionType),
+      typeGuide,
       objectives: involved.map((o) => ({ title: o.title, statement: o.statement })),
       tutorNotes: notesOf(involved),
       checkpoints: plan.mode === "diagnostic" ? [] : checkpoints.map((c) => ({ id: c.id, text: c.text })),
-      sourceText: await sourcesFor(deps, involved),
+      sourceText,
+      referenceText,
       languageName: ctx.languageName,
       learnerLevelInstruction: ctx.learnerLevelInstruction,
       recentConversation: ctx.recentConversation,

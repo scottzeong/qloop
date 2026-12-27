@@ -4,6 +4,7 @@ import { getLoginUrl } from "@/const";
 import PageHeader from "@/components/PageHeader";
 import { Flame, Trophy, Target, BookOpen, TrendingUp, Award } from "lucide-react";
 import StatCard from "@/components/StatCard";
+import UnitProgressBar, { unitProgressText } from "@/components/UnitProgressBar";
 
 // ─── 84일 히트맵 (GitHub-style) ──────────────────────────────────────────────
 
@@ -62,27 +63,6 @@ function ActivityHeatmap({ data }: { data: Array<{ date: string; count: number }
   );
 }
 
-// ─── 토픽 숙련도 바 ───────────────────────────────────────────────────────────
-
-function TopicBar({ topic, pct }: { topic: string; pct: number }) {
-  const color =
-    pct >= 100 ? "var(--success)" : pct >= 60 ? "var(--navy)" : "var(--navy-mid)";
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-1">
-        <span className="text-sm text-[var(--ink)] truncate max-w-[75%]">{topic}</span>
-        <span className="text-xs font-semibold tabular-nums" style={{ color }}>{pct}%</span>
-      </div>
-      <div className="w-full h-1.5 bg-[var(--wash)] rounded-full overflow-hidden">
-        <div
-          className="h-1.5 rounded-full transition-all duration-700"
-          style={{ width: `${pct}%`, backgroundColor: color }}
-        />
-      </div>
-    </div>
-  );
-}
-
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function MyPage() {
@@ -91,6 +71,7 @@ export default function MyPage() {
   const { data: stats, isLoading } = trpc.session.getStats.useQuery(undefined, {
     enabled: isAuthenticated,
   });
+  const { data: units, isError: unitsFailed } = trpc.session.unitProgress.useQuery(undefined, { enabled: isAuthenticated });
 
   if (loading) {
     return (
@@ -163,21 +144,32 @@ export default function MyPage() {
           </div>
         </section>
 
-        {/* 토픽 숙련도 */}
+        {/* 단원별 숙달 진도 */}
         <section className="q-panel">
           <div className="q-panel-head">
-            <h2 className="q-panel-title"><span className="q-tile q-tile-sm q-tile-success"><BookOpen size={14} /></span>토픽 숙련도</h2>
-            <span className="text-micro text-[var(--faint)]">기준: 24문답 = 100%</span>
+            <h2 className="q-panel-title"><span className="q-tile q-tile-sm q-tile-success"><BookOpen size={14} /></span>단원별 숙달 진도</h2>
+            <span className="text-xs text-[var(--subtle)]">1칸 = 학습목표 하나의 한 단계</span>
           </div>
           <div className="q-panel-body">
-          {stats.topicMastery.length > 0 ? (
-            <div className="space-y-3">
-              {stats.topicMastery.map((t, i) => (
-                <TopicBar key={i} topic={t.topic} pct={t.pct} />
+          {units && units.length > 0 ? (
+            <ul className="space-y-5">
+              {units.map((u) => (
+                <li key={`${u.ownerType}:${u.ownerId}:${u.unitId}`}>
+                  <div className="flex items-baseline justify-between gap-4 mb-1.5">
+                    <span className="text-sm font-semibold text-[var(--ink)] truncate">{u.title}</span>
+                    <span className="text-xs text-[var(--ink-soft)] tabular-nums whitespace-nowrap">{unitProgressText(u)}</span>
+                  </div>
+                  <UnitProgressBar progress={u} />
+                  <p className="text-xs text-[var(--subtle)] mt-1.5">
+                    {u.topicStatus === "mastered" ? "숙달" : u.topicStatus === "completed_with_gaps" ? "학습 마침 · 복습할 부분 있음" : "학습 중"}
+                  </p>
+                </li>
               ))}
-            </div>
+            </ul>
           ) : (
-            <p className="text-sm text-[var(--faint)]">완료된 세션이 없습니다.</p>
+            <p className="text-sm text-[var(--subtle)]">
+              {unitsFailed ? "진도를 불러오지 못했습니다. 잠시 후 다시 열어 주세요." : units ? "아직 학습한 단원이 없습니다." : "불러오는 중"}
+            </p>
           )}
           </div>
         </section>

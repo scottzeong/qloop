@@ -4,8 +4,8 @@
  * - 학습자별 숙달 상태(learnerMasteryStates, 단위당 1행)를 읽고 쓴다
  *   학습목표가 다시 생성되어 행 ID 목록이 바뀌면 이전 상태는 다른 목표에 대한 것이므로 새로 시작한다
  */
-import { and, asc, eq } from "drizzle-orm";
-import { learnerMasteryStates, learningObjectiveJobs, learningObjectives } from "../../drizzle/schema";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { learnerMasteryStates, learningObjectiveJobs, learningObjectives, type LearnerMasteryState } from "../../drizzle/schema";
 import { getDb } from "../db";
 import { RUBRIC_LEVELS, parseTutorNotes, type Checkpoint, type RubricLevel, type TutorNotes } from "../../shared/objectives";
 import type { UnitSource } from "../../shared/learningUnits";
@@ -154,6 +154,36 @@ export async function loadUnitObjectives(owner: MasteryOwner, unitId: string): P
   return { version: job.version, objectives: toUnitObjectives(rows) };
 }
 
+export const unitKeyOf = (ownerType: string, ownerId: number, unitId: string) => `${ownerType}:${ownerId}:${unitId}`;
+
+/** 여러 학습 단위의 승인된 학습목표를 한 번에 불러온다 (목록 화면용). 키는 unitKeyOf */
+export async function loadObjectivesForUnits(
+  units: Array<{ ownerType: string; ownerId: number; unitId: string }>
+): Promise<Map<string, { version: number; objectives: UnitObjective[]; unitTitle: string | null }>> {
+  const out = new Map<string, { version: number; objectives: UnitObjective[]; unitTitle: string | null }>();
+  if (units.length === 0) return out;
+  const db = await requireDb();
+  const ownerIds = Array.from(new Set(units.map((u) => u.ownerId)));
+  const unitIds = Array.from(new Set(units.map((u) => u.unitId)));
+  const [jobs, rows] = await Promise.all([
+    db
+      .select({ ownerType: learningObjectiveJobs.ownerType, ownerId: learningObjectiveJobs.ownerId, version: learningObjectiveJobs.version })
+      .from(learningObjectiveJobs)
+      .where(inArray(learningObjectiveJobs.ownerId, ownerIds)),
+    db
+      .select()
+      .from(learningObjectives)
+      .where(and(inArray(learningObjectives.ownerId, ownerIds), inArray(learningObjectives.unitId, unitIds), eq(learningObjectives.status, "approved"))),
+  ]);
+  const versionOf = new Map(jobs.map((j) => [`${j.ownerType}:${j.ownerId}`, j.version]));
+  for (const u of units) {
+    const version = versionOf.get(`${u.ownerType}:${u.ownerId}`) ?? 0;
+    const mine = rows.filter((r) => r.ownerType === u.ownerType && r.ownerId === u.ownerId && r.unitId === u.unitId && r.version === version);
+    out.set(unitKeyOf(u.ownerType, u.ownerId, u.unitId), { version, objectives: toUnitObjectives(mine), unitTitle: mine[0]?.unitTitle ?? null });
+  }
+  return out;
+}
+
 const unitWhere = (userId: number, owner: MasteryOwner, unitId: string) =>
   and(
     eq(learnerMasteryStates.userId, userId),
@@ -162,10 +192,8 @@ const unitWhere = (userId: number, owner: MasteryOwner, unitId: string) =>
     eq(learnerMasteryStates.unitId, unitId)
   );
 
-export async function getUnitMastery(userId: number, owner: MasteryOwner, unitId: string): Promise<UnitMastery | null> {
-  const db = await requireDb();
-  const [row] = await db.select().from(learnerMasteryStates).where(unitWhere(userId, owner, unitId)).limit(1);
-  if (!row) return null;
+/** learnerMasteryStates 행 → 숙달 상태 */
+export function rowToMastery(row: LearnerMasteryState): UnitMastery {
   return {
     version: row.version,
     objectiveIds: parseJson<string[]>(row.objectiveIdsJson) ?? [],
@@ -175,6 +203,12 @@ export async function getUnitMastery(userId: number, owner: MasteryOwner, unitId
     resetCount: row.resetCount,
     masteredAt: row.masteredAt ?? null,
   };
+}
+
+export async function getUnitMastery(userId: number, owner: MasteryOwner, unitId: string): Promise<UnitMastery | null> {
+  const db = await requireDb();
+  const [row] = await db.select().from(learnerMasteryStates).where(unitWhere(userId, owner, unitId)).limit(1);
+  return row ? rowToMastery(row) : null;
 }
 
 /** 저장 (학습 단위당 1행 — 있으면 갱신) */

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { appRouter } from "./routers";
 import type { TrpcContext } from "./_core/context";
 
@@ -298,12 +298,24 @@ describe("document", () => {
     const caller = appRouter.createCaller(ctx);
     const result = await caller.document.upload({
       fileName: "test.pdf",
-      fileData: Buffer.from("fake pdf content").toString("base64"),
+      fileData: Buffer.from("%PDF-1.4 fake pdf content").toString("base64"),
       fileSize: 1024,
       mimeType: "application/pdf",
     });
     expect(result.documentId).toBe(1);
     expect(result.storageUrl).toBe("/r2-storage/test.pdf");
+  });
+
+  it("upload rejects a file whose content does not match its declared type", async () => {
+    const caller = appRouter.createCaller(createAuthContext());
+    await expect(
+      caller.document.upload({
+        fileName: "test.pdf",
+        fileData: Buffer.from("not a pdf").toString("base64"),
+        fileSize: 1024,
+        mimeType: "application/pdf",
+      })
+    ).rejects.toThrow("파일 내용이 선언된 형식과 일치하지 않습니다.");
   });
 });
 
@@ -582,175 +594,6 @@ describe("session", () => {
   });
 });
 
-// ─── analyzePdfStructure fallback Tests ──────────────────────────────────────
-
-describe("document.analyze - structure fallback", () => {
-  it("returns full structure with all new fields when LLM returns complete data", async () => {
-    const { invokeLLM } = vi.mocked(await import("./_core/llm"));
-    invokeLLM.mockResolvedValueOnce({
-      choices: [{ message: { content: JSON.stringify(mockFullStructure) } }],
-    });
-    const { updateDocumentAnalysis, getDocumentById } = vi.mocked(await import("./db"));
-    getDocumentById.mockResolvedValueOnce({
-      id: 1,
-      userId: 1,
-      title: "Test Document",
-      storageKey: "documents/1/test.pdf",
-      storageUrl: "/r2-storage/test.pdf",
-      fileSize: 1024,
-      pageCount: 10,
-      analysisStatus: "pending",
-      structure: null,
-      fileType: "pdf",
-      groupId: null,
-      openQloopEnabled: 0,
-      selectedStructure: null,
-      structureLocked: 0,
-      analysisStep: null,
-      sourceLanguage: "ko",
-      learningLanguage: "ko",
-      analysisError: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-    updateDocumentAnalysis.mockResolvedValueOnce(undefined);
-    const ctx = createAuthContext();
-    const caller = appRouter.createCaller(ctx);
-    const result = await caller.document.analyze({ documentId: 1 });
-    expect(result.structure.documentType).toBe("textbook");
-    expect(Array.isArray(result.structure.conceptMap)).toBe(true);
-    expect(Array.isArray(result.structure.keyConceptCards)).toBe(true);
-    expect(Array.isArray(result.structure.learningPath)).toBe(true);
-  });
-
-  it("applies fallback defaults when LLM returns partial structure (missing optional fields)", async () => {
-    const { invokeLLM } = vi.mocked(await import("./_core/llm"));
-    // LLM returns only chapters, missing new fields
-    invokeLLM.mockResolvedValueOnce({
-      choices: [
-        {
-          message: {
-            content: JSON.stringify({
-              title: "Partial Doc",
-              summary: "Partial summary",
-              documentType: "other",
-              chapters: [],
-              conceptMap: [],
-              keyConceptCards: [],
-              timeline: [],
-              comparisonTables: [],
-              learningPath: [],
-            }),
-          },
-        },
-      ],
-    });
-    const { updateDocumentAnalysis, getDocumentById } = vi.mocked(await import("./db"));
-    getDocumentById.mockResolvedValueOnce({
-      id: 1,
-      userId: 1,
-      title: "Partial Doc",
-      storageKey: "documents/1/partial.pdf",
-      storageUrl: "/r2-storage/partial.pdf",
-      fileSize: 512,
-      pageCount: 5,
-      analysisStatus: "pending",
-      structure: null,
-      fileType: "pdf",
-      groupId: null,
-      openQloopEnabled: 0,
-      selectedStructure: null,
-      structureLocked: 0,
-      analysisStep: null,
-      sourceLanguage: "ko",
-      learningLanguage: "ko",
-      analysisError: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-    updateDocumentAnalysis.mockResolvedValueOnce(undefined);
-    const ctx = createAuthContext();
-    const caller = appRouter.createCaller(ctx);
-    const result = await caller.document.analyze({ documentId: 1 });
-    // fallback defaults should be applied
-    expect(Array.isArray(result.structure.conceptMap)).toBe(true);
-    expect(Array.isArray(result.structure.keyConceptCards)).toBe(true);
-    expect(Array.isArray(result.structure.timeline)).toBe(true);
-    expect(Array.isArray(result.structure.comparisonTables)).toBe(true);
-    expect(Array.isArray(result.structure.learningPath)).toBe(true);
-  });
-
-  it("throws a user-friendly error when LLM returns malformed JSON", async () => {
-    const { invokeLLM } = vi.mocked(await import("./_core/llm"));
-    invokeLLM.mockResolvedValueOnce({
-      choices: [{ message: { content: "NOT_VALID_JSON{{{{" } }],
-    });
-    const { getDocumentById } = vi.mocked(await import("./db"));
-    getDocumentById.mockResolvedValueOnce({
-      id: 1,
-      userId: 1,
-      title: "Bad Doc",
-      storageKey: "documents/1/bad.pdf",
-      storageUrl: "/r2-storage/bad.pdf",
-      fileSize: 512,
-      pageCount: 5,
-      analysisStatus: "pending",
-      structure: null,
-      fileType: "pdf",
-      groupId: null,
-      openQloopEnabled: 0,
-      selectedStructure: null,
-      structureLocked: 0,
-      analysisStep: null,
-      sourceLanguage: "ko",
-      learningLanguage: "ko",
-      analysisError: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-    const ctx = createAuthContext();
-    const caller = appRouter.createCaller(ctx);
-    await expect(caller.document.analyze({ documentId: 1 })).rejects.toThrow(
-      /AI 분석 결과를 파싱하지 못했습니다/
-    );
-  });
-
-  it("throws when LLM returns no content", async () => {
-    const { invokeLLM } = vi.mocked(await import("./_core/llm"));
-    invokeLLM.mockResolvedValueOnce({
-      choices: [{ message: { content: null } }],
-    });
-    const { getDocumentById } = vi.mocked(await import("./db"));
-    getDocumentById.mockResolvedValueOnce({
-      id: 1,
-      userId: 1,
-      title: "Empty Doc",
-      storageKey: "documents/1/empty.pdf",
-      storageUrl: "/r2-storage/empty.pdf",
-      fileSize: 512,
-      pageCount: 5,
-      analysisStatus: "pending",
-      structure: null,
-      fileType: "pdf",
-      groupId: null,
-      openQloopEnabled: 0,
-      selectedStructure: null,
-      structureLocked: 0,
-      analysisStep: null,
-      sourceLanguage: "ko",
-      learningLanguage: "ko",
-      analysisError: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-    const ctx = createAuthContext();
-    const caller = appRouter.createCaller(ctx);
-    await expect(caller.document.analyze({ documentId: 1 })).rejects.toThrow(
-      "AI 분석 결과를 받지 못했습니다."
-    );
-  });
-});
-
 describe("document.delete — cascade sessions", () => {
   it("calls deleteDocument and returns success (cascade handled in db layer)", async () => {
     const { deleteDocument, getDocumentById } = vi.mocked(await import("./db"));
@@ -780,142 +623,84 @@ describe("document.delete — cascade sessions", () => {
   });
 });
 
-// ─── Document Analyze Error Persistence Tests ─────────────────────────────────
+// ─── Document Analyze (예전 방식 폴백) ───────────────────────────────────────
+// analyze는 바로 응답하고 분석은 뒤에서 진행한다. 여기서는 DB가 없어 단계 분석을 시작하지 못하므로
+// 예전 방식으로 진행하고, 결과는 updateDocumentAnalysis 호출로 확인한다. 단계 분석은 documentPipeline.test.ts.
 
-describe("document.analyze error handling", () => {
+describe("document.analyze — background fallback", () => {
+  const SOURCE = "경제학은 희소한 자원을 어떻게 배분하는지 연구하는 학문이다. ".repeat(5);
+  const textDocument = {
+    id: 1,
+    userId: 1,
+    title: "Test Document",
+    storageKey: "documents/1/test.txt",
+    storageUrl: "/r2-storage/test.txt",
+    fileSize: 1024,
+    pageCount: 1,
+    analysisStatus: "pending" as const,
+    structure: null,
+    fileType: "text" as const,
+    groupId: null,
+    openQloopEnabled: 0,
+    selectedStructure: null,
+    structureLocked: 0,
+    analysisStep: null,
+    sourceLanguage: "ko",
+    learningLanguage: "ko",
+    analysisError: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  };
+  const reply = (content: string | null) => ({ choices: [{ message: { content } }] }) as never;
+
+  async function analyze(llm: () => Promise<never>) {
+    const { updateDocumentAnalysis, getDocumentById } = vi.mocked(await import("./db"));
+    const { invokeLLM } = vi.mocked(await import("./_core/llm"));
+    getDocumentById.mockResolvedValue(textDocument);
+    invokeLLM.mockImplementation(llm);
+    const result = await appRouter.createCaller(createAuthContext()).document.analyze({ documentId: 1 });
+    expect(result).toEqual({ success: true, mode: "legacy" });
+    // 마지막 상태(done 또는 error)가 저장될 때까지 기다린다
+    await vi.waitFor(() => {
+      expect(updateDocumentAnalysis.mock.calls.some((c) => c[1] === "done" || c[1] === "error")).toBe(true);
+    });
+    return updateDocumentAnalysis.mock.calls.find((c) => c[1] === "done" || c[1] === "error")!;
+  }
+
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(SOURCE)));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("saves the full structure and clears the previous error", async () => {
+    const [id, status, structure, , step, error] = await analyze(async () => reply(JSON.stringify(mockFullStructure)));
+    expect([id, status, step, error]).toEqual([1, "done", "done", undefined]);
+    expect(structure).toMatchObject({ documentType: "textbook", chapters: [{ id: "ch1" }], conceptMap: [{ id: "c1" }], learningPath: [{ id: "lp1" }] });
   });
 
-  it("saves analysisError message when AI analysis fails", async () => {
-    const { updateDocumentAnalysis, getDocumentById } = await import("./db");
-    const { storageGetSignedUrl } = await import("./storage");
-    const { invokeLLM } = await import("./_core/llm");
-
-    // 문서 존재 설정
-    vi.mocked(getDocumentById).mockResolvedValue({
-      ...{
-        id: 1,
-        userId: 1,
-        title: "Test Document",
-        storageKey: "documents/1/test.pdf",
-        storageUrl: "/r2-storage/test.pdf",
-        fileSize: 1024,
-        pageCount: 10,
-        analysisStatus: "pending" as const,
-        structure: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-      fileType: "pdf" as const,
-      groupId: null,
-      openQloopEnabled: 0,
-      selectedStructure: null,
-      structureLocked: 0,
-      analysisStep: null,
-      sourceLanguage: "ko",
-      learningLanguage: "ko",
-      analysisError: null,
-    });
-
-    vi.mocked(storageGetSignedUrl).mockResolvedValue("https://cdn.example.com/test.pdf?signed=1");
-    vi.mocked(updateDocumentAnalysis).mockResolvedValue(undefined);
-
-    // AI 분석 실패 시뮬레이션
-    vi.mocked(invokeLLM).mockRejectedValueOnce(new Error("AI API 호출 실패: 401 Unauthorized"));
-
-    const ctx = createAuthContext();
-    const caller = appRouter.createCaller(ctx);
-
-    // analyze 호출 시 에러가 throw되어야 함
-    await expect(caller.document.analyze({ documentId: 1 })).rejects.toThrow();
-
-    // updateDocumentAnalysis가 error 상태와 에러 메시지로 호출되었는지 확인
-    expect(vi.mocked(updateDocumentAnalysis)).toHaveBeenCalledWith(
-      1,
-      "error",
-      undefined,
-      undefined,
-      "error",
-      expect.stringContaining("AI API 호출 실패")
-    );
+  it("fills missing optional fields with empty lists", async () => {
+    const { chapters } = mockFullStructure;
+    const [, status, structure] = await analyze(async () => reply(JSON.stringify({ title: "Partial Doc", chapters })));
+    expect(status).toBe("done");
+    expect(structure).toMatchObject({ documentType: "other", conceptMap: [], keyConceptCards: [], timeline: [], comparisonTables: [], learningPath: [] });
   });
 
-  it("clears analysisError on successful analysis", async () => {
-    const { updateDocumentAnalysis, getDocumentById } = await import("./db");
-    const { storageGetSignedUrl } = await import("./storage");
-    const { invokeLLM } = await import("./_core/llm");
+  it.each([
+    ["malformed JSON", "NOT_VALID_JSON{{{{"],
+    ["no content", null],
+  ])("records an error instead of an empty structure when the LLM returns %s", async (_name, content) => {
+    const [, status, structure, , , error] = await analyze(async () => reply(content));
+    expect(status).toBe("error");
+    expect(structure).toBeUndefined();
+    expect(error).toContain("학습 구조(목차)를 추출하지 못했습니다");
+  });
 
-    vi.mocked(getDocumentById).mockResolvedValue({
-      ...{
-        id: 1,
-        userId: 1,
-        title: "Test Document",
-        storageKey: "documents/1/test.pdf",
-        storageUrl: "/r2-storage/test.pdf",
-        fileSize: 1024,
-        pageCount: 10,
-        analysisStatus: "error" as const,
-        structure: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
-      fileType: "pdf" as const,
-      groupId: null,
-      openQloopEnabled: 0,
-      selectedStructure: null,
-      structureLocked: 0,
-      analysisStep: "error" as const,
-      sourceLanguage: "ko",
-      learningLanguage: "ko",
-      analysisError: "이전 오류",
+  it("saves the AI error message when the call fails", async () => {
+    const [, status, , , step, error] = await analyze(async () => {
+      throw new Error("AI API 호출 실패: 401 Unauthorized");
     });
-
-    vi.mocked(storageGetSignedUrl).mockResolvedValue("https://cdn.example.com/test.pdf?signed=1");
-    vi.mocked(updateDocumentAnalysis).mockResolvedValue(undefined);
-
-    // AI 분석 성공 응답
-    vi.mocked(invokeLLM).mockResolvedValue({
-      choices: [
-        {
-          message: {
-            content: JSON.stringify({
-              title: "Test Document",
-              summary: "A test summary.",
-              documentType: "textbook",
-              chapters: [
-                {
-                  id: "ch1",
-                  title: "Chapter 1",
-                  order: 1,
-                  topics: [
-                    { id: "ch1_t1", title: "Topic 1", description: "First topic", order: 1, subtopics: [] },
-                  ],
-                },
-              ],
-              conceptMap: [{ id: "c1", label: "Topic 1", description: "Core concept", type: "core", connections: [] }],
-              keyConceptCards: [{ id: "k1", term: "Topic 1", definition: "A key concept", example: "Example", relatedTerms: [], importance: "high" }],
-              timeline: [],
-              comparisonTables: [],
-              learningPath: [{ id: "lp1", order: 1, title: "Step 1", description: "Learn Topic 1", topicIds: ["ch1_t1"], estimatedMinutes: 15 }],
-            }),
-          },
-        },
-      ],
-    });
-
-    const ctx = createAuthContext();
-    const caller = appRouter.createCaller(ctx);
-    const result = await caller.document.analyze({ documentId: 1 });
-
-    expect(result.success).toBe(true);
-    // 성공 시 "done" 상태로 업데이트 확인
-    expect(vi.mocked(updateDocumentAnalysis)).toHaveBeenCalledWith(
-      1,
-      "done",
-      expect.any(Object),
-      undefined,
-      "done"
-    );
+    expect([status, step]).toEqual(["error", "error"]);
+    expect(error).toContain("AI API 호출 실패");
   });
 });

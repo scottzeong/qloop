@@ -168,7 +168,7 @@ export default function KnowledgeLibrary() {
         <header className="mb-8">
           <h1 className="q-page-title">라이브러리</h1>
           <p className="text-sm text-[var(--ink-soft)] mt-2 max-w-2xl leading-relaxed">
-            Knowledge Library는 학습자가 자신의 지식으로 활용하고 싶은 공통자료로 Curated Qloop나 Open Qloop를 활용할 때 참고하게 됩니다.
+            여러 학습에 두루 활용하고 싶은 공통자료를 등록하는 곳입니다. 학습을 시작할 때 Curated QLoop나 Open QLoop를 고르면, 튜터가 지금 다루는 내용과 관련된 부분만 찾아 질문의 사례와 역질문 답변에 활용합니다. 학습목표와 채점 기준은 학습자료만으로 정합니다.
           </p>
         </header>
 

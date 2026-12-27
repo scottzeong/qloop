@@ -43,7 +43,7 @@ interface Message {
   questionIndex?: number | null;
   questionTypeName?: string | null;
   socraticQuestionId?: number | null;
-  createdAt: Date;
+  createdAt: Date | string;
 }
 
 const QUESTION_TYPE_LABELS: Record<string, string> = {
@@ -294,7 +294,7 @@ export default function LearningSession() {
   useEffect(() => {
     if (!session) return;
     const openQloopMode = (session as any).openQloopMode;
-    if (openQloopMode === 1) setCurrentModel("open");
+    setCurrentModel(openQloopMode === 1 ? "open" : openQloopMode === 2 ? "curated" : "core");
   }, [session]);
 
   useEffect(() => {
@@ -532,7 +532,7 @@ export default function LearningSession() {
                     {(["core", "curated", "open"] as const).map((model) => {
                       const descs: Record<string, string> = {
                         core: "학습자료만 참조",
-                        curated: "자료 + Knowledge Library",
+                        curated: "자료 + 공통자료 중 관련 부분",
                         open: "자료 + Library + 인터넷",
                       };
                       return (
@@ -919,9 +919,9 @@ export default function LearningSession() {
               </div>
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <p className="q-eyebrow">이해도</p>
+                  <p className="q-eyebrow">{reportData.cells ? "단원 진도" : "이해도"}</p>
                   <span className="text-sm font-bold" style={{ color: reportData.masteryPct >= 70 ? "var(--success)" : reportData.masteryPct >= 40 ? "var(--warning)" : "var(--danger)" }}>
-                    {reportData.masteryPct}%
+                    {reportData.cells ? `${reportData.cells.passed}/${reportData.cells.total}칸 통과` : `${reportData.masteryPct}%`}
                   </span>
                 </div>
                 <div className="w-full h-2 bg-[var(--wash)] rounded-full overflow-hidden">
@@ -939,7 +939,7 @@ export default function LearningSession() {
               {/* 취약 개념 */}
               {reportData.weakConcepts.length > 0 && (
                 <div>
-                  <p className="q-eyebrow mb-2">복습 필요 개념</p>
+                  <p className="q-eyebrow mb-2">{reportData.cells ? "다시 볼 부분" : "복습 필요 개념"}</p>
                   <ul className="space-y-1.5">
                     {reportData.weakConcepts.map((c, i) => (
                       <li key={i} className="flex items-start gap-2 text-xs">
@@ -954,7 +954,7 @@ export default function LearningSession() {
               {/* 잘 이해한 개념 */}
               {reportData.strongConcepts.length > 0 && (
                 <div>
-                  <p className="q-eyebrow mb-2">잘 이해한 개념</p>
+                  <p className="q-eyebrow mb-2">{reportData.cells ? "스스로 통과한 부분" : "잘 이해한 개념"}</p>
                   <ul className="space-y-1.5">
                     {reportData.strongConcepts.map((c, i) => (
                       <li key={i} className="flex items-start gap-2 text-xs">

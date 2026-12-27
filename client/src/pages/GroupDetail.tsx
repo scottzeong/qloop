@@ -655,7 +655,7 @@ export default function GroupDetail() {
               <div className="space-y-2">
                 {([
                   { key: "core" as const, name: "Core QLoop", desc: "업로드한 학습자료와 학습그룹만으로 학습", color: "var(--ink)" },
-                  { key: "curated" as const, name: "Curated QLoop", desc: "Core QLoop + Knowledge Library 전체 자동 참조", color: "var(--pm-indigo)" },
+                  { key: "curated" as const, name: "Curated QLoop", desc: "Core QLoop + 내 공통자료 중 학습 내용과 관련된 부분 참고", color: "var(--pm-indigo)" },
                   { key: "open" as const, name: "Open QLoop", desc: "Curated QLoop + 인터넷 검색으로 최신 정보까지 참조", color: "var(--navy)" },
                 ]).map(({ key, name, desc }) => (
                   <button
