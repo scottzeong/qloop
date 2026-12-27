@@ -30,7 +30,7 @@ export default function ObjectivesProgress({
 
   return (
     <div className="flex items-center gap-1.5 text-xs text-[var(--subtle)]">
-      <CheckCircle2 size={13} className={approved > 0 ? "text-[var(--success)] flex-shrink-0" : "text-[var(--line-strong)] flex-shrink-0"} />
+      <CheckCircle2 size={13} className={approved > 0 ? "text-[var(--success)] flex-shrink-0" : "text-[var(--faint)] flex-shrink-0"} />
       <span>
         학습 기준(학습목표·평가 기준)은 각 단위를 처음 학습할 때 준비됩니다
         {approved > 0 ? ` · 준비된 단위 ${approved}개` : ""}

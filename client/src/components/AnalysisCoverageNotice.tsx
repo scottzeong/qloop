@@ -25,7 +25,7 @@ export default function AnalysisCoverageNotice({
     if (info.kind !== "partial") return null;
     return (
       <span
-        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--warning-light)] border border-[var(--warning)]/25 text-[10px] font-semibold text-[var(--warning)]"
+        className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[var(--warning-light)] border border-[var(--warning)]/25 text-micro font-semibold text-[var(--warning)]"
         title={`${info.title}\n${info.detail}`}
       >
         <TriangleAlert size={10} /> 일부만 분석됨

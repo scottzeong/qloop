@@ -52,7 +52,7 @@ export default function Login() {
   return (
     <div className="min-h-screen q-paper flex flex-col">
       <header className="border-b border-[var(--line)]">
-        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center">
+        <div className="max-w-[1440px] mx-auto px-6 h-16 flex items-center">
           <a href="/" className="rounded-md">
             <Wordmark />
           </a>
@@ -61,9 +61,9 @@ export default function Login() {
 
       <main className="flex-1 flex items-center justify-center px-4 py-12">
         <div className="w-full max-w-[25rem]">
-          <div className="bg-card border border-[var(--line)] rounded-2xl p-8 sm:p-9 shadow-[0_24px_60px_-30px_rgba(60,45,20,0.35)]">
+          <div className="bg-card border border-[var(--line)] rounded-2xl p-8 sm:p-9 shadow-[0_24px_60px_-30px_rgba(20,28,45,0.35)]">
             <div className="mb-7">
-              <h1 className="text-[1.6rem] font-semibold text-[var(--ink)] mb-1.5">
+              <h1 className="text-xl font-semibold text-[var(--ink)] mb-1.5">
                 {mode === "login" ? "다시 오신 것을 환영합니다" : "계정 만들기"}
               </h1>
               <p className="text-sm text-[var(--subtle)]">

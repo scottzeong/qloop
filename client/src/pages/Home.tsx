@@ -19,7 +19,7 @@ export default function Home() {
     <div className="min-h-screen q-paper flex flex-col">
       {/* Header */}
       <header className="sticky top-0 z-50 bg-[var(--paper)]/90 backdrop-blur-md border-b border-[var(--line)]">
-        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between">
+        <div className="max-w-[1440px] mx-auto px-6 h-16 flex items-center justify-between">
           <Wordmark />
           {!loading && !isAuthenticated && (
             <a
@@ -34,24 +34,24 @@ export default function Home() {
 
       <main className="flex-1">
         {/* Hero */}
-        <section className="max-w-6xl mx-auto px-6 pt-20 pb-16 lg:pt-28 lg:pb-24 grid lg:grid-cols-12 gap-12 items-center">
+        <section className="max-w-[1440px] mx-auto px-6 pt-20 pb-16 lg:pt-28 lg:pb-24 grid lg:grid-cols-12 gap-12 items-center">
           <div className="lg:col-span-7">
             <p className="q-eyebrow mb-6 flex items-center gap-2">
               <span className="w-6 h-px bg-[var(--navy)]" />
               Neural Tutoring System
             </p>
-            <h1 className="text-[2.6rem] sm:text-[3.4rem] leading-[1.18] font-semibold tracking-[-0.035em] text-[var(--ink)] mb-7">
+            <h1 className="text-3xl lg:text-[3.5rem] lg:leading-[4.25rem] font-semibold tracking-[-0.035em] text-[var(--ink)] mb-7">
               학습자료를 올리면
               <br />
               <span className="text-[var(--navy)]">AI가 질문합니다</span>
             </h1>
-            <p className="text-[17px] text-[var(--ink-soft)] max-w-xl leading-[1.8] mb-10">
+            <p className="text-base text-[var(--ink-soft)] max-w-xl mb-10">
               자료를 업로드하면 AI가 구조를 분석합니다. 원하는 형태를 선택하고 문답으로 깊이 있는 학습을 시작하세요.
             </p>
             <div className="flex flex-wrap items-center gap-4">
               <a
                 href={getLoginUrl()}
-                className="inline-flex items-center gap-2 bg-[var(--navy)] text-white px-6 py-3.5 rounded-lg font-semibold text-[15px] hover:bg-[var(--navy-dark)] transition-colors shadow-[0_8px_24px_-12px_rgba(29,27,23,0.6)]"
+                className="inline-flex items-center gap-2 bg-[var(--navy)] text-white px-6 py-3.5 rounded-lg font-semibold text-sm hover:bg-[var(--navy-dark)] transition-colors"
               >
                 무료로 시작하기
                 <ArrowRight size={16} />
@@ -62,9 +62,9 @@ export default function Home() {
 
           {/* 대화 견본 */}
           <div className="lg:col-span-5">
-            <figure className="relative bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-7 shadow-[0_30px_60px_-30px_rgba(60,45,20,0.35)]">
-              <div className="absolute -top-3 left-7 px-2.5 py-0.5 rounded-full bg-[var(--navy)] text-[11px] font-medium text-white">Neural Tutor 질문</div>
-              <p className="q-serif text-[17px] leading-[1.75] text-[var(--ink)] mt-2">
+            <figure className="relative bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-7 shadow-[0_30px_60px_-30px_rgba(20,28,45,0.35)]">
+              <div className="absolute -top-3 left-7 px-2.5 py-0.5 rounded-full bg-[var(--navy)] text-micro font-medium text-white">Neural Tutor 질문</div>
+              <p className="q-serif text-base text-[var(--ink)] mt-2">
                 “왜 사람들은 <em className="not-italic text-[var(--navy)]">평균</em>이 아니라 <em className="not-italic text-[var(--navy)]">한계</em>를 기준으로 판단해야 할까요?”
               </p>
               <div className="mt-5 pl-4 border-l-2 border-[var(--line-strong)] text-sm text-[var(--ink-soft)] leading-relaxed">
@@ -84,9 +84,9 @@ export default function Home() {
 
         {/* 프로세스 */}
         <section className="border-t border-[var(--line)] bg-[var(--paper-deep)]/50">
-          <div className="max-w-6xl mx-auto px-6 py-20">
+          <div className="max-w-[1440px] mx-auto px-6 py-20">
             <div className="flex items-end justify-between mb-12 gap-6">
-              <h2 className="text-2xl sm:text-[1.75rem] font-semibold text-[var(--ink)]">학습 프로세스</h2>
+              <h2 className="text-2xl sm:text-2xl font-semibold text-[var(--ink)]">학습 프로세스</h2>
             </div>
             <ol className="grid sm:grid-cols-2 lg:grid-cols-4 gap-px bg-[var(--line)] border border-[var(--line)] rounded-2xl overflow-hidden">
               {[
@@ -98,9 +98,9 @@ export default function Home() {
                 <li key={p.title} className="bg-[var(--surface)] p-7">
                   <div className="flex items-center justify-between mb-6">
                     <span className="w-10 h-10 rounded-full border border-[var(--line-strong)] flex items-center justify-center text-[var(--navy)]">{p.icon}</span>
-                    <span className="q-serif text-3xl text-[var(--line-strong)]">{idx + 1}</span>
+                    <span className="q-serif text-3xl text-[var(--faint)]">{idx + 1}</span>
                   </div>
-                  <h3 className="text-[17px] font-semibold text-[var(--ink)] mb-2">{p.title}</h3>
+                  <h3 className="text-base font-semibold text-[var(--ink)] mb-2">{p.title}</h3>
                   <p className="text-sm text-[var(--subtle)] leading-relaxed">{p.desc}</p>
                 </li>
               ))}
@@ -110,7 +110,7 @@ export default function Home() {
       </main>
 
       <footer className="border-t border-[var(--line)]">
-        <div className="max-w-6xl mx-auto px-6 py-8 flex items-center justify-between">
+        <div className="max-w-[1440px] mx-auto px-6 py-8 flex items-center justify-between">
           <Wordmark size="sm" />
           <span className="text-xs text-[var(--faint)]">Neural Campus</span>
         </div>

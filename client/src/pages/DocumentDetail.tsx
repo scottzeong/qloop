@@ -1,9 +1,10 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
-import { useLocation, useParams } from "wouter";
+import { useLocation, useParams, useSearch } from "wouter";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
+import { useSidebarSection } from "@/components/AppShell";
 import AnalysisCoverageNotice from "@/components/AnalysisCoverageNotice";
 import ObjectivesProgress from "@/components/ObjectivesProgress";
 import { hasAnalysisStatusChanged } from "@shared/analysisStatus";
@@ -32,24 +33,26 @@ import type {
   LearningPathStep,
 } from "../../../server/routers";
 
-// ─── Tab types ────────────────────────────────────────────────────────────────
+// ─── 자료 심층 분석 세부 메뉴 (왼쪽 메뉴바에 표시) ───────────────────────────────
 
-type ViewTab = "tree" | "concepts" | "path";
-
-const TAB_LABELS: Record<ViewTab, string> = {
-  tree: "목차 트리",
-  concepts: "개념 맵",
-  path: "학습 경로",
-};
+const ANALYSIS_TABS = [
+  { key: "content", label: "내용 분석", field: "contentAnalysis" },
+  { key: "structure", label: "구조 분석", field: "structureAnalysis" },
+  { key: "logic", label: "논리 분석", field: "logicAnalysis" },
+  { key: "concept", label: "개념 지도", field: "conceptSummary" },
+  { key: "understanding", label: "이해 흐름도", field: "understandingSummary" },
+  { key: "critical", label: "비판적 사고", field: "criticalThinking" },
+] as const;
+type AnalysisTab = (typeof ANALYSIS_TABS)[number]["key"];
 
 // ─── Tree View ────────────────────────────────────────────────────────────────
 
 type TopicStatus = "completed" | "active" | "none";
 
 function TopicStatusBadge({ status }: { status: TopicStatus }) {
-  if (status === "completed") return <span className="flex-shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--success-light)] text-[var(--success)]">완료</span>;
-  if (status === "active") return <span className="flex-shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--navy-light)] text-[var(--navy)]">진행중</span>;
-  return <span className="flex-shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--wash)] text-[var(--subtle)]">미진행</span>;
+  if (status === "completed") return <span className="flex-shrink-0 text-micro font-medium px-2 py-0.5 rounded-full bg-[var(--success-light)] text-[var(--success)]">완료</span>;
+  if (status === "active") return <span className="flex-shrink-0 text-micro font-medium px-2 py-0.5 rounded-full bg-[var(--navy-light)] text-[var(--navy)]">진행중</span>;
+  return <span className="flex-shrink-0 text-micro font-medium px-2 py-0.5 rounded-full bg-[var(--wash)] text-[var(--subtle)]">미진행</span>;
 }
 
 /** 토픽 진행 표시: 완료 = 채운 원(체크), 진행중 = 반 채운 원, 미진행 = 빈 원 */
@@ -110,12 +113,12 @@ function TopicItem({
           <TopicMarker status={status} />
         </div>
         <div className="flex-1 min-w-0">
-          <p className={`text-[15px] font-medium leading-snug ${status === "completed" ? "text-[var(--ink-soft)]" : "text-[var(--ink)]"}`}>
+          <p className={`text-sm font-medium leading-snug ${status === "completed" ? "text-[var(--ink-soft)]" : "text-[var(--ink)]"}`}>
             <span className="text-[var(--faint)] font-normal mr-2 tabular-nums">{topic.id}</span>
             {topic.title}
           </p>
           {topic.description && (
-            <p className="text-[13px] mt-1 leading-relaxed text-[var(--subtle)]">{topic.description}</p>
+            <p className="text-xs mt-1 leading-relaxed text-[var(--subtle)]">{topic.description}</p>
           )}
         </div>
         {!previewOnly && (status === "active" ? (
@@ -165,7 +168,7 @@ function TreeView({
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4 text-[13px] text-[var(--subtle)]">
+      <div className="flex items-center justify-between gap-4 text-xs text-[var(--subtle)]">
         <p>
           {structure.chapters.length}개 챕터 · {totalTopics}개 토픽 — 학습할 토픽을 선택하세요
         </p>
@@ -180,17 +183,18 @@ function TreeView({
           </div>
         )}
       </div>
+      <div className={previewOnly ? "space-y-6" : "grid grid-cols-1 2xl:grid-cols-2 gap-6 xl:gap-8 items-start"}>
       {structure.chapters.map((ch) => {
         const chDone = ch.topics.filter((t) => topicProgress[t.id] === "completed").length;
         return (
           <section key={ch.id} className="q-panel">
             <header className="px-5 py-4 flex items-center gap-4 border-b border-[var(--line)] bg-[var(--wash-2)]">
-              <span className="flex-shrink-0 w-11 h-11 rounded-xl bg-[var(--navy)] text-white flex flex-col items-center justify-center leading-none shadow-[0_4px_12px_-4px_rgba(31,58,95,0.5)]">
-                  <span className="text-[8.5px] font-semibold tracking-[0.12em] opacity-70">CH.</span>
-                  <span className="text-[15px] font-bold mt-0.5 tabular-nums">{String(ch.order).padStart(2, "0")}</span>
+              <span className="flex-shrink-0 w-11 h-11 rounded-xl bg-[var(--navy)] text-white flex flex-col items-center justify-center leading-none">
+                  <span className="text-micro font-semibold tracking-[0.12em] opacity-70">CH.</span>
+                  <span className="text-sm font-bold mt-0.5 tabular-nums">{String(ch.order).padStart(2, "0")}</span>
                 </span>
               <div className="min-w-0">
-                <h3 className="text-[17px] font-semibold text-[var(--ink)] leading-snug">{ch.title}</h3>
+                <h3 className="text-base font-semibold text-[var(--ink)] leading-snug">{ch.title}</h3>
               </div>
               <div className="ml-auto flex-shrink-0 flex flex-col items-end gap-1.5">
                 <span className="text-xs text-[var(--subtle)] tabular-nums">
@@ -212,6 +216,7 @@ function TreeView({
           </section>
         );
       })}
+      </div>
     </div>
   );
 }
@@ -563,12 +568,12 @@ function ConceptCardsView({
           <div key={card.id} className="rounded-xl border border-[var(--line)] bg-card flex flex-col overflow-hidden">
             <div className="px-4 pt-4 pb-2 flex items-start justify-between gap-2">
               <span className="q-serif font-semibold text-[var(--ink)] text-base leading-tight">{card.term}</span>
-              <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full flex-shrink-0 ${importanceStyle[card.importance]}`}>
+              <span className={`text-micro font-medium px-2 py-0.5 rounded-full flex-shrink-0 ${importanceStyle[card.importance]}`}>
                 {importanceLabel[card.importance]}
               </span>
             </div>
             <div className="px-4 pb-4 flex-1 space-y-2.5">
-              <p className="text-[13px] leading-relaxed text-[var(--ink-soft)]">{card.definition}</p>
+              <p className="text-xs leading-relaxed text-[var(--ink-soft)]">{card.definition}</p>
               {card.example && (
                 <div className="border-l-2 border-[var(--navy)] pl-2">
                   <p className="text-xs text-[var(--faint)] font-semibold mb-0.5">예시</p>
@@ -884,7 +889,7 @@ function LanguageBadge({ doc, docId }: { doc: any; docId: number }) {
         <span>{shortSrc}</span>
         {isForeign && (
           <>
-            <span className="text-[var(--line-strong)]">→</span>
+            <span className="text-[var(--faint)]">→</span>
             <span>{shortLearn}</span>
           </>
         )}
@@ -966,10 +971,12 @@ function ContextaResultPanel({
   analysis,
   onRerunContexta,
   isRerunning,
+  activeTab,
 }: {
   analysis: Record<string, unknown>;
   onRerunContexta: () => void;
   isRerunning: boolean;
+  activeTab: AnalysisTab;
 }) {
   const ca = analysis.contentAnalysis as Record<string, unknown> | null;
   const sa = analysis.structureAnalysis as Record<string, unknown> | null;
@@ -977,16 +984,6 @@ function ContextaResultPanel({
   const cs = analysis.conceptSummary as Record<string, unknown> | null;
   const us = analysis.understandingSummary as Record<string, unknown> | null;
   const ct = analysis.criticalThinking as Record<string, unknown> | null;
-
-  const tabs = [
-    { key: "content",       label: "내용분석",    icon: <BookOpen size={14} />,      data: ca },
-    { key: "structure",     label: "구조분석",    icon: <BarChart2 size={14} />,     data: sa },
-    { key: "logic",         label: "논리분석",    icon: <GitBranch size={14} />,     data: la },
-    { key: "concept",       label: "개념지도",    icon: <Network size={14} />,       data: cs },
-    { key: "understanding", label: "이해 흐름도", icon: <Lightbulb size={14} />,     data: us },
-    { key: "critical",      label: "비판적 사고", icon: <MessageSquare size={14} />, data: ct },
-  ];
-  const [activeTab, setActiveTab] = useState("content");
 
   return (
     <div className="space-y-4 mb-10">
@@ -996,8 +993,8 @@ function ContextaResultPanel({
         <div className="flex items-start gap-2.5">
           <Brain className="w-5 h-5 text-[var(--navy)] mt-0.5 flex-shrink-0" />
           <div>
-            <h2 className="font-bold text-lg leading-tight">자료 분석 결과</h2>
-            <p className="text-[11px] text-[var(--faint)] mt-0.5 leading-snug">
+            <h2 className="font-bold text-lg leading-tight">자료 심층 분석</h2>
+            <p className="text-micro text-[var(--faint)] mt-0.5 leading-snug">
               6개의 자료분석으로 자료의 내용을 깊이 파악하세요 (학습 진행에는 영향을 주지 않습니다)
             </p>
           </div>
@@ -1024,37 +1021,12 @@ function ContextaResultPanel({
         </div>
       )}
 
-      {/* ── 탭 바 ── */}
-      <div className="border border-[var(--line)] rounded-xl overflow-hidden">
-        <div className="flex border-b border-[var(--line)] overflow-x-auto">
-
-          {/* ════ 자료분석 그룹 ════ */}
-          <div className="flex bg-[var(--wash-2)]">
-            {/* 그룹 레이블 */}
-            <div className="flex items-center px-2.5 border-r border-[var(--line)]">
-              <div className="bg-[var(--ink)] text-white text-[9px] font-semibold px-2 py-1 rounded whitespace-nowrap">자료분석</div>
-            </div>
-            {tabs.map(tab => (
-              <button
-                key={tab.key}
-                onClick={() => setActiveTab(tab.key)}
-                className={`flex items-center gap-1.5 px-3.5 py-3 text-xs font-semibold whitespace-nowrap transition-colors border-b-2 -mb-px ${
-                  activeTab === tab.key
-                    ? "border-[var(--navy)] text-[var(--navy)] bg-card"
-                    : "border-transparent text-[var(--faint)] hover:text-[var(--subtle)] hover:bg-white/50"
-                } ${!tab.data ? "opacity-30 cursor-not-allowed pointer-events-none" : ""}`}
-                disabled={!tab.data}
-              >
-                <span className={activeTab === tab.key ? "text-[var(--navy)]" : "text-[var(--faint)]"}>{tab.icon}</span>
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
+      {/* 세부 분석은 왼쪽 메뉴바에서 고른다 */}
+      <div className="q-panel">
+        <div className="q-panel-head">
+          <h2 className="q-panel-title">{ANALYSIS_TABS.find((t) => t.key === activeTab)?.label}</h2>
         </div>
-
-        {/* ── 탭 콘텐츠 ── */}
-        <div className="p-5 bg-card min-h-[260px]">
+        <div className="p-6 min-h-[260px]">
 
           {/* ① 내용 분석 */}
           {activeTab === "content" && ca && (
@@ -1279,7 +1251,8 @@ export default function DocumentDetail() {
   const docId = parseInt(id ?? "0");
   const [, navigate] = useLocation();
   const { isAuthenticated } = useAuth();
-  const [activeTab, setActiveTab] = useState<ViewTab>("tree");
+  const query = new URLSearchParams(useSearch());
+  const view: "learn" | "analysis" = query.get("view") === "analysis" ? "analysis" : "learn";
   const [starting, setStarting] = useState(false);
 
   const { data: doc, isLoading, refetch } = trpc.document.get.useQuery(
@@ -1379,6 +1352,29 @@ export default function DocumentDetail() {
   const contextaFinished = contextaStatus === "done" || contextaStatus === "error" || contextaStatus === "skipped";
   const isContextaAnalyzing = contextaStatus === "analyzing" || contextaRunMutation.isPending || (contextaStarted && !contextaFinished);
   const showContextaStart = !contextaStarted && (!contextaStatus || contextaStatus === "pending");
+
+  // 분석 결과가 있는 첫 항목을 기본으로 보여 준다
+  const availableTabs = contextaDone && contextaAnalysis ? ANALYSIS_TABS.filter((t) => !!contextaAnalysis[t.field]) : [];
+  const analysisTab: AnalysisTab = availableTabs.find((t) => t.key === query.get("tab"))?.key ?? availableTabs[0]?.key ?? "content";
+  useSidebarSection(
+    doc
+      ? {
+          title: doc.title,
+          items: [
+            { label: "학습 구조", href: `/documents/${docId}`, active: view === "learn" },
+            { label: "자료 심층 분석", href: `/documents/${docId}?view=analysis`, active: view === "analysis" && availableTabs.length === 0 },
+            ...(view === "analysis"
+              ? availableTabs.map((t) => ({
+                  label: t.label,
+                  href: `/documents/${docId}?view=analysis&tab=${t.key}`,
+                  active: analysisTab === t.key,
+                  depth: 1 as const,
+                }))
+              : []),
+          ],
+        }
+      : null
+  );
 
   // 학습 시작 전 평가 선택 모달 표시
   const handleSelectTopic = (topic: TopicNode) => {
@@ -1480,8 +1476,8 @@ export default function DocumentDetail() {
       <div className="min-h-screen bg-[var(--paper)] flex items-center justify-center">
         <div className="text-center space-y-4">
           <p className="font-bold">문서를 찾을 수 없습니다.</p>
-          <button onClick={() => navigate("/dashboard")} className="text-xs font-semibold rounded-lg border border-[var(--line-strong)] px-4 py-2 hover:bg-[var(--ink)] hover:text-white transition-colors">
-            대시보드로
+          <button onClick={() => navigate("/materials")} className="text-xs font-semibold rounded-lg border border-[var(--line-strong)] px-4 py-2 hover:bg-[var(--ink)] hover:text-white transition-colors">
+            내 학습자료로
           </button>
         </div>
       </div>
@@ -1493,19 +1489,14 @@ export default function DocumentDetail() {
     report: "보고서", narrative: "서술형", reference: "참고자료", other: "기타",
   };
 
-  // 사용 가능한 탭 (분석 완료 후 데이터가 있는 것만)
-  const availableTabs: ViewTab[] = ["tree"];
-  if (structure?.conceptMap && structure.conceptMap.length > 0) availableTabs.push("concepts");
-  if (structure?.learningPath && structure.learningPath.length > 0) availableTabs.push("path");
-
   return (
     <div className="min-h-screen bg-[var(--paper)] flex flex-col">
-      <PageHeader title={doc.title} />
-
-      {/* Document control sub-bar */}
-      <div className="sticky top-16 z-40 bg-[var(--paper)]/92 backdrop-blur-md border-b border-[var(--line)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-11 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
+      <PageHeader
+        title={doc.title}
+        backTo="/materials"
+        backLabel="내 학습자료"
+        actions={
+          <>
             {(doc as any).structureLocked === 1 && (
               <div className="hidden sm:flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[var(--wash)] whitespace-nowrap">
                 <Lock size={10} className="text-[var(--subtle)]" />
@@ -1514,8 +1505,6 @@ export default function DocumentDetail() {
                 </span>
               </div>
             )}
-          </div>
-          <div className="flex items-center gap-1.5">
             <LanguageBadge doc={doc} docId={docId} />
             {doc.analysisStatus === "done" && !isAnalyzing && (
               <button
@@ -1528,9 +1517,9 @@ export default function DocumentDetail() {
                   }
                 }}
                 disabled={reanalyzeMutation.isPending}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap rounded-full border border-[var(--line-strong)] bg-[var(--surface)] hover:border-[var(--faint)] hover:text-[var(--ink)] text-[var(--ink-soft)] transition-colors disabled:opacity-50"
+                className="flex items-center gap-1.5 h-10 px-4 text-label font-semibold whitespace-nowrap rounded-[10px] border border-[var(--line-strong)] bg-[var(--surface)] hover:border-[var(--faint)] hover:text-[var(--ink)] text-[var(--ink-soft)] transition-colors disabled:opacity-50"
               >
-                <RotateCcw size={11} /> <span className="hidden sm:inline">학습구조 </span>재분석
+                <RotateCcw size={16} /> <span className="hidden sm:inline">학습구조 </span>재분석
               </button>
             )}
             {/* ⑦ 원문 보기 버튼 */}
@@ -1540,26 +1529,26 @@ export default function DocumentDetail() {
                   setShowPdfViewer(true);
                   await refetchViewUrl();
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium whitespace-nowrap rounded-full border border-[var(--line-strong)] bg-[var(--surface)] hover:border-[var(--faint)] hover:text-[var(--ink)] text-[var(--ink-soft)] transition-colors"
+                className="flex items-center gap-1.5 h-10 px-4 text-label font-semibold whitespace-nowrap rounded-[10px] border border-[var(--line-strong)] bg-[var(--surface)] hover:border-[var(--faint)] hover:text-[var(--ink)] text-[var(--ink-soft)] transition-colors"
                 title="원문 미리보기"
               >
-                <Search size={11} /> 원문 보기
+                <Search size={16} /> 원문 보기
               </button>
             )}
             <button
               onClick={() => setShowDeleteConfirm(true)}
-              className="p-1.5 rounded-lg text-[var(--faint)] hover:text-[var(--danger)] hover:bg-[var(--danger-light)] transition-colors"
+              className="flex items-center justify-center w-10 h-10 rounded-[10px] text-[var(--faint)] hover:text-[var(--danger)] hover:bg-[var(--danger-light)] transition-colors"
               title="문서 삭제"
             >
-              <Trash2 size={13} />
+              <Trash2 size={16} />
             </button>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* 분석 범위 안내: 긴 자료는 앞부분만 분석되므로 사용자가 알 수 있도록 표시 */}
       {doc.analysisStatus === "done" && structure && !isAnalyzing && (
-        <div className="max-w-7xl mx-auto w-full px-6 pt-4">
+        <div className="w-full max-w-[1656px] mx-auto px-4 sm:px-8 xl:px-12 pt-4">
           <AnalysisCoverageNotice structure={structure} />
         </div>
       )}
@@ -1581,12 +1570,12 @@ export default function DocumentDetail() {
                 try {
                   await deleteDocMutation.mutateAsync({ documentId: docId });
                   toast.success("학습자료와 관련 학습이력이 삭제되었습니다.");
-                  navigate("/dashboard");
+                  navigate("/materials");
                 } catch {
                   toast.error("삭제에 실패했습니다.");
                 }
               }}
-              className="bg-[var(--danger)] hover:bg-[#8A2F23] text-white"
+              className="bg-[var(--danger)] hover:bg-[#8F1B15] text-white"
             >
               삭제
             </AlertDialogAction>
@@ -1657,17 +1646,18 @@ export default function DocumentDetail() {
         </DialogContent>
       </Dialog>
 
-      <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16 w-full">
+      <main className="q-page">
         {/* 자료 머리말 */}
-        <header className="mb-10">
+        <header className="mb-8">
           <p className="q-eyebrow mb-2 flex items-center gap-2">
             <span>{(doc.fileType ?? "").toUpperCase()}</span>
-            <span className="text-[var(--line-strong)]">·</span>
+            <span className="text-[var(--faint)]">·</span>
             <span>{new Date(doc.createdAt).toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" })}</span>
           </p>
-          <h1 className="q-page-title text-[2rem] max-w-4xl">{doc.title}</h1>
+          <h1 className="q-page-title q-page-title-doc max-w-4xl">{doc.title}</h1>
         </header>
 
+        {view === "learn" && (<>
         {/* ══ 학습 구조 분석 (QLOOP) — 업로드 시 자동 실행, 자료 분석(CONTEXTA)과 독립 ══ */}
 
         {/* 학습 구조 분석 전 (그룹에 올린 문서 등 자동 분석이 실행되지 않은 경우) */}
@@ -1833,7 +1823,7 @@ export default function DocumentDetail() {
                         <div className="q-serif text-lg font-semibold text-[var(--ink)]">{s.label}</div>
                         <span className={`w-4 h-4 rounded-full border-2 ${isSelected ? "border-[var(--navy)] bg-[var(--navy)] shadow-[inset_0_0_0_2px_var(--surface)]" : "border-[var(--line-strong)]"}`} />
                       </div>
-                      <div className="text-[13px] leading-relaxed mb-4 text-[var(--subtle)]">{s.desc}</div>
+                      <div className="text-xs leading-relaxed mb-4 text-[var(--subtle)]">{s.desc}</div>
                       <div className="text-xs font-medium text-[var(--navy)]">{s.stat}</div>
                       {isSelected && (
                         <div className="mt-3 text-xs font-medium text-[var(--navy)]">미리보기 중</div>
@@ -1906,7 +1896,7 @@ export default function DocumentDetail() {
             <div className="grid grid-cols-1 lg:grid-cols-12 q-panel">
               <div className="lg:col-span-8 p-6 sm:p-7">
                 <p className="q-panel-title mb-3"><span className="q-tile q-tile-sm"><FileText size={14} /></span>문서 요약</p>
-                <p className="q-serif text-[16px] leading-[1.9] text-[var(--ink-soft)]">{structure.summary}</p>
+                <p className="q-serif text-base text-[var(--ink-soft)]">{structure.summary}</p>
               </div>
               <dl className="lg:col-span-4 grid grid-cols-2 gap-2.5 p-4 border-t lg:border-t-0 lg:border-l border-[var(--line)] bg-[var(--paper)]">
                 {[
@@ -1931,13 +1921,9 @@ export default function DocumentDetail() {
         )}
 
 
-        {/* ── 구분: 자료 분석(선택) ── */}
-        <div className="flex items-center gap-4 mt-16 mb-8">
-          <div className="h-px flex-1 bg-[var(--line)]" />
-          <span className="q-serif text-sm text-[var(--subtle)]">자료 심층 분석 · 선택</span>
-          <div className="h-px flex-1 bg-[var(--line)]" />
-        </div>
+        </>)}
 
+        {view === "analysis" && (<>
         {/* ══ 자료 분석 (CONTEXTA, 선택) — 학습 구조와 독립적으로 실행 ══════════ */}
 
         {/* 자료 분석 시작 전 */}
@@ -2033,14 +2019,16 @@ export default function DocumentDetail() {
             analysis={contextaAnalysis}
             onRerunContexta={() => contextaRunMutation.mutate({ documentId: docId })}
             isRerunning={contextaRunMutation.isPending}
+            activeTab={analysisTab}
           />
         )}
+        </>)}
 
       </main>
 
       {/* 평가 선택 모달 */}
       <Dialog open={showEvalModal} onOpenChange={(open) => { if (!open) { setShowEvalModal(false); setPendingTopic(null); } }}>
-        <DialogContent className="max-w-lg border-2 border-[var(--line-strong)] rounded-none p-0 flex flex-col max-h-[90vh]">
+        <DialogContent className="max-w-lg p-0 flex flex-col max-h-[90vh]">
           <DialogHeader className="px-6 py-4 border-b border-[var(--line-strong)] shrink-0">
             <DialogTitle className="text-sm font-semibold">평가 설정</DialogTitle>
           </DialogHeader>
@@ -2089,8 +2077,8 @@ export default function DocumentDetail() {
                     }`}
                   >
                     <div className={`text-sm font-bold mb-0.5 ${learnerLevel === key ? "" : "text-[var(--ink)]"}`}>{label}</div>
-                    <div className={`text-[10px] font-bold mb-1 ${learnerLevel === key ? "opacity-80" : "text-[var(--navy)]"}`}>{age}</div>
-                    <div className={`text-[10px] leading-tight ${learnerLevel === key ? "opacity-70" : "text-[var(--faint)]"}`}>{desc}</div>
+                    <div className={`text-micro font-bold mb-1 ${learnerLevel === key ? "opacity-80" : "text-[var(--navy)]"}`}>{age}</div>
+                    <div className={`text-micro leading-tight ${learnerLevel === key ? "opacity-70" : "text-[var(--faint)]"}`}>{desc}</div>
                   </button>
                 ))}
               </div>

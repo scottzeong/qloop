@@ -1,12 +1,19 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
-import { useLocation } from "wouter";
+import { useSearch } from "wouter";
 import { useState } from "react";
 import { toast } from "sonner";
 import PageHeader from "@/components/PageHeader";
-import { Settings, Layers, Grid3X3, BookOpen, Save, ChevronDown, ChevronUp, Users } from "lucide-react";
+import { Save, ChevronDown, ChevronUp } from "lucide-react";
 
 type Tab = "question_types" | "dimensions" | "weights" | "policies" | "users";
+const TAB_LABELS: Record<Tab, string> = {
+  question_types: "질문 유형",
+  dimensions: "평가 요소",
+  weights: "가중치 매트릭스",
+  policies: "평가 정책",
+  users: "사용자 관리",
+};
 
 // ── Question Type Manager ──────────────────────────────────────────────────
 function QuestionTypeManager() {
@@ -236,7 +243,7 @@ function WeightMatrixEditor() {
                   <tr key={t.id} className="hover:bg-[var(--wash-2)] transition-colors">
                     <td className="py-3 px-4">
                       <div className="font-semibold text-[var(--ink)]">{t.displayName ?? t.name}</div>
-                      <div className="text-[var(--faint)] font-mono text-[10px]">{t.name}</div>
+                      <div className="text-[var(--faint)] font-mono text-micro">{t.name}</div>
                     </td>
                     {matrix.dims.map((d) => (
                       <td key={d.id} className="py-2 px-2 text-center">
@@ -497,7 +504,7 @@ function UserManager() {
                 </td>
                 <td className="py-3.5 px-4">
                   {u.openId === me?.openId ? (
-                    <span className="text-[var(--line-strong)]">본인</span>
+                    <span className="text-[var(--faint)]">본인</span>
                   ) : (
                     <select
                       className="border border-[var(--line)] rounded-lg text-xs px-2.5 py-1.5 bg-card focus:outline-none focus:border-[var(--pm-indigo)] cursor-pointer"
@@ -522,9 +529,10 @@ function UserManager() {
 
 // ── Main Page ──────────────────────────────────────────────────────────────
 export default function AdminSocratic() {
-  const [, navigate] = useLocation();
   const { user, isAuthenticated } = useAuth();
-  const [activeTab, setActiveTab] = useState<Tab>("question_types");
+  const tabParam = new URLSearchParams(useSearch()).get("tab");
+  const activeTab: Tab =
+    tabParam && tabParam in TAB_LABELS && (tabParam !== "users" || user?.role === "superadmin") ? (tabParam as Tab) : "question_types";
 
   const isAdminOrAbove = user?.role === "admin" || user?.role === "superadmin";
   if (!isAuthenticated || !isAdminOrAbove) {
@@ -535,42 +543,17 @@ export default function AdminSocratic() {
     );
   }
 
-  const tabs: { id: Tab; label: string; icon: React.ReactNode; superadminOnly?: boolean }[] = [
-    { id: "question_types", label: "질문 유형", icon: <Settings size={13} /> },
-    { id: "dimensions", label: "평가 요소", icon: <Layers size={13} /> },
-    { id: "weights", label: "가중치 매트릭스", icon: <Grid3X3 size={13} /> },
-    { id: "policies", label: "평가 정책", icon: <BookOpen size={13} /> },
-    { id: "users", label: "사용자 관리", icon: <Users size={13} />, superadminOnly: true },
-  ].filter((t) => !t.superadminOnly || user?.role === "superadmin");
-
   return (
     <div className="min-h-screen bg-[var(--paper)]">
-      <PageHeader title="NEURAL SYSTEM SET" />
+      <PageHeader />
 
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16">
+      <div className="q-page">
         <header className="mb-8">
-          <p className="q-eyebrow mb-2">NEURAL SYSTEM SET</p>
-          <h1 className="q-page-title">시스템 설정</h1>
+          <p className="q-eyebrow mb-1.5">시스템 설정</p>
+          <h1 className="q-page-title">{TAB_LABELS[activeTab]}</h1>
         </header>
-        {/* Tabs - underline */}
-        <div className="flex items-center gap-6 border-b border-[var(--line)] mb-8 overflow-x-auto [scrollbar-width:none]">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              className={`relative flex items-center gap-1.5 pb-3 pt-1 text-sm font-medium whitespace-nowrap transition-colors ${
-                activeTab === tab.id
-                  ? "text-[var(--ink)] after:absolute after:left-0 after:right-0 after:-bottom-px after:h-[2px] after:bg-[var(--navy)]"
-                  : "text-[var(--subtle)] hover:text-[var(--ink)]"
-              }`}
-              onClick={() => setActiveTab(tab.id)}
-            >
-              <span className={activeTab === tab.id ? "" : "opacity-60"}>{tab.icon}</span>
-              {tab.label}
-            </button>
-          ))}
-        </div>
 
-        {/* Tab content */}
+        {/* 세부 메뉴는 왼쪽 메뉴바에서 고른다 */}
         {activeTab === "question_types" && <QuestionTypeManager />}
         {activeTab === "dimensions" && <DimensionManager />}
         {activeTab === "weights" && <WeightMatrixEditor />}

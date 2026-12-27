@@ -1,9 +1,8 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
-import { useLocation } from "wouter";
 import { getLoginUrl } from "@/const";
 import PageHeader from "@/components/PageHeader";
-import { Flame, Trophy, Target, BookOpen, TrendingUp, Award, ChevronRight } from "lucide-react";
+import { Flame, Trophy, Target, BookOpen, TrendingUp, Award } from "lucide-react";
 import StatCard from "@/components/StatCard";
 
 // ─── 84일 히트맵 (GitHub-style) ──────────────────────────────────────────────
@@ -34,7 +33,7 @@ function ActivityHeatmap({ data }: { data: Array<{ date: string; count: number }
       {/* Month labels */}
       <div className="flex gap-1 mb-1 pl-0">
         {monthLabels.map((label, i) => (
-          <div key={i} className="w-[14px] text-[10px] text-[var(--subtle)] whitespace-nowrap">{label}</div>
+          <div key={i} className="w-5 text-micro text-[var(--subtle)] whitespace-nowrap">{label}</div>
         ))}
       </div>
       {/* Grid */}
@@ -45,7 +44,7 @@ function ActivityHeatmap({ data }: { data: Array<{ date: string; count: number }
               <div
                 key={di}
                 title={`${day.date}: ${day.count}세션`}
-                className={`w-[14px] h-[14px] rounded-sm ${intensity(day.count)}`}
+                className={`w-5 h-5 rounded-sm ${intensity(day.count)}`}
               />
             ))}
           </div>
@@ -53,11 +52,11 @@ function ActivityHeatmap({ data }: { data: Array<{ date: string; count: number }
       </div>
       {/* Legend */}
       <div className="flex items-center gap-1.5 mt-2">
-        <span className="text-[10px] text-[var(--faint)]">적음</span>
+        <span className="text-micro text-[var(--faint)]">적음</span>
         {["bg-[var(--wash)]", "bg-[var(--navy-tint)]", "bg-[var(--navy-mid)]", "bg-[var(--navy)]"].map((c, i) => (
           <div key={i} className={`w-3 h-3 rounded-sm ${c}`} />
         ))}
-        <span className="text-[10px] text-[var(--faint)]">많음</span>
+        <span className="text-micro text-[var(--faint)]">많음</span>
       </div>
     </div>
   );
@@ -87,7 +86,6 @@ function TopicBar({ topic, pct }: { topic: string; pct: number }) {
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export default function MyPage() {
-  const [, navigate] = useLocation();
   const { isAuthenticated, loading, user } = useAuth();
 
   const { data: stats, isLoading } = trpc.session.getStats.useQuery(undefined, {
@@ -133,30 +131,26 @@ export default function MyPage() {
 
   return (
     <div className="min-h-[100dvh] bg-[var(--paper)] flex flex-col">
-      <PageHeader title="MY PAGE" backTo="/dashboard" backLabel="대시보드" />
+      <PageHeader />
 
-      <main className="flex-1 max-w-3xl mx-auto px-4 sm:px-8 pt-10 pb-16 w-full">
+      <main className="q-page">
 
-        <header className="mb-6 flex items-center gap-4">
-          <span className="w-14 h-14 rounded-2xl bg-[var(--navy)] text-white text-xl font-bold flex items-center justify-center shadow-[0_8px_20px_-8px_rgba(31,58,95,0.6)]">
-            {(user?.name ?? "?").slice(0, 1)}
-          </span>
-          <div>
-            <h1 className="q-page-title">{user?.name ?? "학습자"}</h1>
-            <p className="text-sm text-[var(--subtle)] mt-0.5">학습 성취 기록</p>
-          </div>
+        <header className="mb-8">
+          <p className="q-eyebrow mb-1.5">{user?.name ?? "학습자"}</p>
+          <h1 className="q-page-title">학습 성취</h1>
         </header>
 
         {/* 핵심 수치 */}
-        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 mb-6">
+        <dl className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 xl:gap-6 mb-8">
           <StatCard icon={<Flame size={17} />} value={stats.currentStreak} unit="일" label="연속 학습" tone="warning" />
           <StatCard icon={<Trophy size={17} />} value={stats.completedSessions} unit="회" label="완료 세션" />
           <StatCard icon={<Target size={17} />} value={stats.totalAnswered} unit="개" label="총 답변" tone="neutral" />
           <StatCard icon={<Award size={17} />} value={stats.longestStreak} unit="일" label="최장 연속" tone="success" />
         </dl>
 
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 xl:gap-8 items-start">
         {/* 활동 히트맵 */}
-        <section className="q-panel mb-6">
+        <section className="q-panel">
           <div className="q-panel-head">
             <h2 className="q-panel-title"><span className="q-tile q-tile-sm"><TrendingUp size={14} /></span>최근 12주 학습 활동</h2>
           </div>
@@ -170,10 +164,10 @@ export default function MyPage() {
         </section>
 
         {/* 토픽 숙련도 */}
-        <section className="q-panel mb-6">
+        <section className="q-panel">
           <div className="q-panel-head">
             <h2 className="q-panel-title"><span className="q-tile q-tile-sm q-tile-success"><BookOpen size={14} /></span>토픽 숙련도</h2>
-            <span className="text-[11px] text-[var(--faint)]">기준: 24문답 = 100%</span>
+            <span className="text-micro text-[var(--faint)]">기준: 24문답 = 100%</span>
           </div>
           <div className="q-panel-body">
           {stats.topicMastery.length > 0 ? (
@@ -188,15 +182,7 @@ export default function MyPage() {
           </div>
         </section>
 
-        {/* QLOOP Profile 바로가기 */}
-        <button
-          onClick={() => navigate("/profile/socratic")}
-          className="group w-full q-panel px-5 py-4 text-left flex items-center gap-3.5 hover:border-[var(--navy-mid)] transition-colors"
-        >
-          <span className="q-tile"><Award size={16} /></span>
-          <span className="flex-1 text-sm font-semibold text-[var(--ink)] group-hover:text-[var(--navy)] transition-colors">QLoop 프로파일 상세 보기 (소크라테스 평가)</span>
-          <ChevronRight size={16} className="text-[var(--faint)] group-hover:text-[var(--navy)] transition-colors" />
-        </button>
+        </div>
       </main>
     </div>
   );

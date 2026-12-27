@@ -168,14 +168,13 @@ export default function AIConnection() {
 
   return (
     <div className="min-h-screen bg-[var(--paper)]">
-      <PageHeader title="AI CONNECTION" />
+      <PageHeader />
 
-      <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16">
+      <main className="q-page">
         {/* 페이지 설명 */}
         <div className="mb-10">
-          <p className="q-eyebrow mb-2">AI CONNECTION</p>
           <h1 className="q-page-title mb-3">AI Provider 연결</h1>
-          <p className="text-[15px] text-[var(--ink-soft)] max-w-2xl leading-relaxed">
+          <p className="text-sm text-[var(--ink-soft)] max-w-2xl leading-relaxed">
             개인 AI Provider API Key를 등록하면 QLoop의 모든 학습 기능에서 해당 모델이 사용됩니다.
             API Key를 등록하지 않으면 QLoop 기본 AI가 사용됩니다.
           </p>
@@ -211,18 +210,18 @@ export default function AIConnection() {
           )}
         </div>
 
-        <div className="grid grid-cols-12 gap-10">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 xl:gap-8 items-start">
           {/* Left: 등록 폼 */}
-          <div className="col-span-5">
+          <div className="xl:col-span-5">
             <div className="border border-[var(--line)] rounded-xl p-6 bg-card shadow-sm">
-              <div className="text-xs font-semibold text-[var(--subtle)] tracking-wider mb-6 flex items-center gap-2">
-                <Plus size={12} />
+              <div className="text-lg font-semibold text-[var(--ink)] mb-6 flex items-center gap-2">
+                <Plus size={18} />
                 새 AI 연결 등록
               </div>
 
               {/* Provider 선택 */}
               <div className="mb-5">
-                <Label className="text-xs font-semibold mb-2 block">AI PROVIDER</Label>
+                <Label className="text-xs font-semibold mb-2 block">AI 제공사</Label>
                 <div className="grid grid-cols-3 gap-2">
                   {(["openai", "gemini", "claude"] as const).map((p) => (
                     <button
@@ -246,9 +245,9 @@ export default function AIConnection() {
 
               {/* 모델 선택 */}
               <div className="mb-5">
-                <Label className="text-xs font-semibold mb-2 block">MODEL</Label>
+                <Label className="text-xs font-semibold mb-2 block">모델</Label>
                 <Select value={selectedModel} onValueChange={setSelectedModel}>
-                  <SelectTrigger className="border border-[var(--line)] rounded-lg text-xs h-9">
+                  <SelectTrigger className="border border-[var(--line)] rounded-lg text-xs h-11">
                     <SelectValue placeholder="모델 선택" />
                   </SelectTrigger>
                   <SelectContent>
@@ -263,14 +262,14 @@ export default function AIConnection() {
 
               {/* API Key 입력 */}
               <div className="mb-5">
-                <Label className="text-xs font-semibold mb-2 block">API KEY</Label>
+                <Label className="text-xs font-semibold mb-2 block">API 키</Label>
                 <div className="relative">
                   <Input
                     type={showKey ? "text" : "password"}
                     value={apiKey}
                     onChange={(e) => setApiKey(e.target.value)}
                     placeholder={providerInfo.keyHint}
-                    className="border border-[var(--line)] rounded-lg text-xs h-9 pr-9 font-mono"
+                    className="border border-[var(--line)] rounded-lg text-xs h-11 pr-9 font-mono"
                   />
                   <button
                     type="button"
@@ -289,7 +288,7 @@ export default function AIConnection() {
                     type="checkbox"
                     checked={setAsDefault}
                     onChange={(e) => setSetAsDefault(e.target.checked)}
-                    className="w-3 h-3"
+                    className="w-4 h-4"
                   />
                   <span className="text-xs font-bold">기본 AI Provider로 설정</span>
                 </label>
@@ -301,7 +300,7 @@ export default function AIConnection() {
               <Button
                 onClick={handleSave}
                 disabled={saveMutation.isPending}
-                className="w-full bg-[var(--navy)] text-white rounded-lg text-xs font-semibold h-9 hover:bg-[var(--navy-dark)]"
+                className="w-full bg-[var(--navy)] text-white rounded-lg text-xs font-semibold h-11 hover:bg-[var(--navy-dark)]"
               >
                 {saveMutation.isPending ? (
                   <Loader2 size={14} className="animate-spin mr-2" />
@@ -314,10 +313,10 @@ export default function AIConnection() {
           </div>
 
           {/* Right: 등록된 Connection 목록 */}
-          <div className="col-span-7">
-            <div className="text-xs font-semibold mb-4 flex items-center gap-2">
-              <Cpu size={12} />
-              REGISTERED CONNECTIONS
+          <div className="xl:col-span-7">
+            <div className="text-lg font-semibold mb-4 flex items-center gap-2">
+              <Cpu size={18} />
+              등록된 연결
             </div>
 
             {connections.length === 0 ? (
@@ -325,7 +324,7 @@ export default function AIConnection() {
                 <Cpu size={24} className="mx-auto mb-3 text-[var(--faint)]" />
                 <p className="text-xs text-[var(--faint)] font-bold">등록된 AI Connection이 없습니다</p>
                 <p className="text-xs text-[var(--faint)] mt-1">
-                  좌측 폼에서 API Key를 등록하면 QLoop 기본 AI 대신 사용됩니다.
+                  등록 양식에 API Key를 입력하면 QLoop 기본 AI 대신 사용됩니다.
                 </p>
               </div>
             ) : (
@@ -343,7 +342,7 @@ export default function AIConnection() {
                             <span className={`text-xs font-bold ${info.color}`}>{info.name}</span>
                             {conn.isDefault && (
                               <span className="text-xs font-semibold bg-[var(--navy)] text-white px-2 py-0.5 rounded-md">
-                                DEFAULT
+                                기본
                               </span>
                             )}
                             {conn.connectionStatus === "connected" && (
@@ -367,13 +366,13 @@ export default function AIConnection() {
                           <button
                             onClick={() => testMutation.mutate({ connectionId: conn.id })}
                             disabled={testMutation.isPending}
-                            className="text-xs font-medium border border-[var(--line)] rounded-md px-2 py-1 hover:border-[var(--line-strong)] hover:bg-[var(--wash-2)] transition-colors text-[var(--ink-soft)]"
+                            className="text-xs font-medium border border-[var(--line)] rounded-lg px-3 min-h-9 hover:border-[var(--line-strong)] hover:bg-[var(--wash-2)] transition-colors text-[var(--ink-soft)]"
                             title="연결 테스트"
                           >
                             {testMutation.isPending ? (
                               <Loader2 size={10} className="animate-spin" />
                             ) : (
-                              "TEST"
+                              "연결 테스트"
                             )}
                           </button>
                           {/* 기본 설정 */}
@@ -381,19 +380,19 @@ export default function AIConnection() {
                             <button
                               onClick={() => setDefaultMutation.mutate({ connectionId: conn.id })}
                               disabled={setDefaultMutation.isPending}
-                              className="text-xs font-medium border border-[var(--line)] rounded-md px-2 py-1 hover:border-[var(--line-strong)] hover:bg-[var(--wash-2)] transition-colors text-[var(--ink-soft)]"
+                              className="text-xs font-medium border border-[var(--line)] rounded-lg px-3 min-h-9 hover:border-[var(--line-strong)] hover:bg-[var(--wash-2)] transition-colors text-[var(--ink-soft)]"
                               title="기본 Provider로 설정"
                             >
-                              <Star size={10} />
+                              <span className="flex items-center gap-1"><Star size={12} /> 기본으로 설정</span>
                             </button>
                           )}
                           {/* 삭제 */}
                           <button
                             onClick={() => setDeleteTarget(conn.id)}
-                            className="text-xs font-medium border border-[var(--danger)]/25 rounded-md px-2 py-1 hover:border-[var(--navy)] hover:bg-[var(--danger-light)] text-[var(--danger)] transition-colors"
+                            className="text-xs font-medium border border-[var(--danger)]/25 rounded-lg px-3 min-h-9 hover:border-[var(--navy)] hover:bg-[var(--danger-light)] text-[var(--danger)] transition-colors"
                             title="삭제"
                           >
-                            <Trash2 size={10} />
+                            <Trash2 size={14} />
                           </button>
                         </div>
                       </div>
@@ -407,7 +406,7 @@ export default function AIConnection() {
             <div className="mt-6 border border-[var(--line)] rounded-xl p-4 bg-card">
               <p className="text-xs font-bold mb-2">AI Provider 우선순위</p>
               <ol className="text-xs text-[var(--subtle)] space-y-1 list-decimal list-inside">
-                <li>기본(DEFAULT)으로 설정된 개인 AI Provider</li>
+                <li>기본으로 설정된 개인 AI Provider</li>
                 <li>등록된 다른 AI Provider (연결 상태 정상인 것)</li>
                 <li>QLoop 기본 AI (API Key 미등록 시 자동 사용)</li>
               </ol>
@@ -429,7 +428,7 @@ export default function AIConnection() {
             <AlertDialogCancel>취소</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => deleteTarget !== null && deleteMutation.mutate({ connectionId: deleteTarget })}
-              className="bg-[var(--danger)] hover:bg-[#8A2F23] text-white"
+              className="bg-[var(--danger)] hover:bg-[#8F1B15] text-white"
             >
               삭제
             </AlertDialogAction>

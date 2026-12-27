@@ -20,7 +20,7 @@ function FileTypeBadge({ fileType }: { fileType?: string | null }) {
   if (!fileType) return null;
   const label = fileType.toUpperCase();
   const cls = "border border-[var(--line-strong)] text-[var(--subtle)]";
-  return <span className={`text-[10px] font-medium tracking-wide px-1.5 py-0.5 rounded ${cls}`}>{label}</span>;
+  return <span className={`text-micro font-medium tracking-wide px-1.5 py-0.5 rounded ${cls}`}>{label}</span>;
 }
 
 // ─── 태그 파싱 헬퍼 ──────────────────────────────────────────────────────────
@@ -162,23 +162,19 @@ export default function KnowledgeLibrary() {
 
   return (
     <div className="min-h-screen bg-[var(--paper)]">
-      <PageHeader
-        title="KNOWLEDGE LIBRARY"
+      <PageHeader />
 
-      />
-
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16">
+      <div className="q-page">
         <header className="mb-8">
-          <p className="q-eyebrow mb-2">KNOWLEDGE LIBRARY</p>
-          <h1 className="q-page-title">Knowledge Library</h1>
-          <p className="text-[15px] text-[var(--ink-soft)] mt-2 max-w-2xl leading-relaxed">
+          <h1 className="q-page-title">라이브러리</h1>
+          <p className="text-sm text-[var(--ink-soft)] mt-2 max-w-2xl leading-relaxed">
             Knowledge Library는 학습자가 자신의 지식으로 활용하고 싶은 공통자료로 Curated Qloop나 Open Qloop를 활용할 때 참고하게 됩니다.
           </p>
         </header>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-          {/* 왼쪽: 업로드 영역 */}
-          <div className="q-panel">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_440px] gap-6 xl:gap-8 items-start">
+          {/* 오른쪽: 업로드 영역 */}
+          <div className="q-panel xl:order-2">
             <div className="q-panel-head">
               <h2 className="q-panel-title"><span className="q-tile q-tile-sm"><Upload size={14} /></span>새 자료 등록</h2>
             </div>
@@ -193,13 +189,13 @@ export default function KnowledgeLibrary() {
                 onDrop={handleDrop}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <div className="w-12 h-12 bg-[var(--navy)] rounded-xl flex items-center justify-center mx-auto mb-4 shadow-[0_6px_16px_-6px_rgba(31,58,95,0.55)]">
+                <div className="w-12 h-12 bg-[var(--navy)] rounded-xl flex items-center justify-center mx-auto mb-4">
                   <Upload size={20} className="text-white" />
                 </div>
-                <p className="text-[15px] font-semibold text-[var(--ink)] mb-1">파일을 드래그하거나 클릭하여 업로드</p>
+                <p className="text-sm font-semibold text-[var(--ink)] mb-1">파일을 드래그하거나 클릭하여 업로드</p>
                 <div className="flex justify-center gap-2 flex-wrap mt-2">
                   {["PDF", "DOC", "DOCX", "PPT", "PPTX"].map((t) => (
-                    <span key={t} className="text-[10px] font-semibold tracking-wider border border-[var(--line-strong)] bg-[var(--surface)] rounded px-1.5 py-[1px] text-[var(--subtle)]">{t}</span>
+                    <span key={t} className="text-micro font-semibold tracking-wider border border-[var(--line-strong)] bg-[var(--surface)] rounded px-1.5 py-[1px] text-[var(--subtle)]">{t}</span>
                   ))}
                 </div>
                 <p className="text-xs text-muted-foreground mt-2">최대 {MAX_UPLOAD_LABEL}</p>
@@ -232,7 +228,7 @@ export default function KnowledgeLibrary() {
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
                       placeholder="자료 제목"
-                      className="h-9 text-sm"
+                      className="h-11 text-sm"
                     />
                   </div>
                   <div>
@@ -241,7 +237,7 @@ export default function KnowledgeLibrary() {
                       value={description}
                       onChange={(e) => setDescription(e.target.value)}
                       placeholder="간단한 설명"
-                      className="h-9 text-sm"
+                      className="h-11 text-sm"
                     />
                   </div>
                   <div>
@@ -250,7 +246,7 @@ export default function KnowledgeLibrary() {
                       value={tags}
                       onChange={(e) => setTags(e.target.value)}
                       placeholder="예: 경제학, 미시경제, 수요공급"
-                      className="h-9 text-sm"
+                      className="h-11 text-sm"
                     />
                   </div>
                 </div>
@@ -286,7 +282,7 @@ export default function KnowledgeLibrary() {
             </div>
           </div>
 
-          {/* 오른쪽: 등록된 자료 목록 */}
+          {/* 왼쪽: 등록된 자료 목록 */}
           <div className="q-panel">
             <div className="q-panel-head">
               <h2 className="q-panel-title">
@@ -305,7 +301,7 @@ export default function KnowledgeLibrary() {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="제목으로 검색..."
-                    className="pl-9 h-9 text-sm"
+                    className="pl-9 h-11 text-sm"
                   />
                 </div>
                 {allTags.length > 0 && (
@@ -340,7 +336,7 @@ export default function KnowledgeLibrary() {
               <div className="q-empty py-10">
                 <div className="q-empty-icon"><Library size={18} /></div>
                 <p className="text-sm">등록된 지식이 없습니다.</p>
-                <p className="text-xs mt-1">왼쪽에서 파일을 업로드하여 등록하세요.</p>
+                <p className="text-xs mt-1">새 자료 등록에서 파일을 올려 주세요.</p>
               </div>
             ) : filteredItems.length === 0 ? (
               <div className="q-empty py-10">
@@ -348,7 +344,7 @@ export default function KnowledgeLibrary() {
                 <p className="text-sm">검색 결과가 없습니다.</p>
               </div>
             ) : (
-              <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
+              <div className="space-y-3">
                 {filteredItems.map((item) => {
                   const itemTags = parseTags(item.tags as string | null);
                   return (
@@ -357,7 +353,7 @@ export default function KnowledgeLibrary() {
                         <span className="q-tile"><BookOpen size={16} /></span>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-semibold text-[15px] text-[var(--ink)]">{item.title}</span>
+                            <span className="font-semibold text-sm text-[var(--ink)]">{item.title}</span>
                             <FileTypeBadge fileType={item.fileType} />
                           </div>
                           {(item as any).description && (
@@ -404,7 +400,7 @@ export default function KnowledgeLibrary() {
                       {/* 미리보기 펼침 영역 */}
                       {expandedIds.has(item.id) && (item as any).extractedText && (
                         <div className="mt-3 ml-12 p-3 bg-[var(--paper)] rounded-lg text-xs text-muted-foreground leading-relaxed border border-border/50">
-                          <div className="font-semibold text-foreground mb-1.5 text-[11px]">추출 텍스트 미리보기</div>
+                          <div className="font-semibold text-foreground mb-1.5 text-micro">추출 텍스트 미리보기</div>
                           {((item as any).extractedText as string).slice(0, 500)}
                           {((item as any).extractedText as string).length > 500 && (
                             <span className="text-muted-foreground/60"> ...이하 {((item as any).extractedText as string).length - 500}자 생략</span>

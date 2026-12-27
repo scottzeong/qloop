@@ -105,11 +105,11 @@ export default function SocraticProfile() {
 
   return (
     <div className="min-h-screen bg-[var(--paper)]">
-      <PageHeader title="QLoop 프로파일" />
+      <PageHeader />
 
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16">
-        <header className="mb-6">
-          <h1 className="q-page-title">QLoop 프로파일</h1>
+      <div className="q-page">
+        <header className="mb-8">
+          <h1 className="q-page-title">평가 프로파일</h1>
         </header>
 
         {/* No data notice */}
@@ -127,7 +127,7 @@ export default function SocraticProfile() {
         )}
 
         {/* Overview cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 mb-6">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 xl:gap-6 mb-8">
           <div className="q-stat">
             <span className="q-tile q-tile-neutral"><MessageSquare size={17} /></span>
             <div>
@@ -152,7 +152,7 @@ export default function SocraticProfile() {
                   {dominantLevel}
                 </div>
               ) : (
-                <div className="q-stat-value text-[var(--line-strong)]">—</div>
+                <div className="q-stat-value text-[var(--faint)]">—</div>
               )}
               <p className="q-stat-label">학습 수준</p>
             </div>
@@ -160,7 +160,7 @@ export default function SocraticProfile() {
         </div>
 
         {/* Scores grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 mb-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 xl:gap-8 mb-6 xl:mb-8">
           {/* Dimension scores */}
           <div className="q-panel">
             <div className="q-panel-head">
@@ -208,7 +208,7 @@ export default function SocraticProfile() {
 
         {/* Strengths & Weaknesses */}
         {(strengths.length > 0 || weaknesses.length > 0) && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 mb-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 xl:gap-8 mb-6 xl:mb-8">
             {strengths.length > 0 && (
               <div className="q-panel">
                 <div className="q-panel-head">
@@ -216,7 +216,7 @@ export default function SocraticProfile() {
                 </div>
                 <ul className="q-panel-body space-y-2.5">
                   {strengths.slice(0, 5).map((s, i) => (
-                    <li key={i} className="flex items-start gap-2.5 text-[13px] leading-relaxed text-[var(--ink-soft)]">
+                    <li key={i} className="flex items-start gap-2.5 text-xs leading-relaxed text-[var(--ink-soft)]">
                       <div className="w-1.5 h-1.5 rounded-full bg-[var(--success)] mt-2 flex-shrink-0" />
                       <span>{s}</span>
                     </li>
@@ -231,7 +231,7 @@ export default function SocraticProfile() {
                 </div>
                 <ul className="q-panel-body space-y-2.5">
                   {weaknesses.slice(0, 5).map((w, i) => (
-                    <li key={i} className="flex items-start gap-2.5 text-[13px] leading-relaxed text-[var(--ink-soft)]">
+                    <li key={i} className="flex items-start gap-2.5 text-xs leading-relaxed text-[var(--ink-soft)]">
                       <div className="w-1.5 h-1.5 rounded-full bg-[var(--warning)] mt-2 flex-shrink-0" />
                       <span>{w}</span>
                     </li>
@@ -244,7 +244,7 @@ export default function SocraticProfile() {
 
         {/* QLoop 모델별 통계 */}
         {modelStats && (
-          <div className="q-panel mb-6">
+          <div className="q-panel mb-6 xl:mb-8">
             <div className="q-panel-head">
               <h2 className="q-panel-title"><span className="q-tile q-tile-sm"><BarChart3 size={14} /></span>QLoop 모델별 학습 통계</h2>
             </div>
@@ -267,7 +267,7 @@ export default function SocraticProfile() {
                     {stat.avgScore !== null ? (
                       <ScoreBar score={stat.avgScore} color={color} />
                     ) : (
-                      <div className="text-xs text-[var(--line-strong)]">평가 데이터 없음</div>
+                      <div className="text-xs text-[var(--faint)]">평가 데이터 없음</div>
                     )}
                   </div>
                 );
@@ -370,7 +370,7 @@ export default function SocraticProfile() {
         )}
 
         {!hasData && (
-          <div className="text-center py-16 text-[var(--line-strong)]">
+          <div className="text-center py-16 text-[var(--faint)]">
             <Brain size={48} className="mx-auto mb-4 opacity-30" />
             <p className="pm-label">학습 세션을 시작하면 프로파일이 생성됩니다.</p>
           </div>

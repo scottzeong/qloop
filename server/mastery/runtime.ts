@@ -5,13 +5,14 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { documentChunks, questionEvaluations, questionTypes, questions } from "../../drizzle/schema";
 import { getDb } from "../db";
 import { aiInvoke } from "../ai/aiRouter";
-import { buildSourceBundle, type UnitSource } from "../../shared/learningUnits";
+import { buildSourceBundle, mergeUnitSources, type UnitSource } from "../../shared/learningUnits";
 import type { RubricLevel } from "../../shared/objectives";
 import type { JsonInvoke } from "./evaluate";
 import type { PlanMode } from "./planner";
 import { DEFAULT_MASTERY_POLICY, computeProgress, type AnswerOutcome, type Progress, type TopicStatus } from "./rules";
 import { getUnitMastery, loadUnitObjectives, reconcileMastery, saveUnitMastery, type MasteryOwner } from "./store";
 import type { MasteryQuestionRecord, MasteryTurnDeps } from "./turn";
+import { acknowledgedQuotes, nextCell, toObjectiveViews, type ObjectiveView } from "./overview";
 
 /** 숙달 모드 사용 여부. 운영에서 끄려면 환경 변수 MASTERY_MODE=off (끄면 새 세션은 기존 흐름) */
 export function masteryEnabled(): boolean {
@@ -216,21 +217,43 @@ export type MasteryInfo = {
   topicStatus: TopicStatus;
   /** 학습목표가 아직 준비되지 않음 (첫 질문 전) */
   preparing: boolean;
+  /** 학습목표별 단계 상태 (채점 기준 문구는 담지 않음) */
+  objectives: ObjectiveView[];
+  /** 지금 다루는 칸: 최근 질문의 칸, 없으면 다음 칸 */
+  current: { objectiveId: string; level: RubricLevel } | null;
+  /** 지금 다루는 목표에서 튜터가 근거로 인정한 학습자의 말 */
+  quotes: Array<{ text: string; status: "met" | "partial" }>;
 };
 
 /** 화면 표시용 숙달 진행 정보 */
-export async function getMasteryInfo(scope: Omit<MasteryScope, "sessionId">, hasQuestion: boolean): Promise<MasteryInfo | null> {
+export async function getMasteryInfo(scope: MasteryScope, hasQuestion: boolean): Promise<MasteryInfo | null> {
   const { version, objectives } = await loadUnitObjectives(scope.owner, scope.unitId);
   if (objectives.length === 0) {
     return hasQuestion
       ? null
-      : { unitId: scope.unitId, preparing: true, topicStatus: "in_progress", progress: computeProgress([], {}, { status: "untested" }) };
+      : { unitId: scope.unitId, preparing: true, topicStatus: "in_progress", progress: computeProgress([], {}, { status: "untested" }), objectives: [], current: null, quotes: [] };
   }
   const m = reconcileMastery(await getUnitMastery(scope.userId, scope.owner, scope.unitId), version, objectives.map((o) => o.id));
+  const views = toObjectiveViews(objectives, m.states);
+  const last = hasQuestion ? (await listSessionMasteryQuestions(scope.sessionId)).at(-1) : undefined;
+  // 아직 답하지 않은 최근 질문이 있으면 그 칸이 "지금 다루는 칸"이다 (통합·진단 질문은 특정 목표가 없음)
+  const asked = last && last.outcome === null && views.some((v) => v.id === last.objectiveId) ? { objectiveId: last.objectiveId!, level: last.level } : null;
+  const current = asked ?? nextCell(views);
   return {
     unitId: scope.unitId,
     preparing: !hasQuestion,
+    objectives: views,
+    current,
+    quotes: current ? acknowledgedQuotes(m.states[current.objectiveId]) : [],
     topicStatus: m.topicStatus,
     progress: computeProgress(objectives, m.states, m.synthesis),
   };
+}
+
+/** 이 학습 단위의 근거 원문 (학습자가 펼쳐 볼 때만 불러온다) */
+export async function getUnitSourceText(owner: MasteryOwner, unitId: string, maxChars = 6000): Promise<string> {
+  const { objectives } = await loadUnitObjectives(owner, unitId);
+  const sources = mergeUnitSources(objectives.flatMap((o) => o.sources));
+  const { text } = buildSourceBundle(sources, await loadChunksFor(sources), maxChars);
+  return text.replace(/^\[\[S\d+\]\]\n/gm, "").trim();
 }

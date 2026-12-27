@@ -42,9 +42,10 @@ import {
   type ObjectiveStepResult,
 } from "./analysis/objectivePipeline";
 import { createObjectiveJobStore } from "./analysis/objectiveStore";
-import { getMasteryInfo, listSessionMasteryQuestions, makeMasteryDeps, masteryEnabled } from "./mastery/runtime";
+import { getMasteryInfo, getUnitSourceText, listSessionMasteryQuestions, makeMasteryDeps, masteryEnabled } from "./mastery/runtime";
 import { answerMasteryTurn, formatHinted, startMasteryTurn, type TurnContext, type TurnResult } from "./mastery/turn";
 import { getUnitMastery, loadUnitObjectives, reconcileMastery, resetMastery, saveUnitMastery, type MasteryOwner } from "./mastery/store";
+import { getLearningOverview } from "./mastery/overview";
 import { buildTutorialReportPrompt } from "./mastery/report";
 import { KOREAN_STYLE_GUIDE, koreanStyleFor } from "./mastery/koreanStyle";
 import { mergeUnitSources } from "../shared/learningUnits";
@@ -3195,12 +3196,25 @@ export const appRouter = router({
         const s = session as any;
         if (s.masteryMode !== 1 || !s.masteryUnitId) return null;
         try {
-          return await getMasteryInfo({ userId: ctx.user.id, owner: masteryOwnerOf(s), unitId: s.masteryUnitId }, (session.totalQuestions ?? 0) > 0);
+          return await getMasteryInfo({ userId: ctx.user.id, sessionId: session.id, owner: masteryOwnerOf(s), unitId: s.masteryUnitId }, (session.totalQuestions ?? 0) > 0);
         } catch (e) {
           console.warn("[MASTERY] 진행 정보 조회 실패:", e);
           return null;
         }
       }),
+
+    // 이 단원의 근거 원문 (학습자가 "관련 원문"을 펼칠 때만 호출)
+    unitSource: protectedProcedure
+      .input(z.object({ sessionId: z.number() }))
+      .query(async ({ ctx, input }) => {
+        const session = await getLearningSessionById(input.sessionId);
+        if (!session || session.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "세션을 찾을 수 없습니다." });
+        if (session.masteryMode !== 1 || !session.masteryUnitId) return { text: "" };
+        return { text: await getUnitSourceText(masteryOwnerOf(session), session.masteryUnitId) };
+      }),
+
+    // 학습 현황 화면 요약: 자료별 단원 진도, 목표 통과 수, 이어서 학습할 세션
+    overview: protectedProcedure.query(({ ctx }) => getLearningOverview(ctx.user.id)),
 
     // 세션 상세 조회
     get: protectedProcedure

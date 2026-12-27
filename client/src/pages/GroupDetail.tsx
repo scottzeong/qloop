@@ -171,7 +171,7 @@ export default function GroupDetail() {
   // 학습 버튼 헬퍼
   const TopicButton = ({ topicId, topicTitle, docId, size = "md" }: { topicId: string; topicTitle: string; docId: number; size?: "sm" | "md" }) => {
     const st = topicProgress[topicId];
-    const sizeClass = size === "sm" ? "px-2.5 py-1 text-[11px]" : "px-3.5 py-1.5 text-xs";
+    const sizeClass = size === "sm" ? "px-2.5 py-1 text-micro" : "px-3.5 py-1.5 text-xs";
     const configs = {
       active: { cls: "bg-[var(--navy-light)] text-[var(--navy)] hover:bg-[var(--navy-tint)]", label: "진행중" },
       completed: { cls: "border border-[var(--line-strong)] text-[var(--ink-soft)] bg-[var(--surface)] hover:border-[var(--faint)]", label: "재학습" },
@@ -190,9 +190,9 @@ export default function GroupDetail() {
 
   return (
     <div className="min-h-screen bg-[var(--paper)] flex flex-col">
-      <PageHeader title={groupDetail?.name ?? "그룹"} />
+      <PageHeader title={groupDetail?.name ?? "그룹"} backTo="/materials?view=groups" backLabel="학습그룹" />
 
-      <main className="flex-1 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16 w-full">
+      <main className="q-page">
         {isLoading ? (
           <div className="flex items-center gap-3">
             <div className="w-2.5 h-2.5 rounded-full animate-pulse" style={{ backgroundColor: "var(--pm-indigo)" }} />
@@ -205,7 +205,7 @@ export default function GroupDetail() {
         ) : (
           <>
             {/* Group header */}
-            <div className="mb-10 pb-8 border-b border-[var(--line)]">
+            <div className="mb-8">
               {isEditingGroup ? (
                 <div className="space-y-3">
                   <div className="flex items-center gap-3">
@@ -245,19 +245,19 @@ export default function GroupDetail() {
               ) : (
                 <>
                   <div className="flex items-center gap-3 mb-2 group">
-                    <h1 className="q-page-title text-[2rem]">{groupDetail.name}</h1>
+                    <h1 className="q-page-title q-page-title-doc">{groupDetail.name}</h1>
                     <button
                       onClick={handleStartEditGroup}
-                      className="opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg hover:bg-[var(--wash)] text-[var(--faint)]"
+                      className="p-2 rounded-lg hover:bg-[var(--wash)] text-[var(--faint)]"
                       title="그룹 이름/설명 수정"
                     >
                       <Pencil size={14} />
                     </button>
                   </div>
                   {groupDetail.description ? (
-                    <p className="text-[15px] text-[var(--ink-soft)] mt-1 mb-4 max-w-2xl leading-relaxed">{groupDetail.description}</p>
+                    <p className="text-sm text-[var(--ink-soft)] mt-1 mb-4 max-w-2xl leading-relaxed">{groupDetail.description}</p>
                   ) : (
-                    <button onClick={handleStartEditGroup} className="text-xs text-[var(--line-strong)] mt-1 mb-3 hover:text-[var(--faint)] transition-colors italic">
+                    <button onClick={handleStartEditGroup} className="text-xs text-[var(--faint)] mt-1 mb-3 hover:text-[var(--faint)] transition-colors italic">
                       + 그룹 설명 추가
                     </button>
                   )}
@@ -297,9 +297,9 @@ export default function GroupDetail() {
               {/* 미분석 */}
               {!groupDetail.structure && !analyzeGroupMutation.isPending && groupDetail.analysisStatus !== "analyzing" && (
                 <div className="pm-card p-12 text-center rounded-lg border-2 border-dashed border-[var(--line)] shadow-none">
-                  <GitBranch size={28} className="mx-auto mb-3 text-[var(--line-strong)]" />
+                  <GitBranch size={28} className="mx-auto mb-3 text-[var(--faint)]" />
                   <p className="text-sm text-[var(--faint)] mb-1">그룹 내 모든 문서를 통합 분석하여</p>
-                  <p className="text-xs text-[var(--line-strong)]">단일 목차 · 개념맵 · 학습경로를 생성합니다</p>
+                  <p className="text-xs text-[var(--faint)]">단일 목차 · 개념맵 · 학습경로를 생성합니다</p>
                 </div>
               )}
 
@@ -365,7 +365,7 @@ export default function GroupDetail() {
                     {/* 요약 */}
                     {gs.summary && (
                       <div className="q-panel px-7 py-6 mb-5">
-                        <p className="q-serif text-[15px] leading-[1.9] text-[var(--ink-soft)]">{gs.summary}</p>
+                        <p className="q-serif text-sm text-[var(--ink-soft)]">{gs.summary}</p>
                       </div>
                     )}
 
@@ -399,11 +399,11 @@ export default function GroupDetail() {
                             {gs.chapters.map((ch: any, i: number) => (
                               <section key={ch.id || i} className="q-panel">
                                 <header className="px-5 py-4 flex items-center gap-4 border-b border-[var(--line)] bg-[var(--wash-2)]">
-                                  <span className="flex-shrink-0 w-11 h-11 rounded-xl bg-[var(--navy)] text-white flex flex-col items-center justify-center leading-none shadow-[0_4px_12px_-4px_rgba(31,58,95,0.5)]">
-                  <span className="text-[8.5px] font-semibold tracking-[0.12em] opacity-70">CH.</span>
-                  <span className="text-[15px] font-bold mt-0.5 tabular-nums">{String(i + 1).padStart(2, "0")}</span>
+                                  <span className="flex-shrink-0 w-11 h-11 rounded-xl bg-[var(--navy)] text-white flex flex-col items-center justify-center leading-none">
+                  <span className="text-micro font-semibold tracking-[0.12em] opacity-70">CH.</span>
+                  <span className="text-sm font-bold mt-0.5 tabular-nums">{String(i + 1).padStart(2, "0")}</span>
                 </span>
-                                  <h3 className="text-[17px] font-semibold min-w-0">{ch.title}</h3>
+                                  <h3 className="text-base font-semibold min-w-0">{ch.title}</h3>
                                 </header>
                                 <div className="divide-y divide-[var(--line)]">
                                   {(ch.topics ?? []).map((t: any, j: number) => {
@@ -411,13 +411,13 @@ export default function GroupDetail() {
                                     const st = topicProgress[tid];
                                     return (
                                       <div key={tid} className="flex items-center justify-between px-6 py-3.5 gap-3 hover:bg-[var(--wash-2)] transition-colors">
-                                        <div className="flex items-center gap-3 text-[15px] text-[var(--ink)] flex-1 min-w-0">
+                                        <div className="flex items-center gap-3 text-sm text-[var(--ink)] flex-1 min-w-0">
                                           {st === "completed" ? <CheckCircle2 size={17} className="flex-shrink-0 text-[var(--success)]" /> :
                                            st === "active" ? <span className="w-[17px] h-[17px] rounded-full border-[1.5px] border-[var(--navy)] flex-shrink-0" style={{ background: "linear-gradient(90deg, var(--navy) 50%, transparent 50%)" }} /> :
                                            <span className="w-[17px] h-[17px] rounded-full border-[1.5px] border-[var(--line-strong)] flex-shrink-0" />}
                                           <span className="text-[var(--faint)] text-sm tabular-nums">{i + 1}.{j + 1}</span>
                                           <span className="truncate font-medium">{t.title}</span>
-                                          {st === "completed" && <span className="flex-shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full bg-[var(--success-light)] text-[var(--success)]">완료</span>}
+                                          {st === "completed" && <span className="flex-shrink-0 text-micro font-medium px-2 py-0.5 rounded-full bg-[var(--success-light)] text-[var(--success)]">완료</span>}
                                         </div>
                                         {firstDoc && <TopicButton topicId={tid} topicTitle={t.title} docId={firstDoc.id} />}
                                       </div>
@@ -431,7 +431,7 @@ export default function GroupDetail() {
 
                         {/* 개념 맵 */}
                         {selectedGroupStructure === "conceptMap" && gs.conceptMap && (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-3 gap-4">
                             {gs.conceptMap.map((c: any, i: number) => {
                               const cid = c.id || `concept_${i}`;
                               return (
@@ -555,7 +555,7 @@ export default function GroupDetail() {
                                         {(ch.topics ?? []).map((t: any, j: number) => (
                                           <div key={t.id || j} className="flex items-center justify-between px-3 py-2 rounded-lg hover:bg-[var(--wash-2)] gap-3 transition-colors">
                                             <div className="flex items-center gap-2 text-xs text-[var(--ink-soft)] flex-1 min-w-0">
-                                              <ChevronRight size={10} className="flex-shrink-0 text-[var(--line-strong)]" />
+                                              <ChevronRight size={10} className="flex-shrink-0 text-[var(--faint)]" />
                                               <span className="truncate">{t.title}</span>
                                             </div>
                                             {firstDoc && (
@@ -623,7 +623,7 @@ export default function GroupDetail() {
                         )}
 
                         {!groupPreviewStructure && (
-                          <p className="text-xs text-[var(--line-strong)] text-center mt-3">위 카드를 클릭하면 구조를 미리볼 수 있습니다.</p>
+                          <p className="text-xs text-[var(--faint)] text-center mt-3">위 카드를 클릭하면 구조를 미리볼 수 있습니다.</p>
                         )}
                       </>
                     )}
@@ -756,7 +756,7 @@ export default function GroupDetail() {
 
       {/* 세션 시작 로딩 오버레이 */}
       {starting && (
-        <div className="fixed inset-0 bg-[#1D1B17]/30 backdrop-blur-sm flex items-center justify-center z-50">
+        <div className="fixed inset-0 bg-[#15181E]/30 backdrop-blur-sm flex items-center justify-center z-50">
           <div className="flex items-center gap-4 bg-card rounded-2xl px-8 py-6 shadow-xl">
             <div className="w-5 h-5 border-2 border-t-transparent rounded-full animate-spin" style={{ borderColor: "var(--pm-indigo)", borderTopColor: "transparent" }} />
             <div>

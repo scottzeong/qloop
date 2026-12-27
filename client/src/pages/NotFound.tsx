@@ -8,7 +8,7 @@ export default function NotFound() {
   return (
     <div className="min-h-screen w-full q-paper flex flex-col">
       <header className="border-b border-[var(--line)]">
-        <div className="max-w-6xl mx-auto px-6 h-16 flex items-center">
+        <div className="max-w-[1440px] mx-auto px-6 h-16 flex items-center">
           <button type="button" onClick={() => setLocation("/")} className="rounded-md">
             <Wordmark />
           </button>
@@ -16,9 +16,9 @@ export default function NotFound() {
       </header>
       <main className="flex-1 flex items-center justify-center px-6">
         <div className="text-center max-w-md">
-          <p className="q-serif text-[5.5rem] leading-none font-semibold text-[var(--line-strong)] mb-6">404</p>
+          <p className="q-serif text-[5.5rem] leading-none font-semibold text-[var(--faint)] mb-6">404</p>
           <h1 className="text-2xl font-semibold text-[var(--ink)] mb-3">Page Not Found</h1>
-          <p className="text-[15px] text-[var(--subtle)] leading-relaxed mb-9">
+          <p className="text-sm text-[var(--subtle)] leading-relaxed mb-9">
             Sorry, the page you are looking for doesn't exist.
             <br />
             It may have been moved or deleted.

@@ -1,6 +1,6 @@
 import { useAuth } from "@/_core/hooks/useAuth";
 import { trpc } from "@/lib/trpc";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import PageHeader from "@/components/PageHeader";
 import { BookOpen, Play, Award, Trash2, X, Layers, CheckCircle2, MessageSquare, Clock, PauseCircle, MessagesSquare } from "lucide-react";
 import StatCard from "@/components/StatCard";
@@ -25,6 +25,8 @@ function calcProgress(answeredQuestions: number | null | undefined): number {
 export default function SessionHistory() {
   const [, navigate] = useLocation();
   const { isAuthenticated } = useAuth();
+  const statusParam = new URLSearchParams(useSearch()).get("status");
+  const statusFilter = statusParam === "open" || statusParam === "completed" ? statusParam : "all";
   const [selectedSession, setSelectedSession] = useState<number | null>(null);
   const [sortMode, setSortMode] = useState<SortMode>("time");
   const [deleteConfirm, setDeleteConfirm] = useState<number | null>(null);
@@ -60,11 +62,13 @@ export default function SessionHistory() {
 
   const sortedSessions = useMemo(() => {
     if (!sessions) return [];
-    const arr = sessions.filter((s) => isVisible(s.status));
+    const arr = sessions.filter(
+      (s) => isVisible(s.status) && (statusFilter === "all" || (statusFilter === "completed") === (s.status === "completed"))
+    );
     if (sortMode === "time") return arr.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     if (sortMode === "progress") return arr.sort((a, b) => calcProgress(b.answeredQuestions) - calcProgress(a.answeredQuestions));
     return arr.sort((a, b) => (a.startTopicId ?? "").localeCompare(b.startTopicId ?? "", undefined, { numeric: true }));
-  }, [sessions, sortMode]);
+  }, [sessions, sortMode, statusFilter]);
 
   if (isLoading) {
     return (
@@ -79,22 +83,21 @@ export default function SessionHistory() {
 
   const statusPill = (st: string) =>
     st === "completed"
-      ? <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--success-light)] text-[var(--success)]">완료</span>
+      ? <span className="px-2 py-0.5 rounded-full text-micro font-medium bg-[var(--success-light)] text-[var(--success)]">완료</span>
       : st === "paused"
-      ? <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--wash)] text-[var(--subtle)]">일시중지</span>
-      : <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-[var(--navy-light)] text-[var(--navy)]">진행 중</span>;
+      ? <span className="px-2 py-0.5 rounded-full text-micro font-medium bg-[var(--wash)] text-[var(--subtle)]">일시중지</span>
+      : <span className="px-2 py-0.5 rounded-full text-micro font-medium bg-[var(--navy-light)] text-[var(--navy)]">진행 중</span>;
 
   const modelLabel = (mode: unknown) => (mode === 1 ? "Open" : mode === 2 ? "Curated" : "Core");
 
   return (
     <div className="min-h-screen bg-[var(--paper)] flex flex-col">
-      <PageHeader title="LEARNING HISTORY" />
+      <PageHeader />
 
-      <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-16 w-full">
+      <main className="q-page">
         <header className="mb-8">
-          <p className="q-eyebrow mb-1.5">LEARNING HISTORY</p>
-          <h1 className="q-page-title mb-6">히스토리</h1>
-          <dl className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <h1 className="q-page-title mb-6">학습 기록</h1>
+          <dl className="grid grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 xl:gap-6">
             <StatCard icon={<Layers size={17} />} value={visibleSessions.length} label="전체 세션" tone="neutral" />
             <StatCard icon={<CheckCircle2 size={17} />} value={completedSessions.length} label="완료 세션" tone="success" />
             <StatCard icon={<Award size={17} />} value={fullyCompletedCount} label="학습완료" />
@@ -110,20 +113,20 @@ export default function SessionHistory() {
             <h2 className="text-lg font-semibold mb-1">학습 기록이 없습니다</h2>
             <p className="text-sm text-[var(--subtle)] mb-6">문서를 업로드하고 학습을 시작해보세요.</p>
             <button
-              onClick={() => navigate("/dashboard")}
+              onClick={() => navigate("/materials")}
               className="px-6 py-2.5 text-sm font-semibold rounded-lg bg-[var(--navy)] text-white hover:bg-[var(--navy-dark)] transition-colors"
             >
               학습 시작하기
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 xl:gap-8">
             {/* 목록 */}
-            <section className={`q-panel self-start ${selectedSession ? "lg:col-span-5" : "lg:col-span-12"}`}>
+            <section className={`q-panel self-start ${selectedSession ? "xl:col-span-5" : "xl:col-span-12"}`}>
               <div className="q-panel-head flex-wrap">
                 <h2 className="q-panel-title">
                   <span className="q-tile q-tile-sm"><Clock size={14} /></span>
-                  전체 학습 세션 <span className="q-count">{visibleSessions.length}</span>
+                  {statusFilter === "open" ? "진행 중인 세션" : statusFilter === "completed" ? "완료한 세션" : "전체 세션"} <span className="q-count">{sortedSessions.length}</span>
                 </h2>
                 <div className="q-segment">
                   {(["time", "progress", "toc"] as SortMode[]).map((mode) => (
@@ -134,6 +137,7 @@ export default function SessionHistory() {
                 </div>
               </div>
 
+              {sortedSessions.length === 0 && <div className="q-empty">해당하는 세션이 없습니다.</div>}
               <ol className="divide-y divide-[var(--line)]">
                 {sortedSessions.map((s) => {
                   const isSelected = selectedSession === s.id;
@@ -144,20 +148,19 @@ export default function SessionHistory() {
                   return (
                     <li
                       key={s.id}
-                      className={`relative px-5 py-4 cursor-pointer transition-colors ${isSelected ? "bg-[var(--navy-light)]/50" : "hover:bg-[var(--wash-2)]"}`}
+                      className={`relative px-6 py-4 cursor-pointer transition-colors ${isSelected ? "bg-[var(--navy-light)]/50" : "hover:bg-[var(--wash-2)]"}`}
                       onClick={() => !isDeleting && setSelectedSession(isSelected ? null : s.id)}
                     >
-                      {isSelected && <span className="absolute left-0 top-0 bottom-0 w-[3px] bg-[var(--navy)]" />}
                       <div className="flex items-start justify-between gap-3">
                         <span className={`q-tile mt-0.5 ${s.status === "completed" ? "q-tile-success" : s.status === "paused" ? "q-tile-neutral" : ""}`}>
                           {s.status === "completed" ? <CheckCircle2 size={16} /> : s.status === "paused" ? <PauseCircle size={16} /> : <Play size={15} />}
                         </span>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 mb-1 flex-wrap">
-                            <p className="text-[15px] font-semibold truncate">{s.startTopicTitle || "학습 세션"}</p>
+                            <p className="text-sm font-semibold truncate">{s.startTopicTitle || "학습 세션"}</p>
                             {statusPill(s.status)}
                             {isFullyCompleted && (
-                              <span className="flex items-center gap-0.5 text-[11px] text-[var(--navy)]">
+                              <span className="flex items-center gap-0.5 text-micro text-[var(--navy)]">
                                 <Award size={11} /> 학습완료
                               </span>
                             )}
@@ -181,7 +184,7 @@ export default function SessionHistory() {
                               <button
                                 onClick={() => deleteSession.mutate({ sessionId: s.id })}
                                 disabled={deleteSession.isPending}
-                                className="px-2.5 py-1 text-xs font-semibold rounded-full bg-[var(--danger)] text-white hover:bg-[#8A2F23] disabled:opacity-50"
+                                className="px-2.5 py-1 text-xs font-semibold rounded-full bg-[var(--danger)] text-white hover:bg-[#8F1B15] disabled:opacity-50"
                               >
                                 삭제
                               </button>
@@ -219,7 +222,7 @@ export default function SessionHistory() {
 
             {/* 상세 */}
             {selectedSession && (
-              <section className="lg:col-span-7">
+              <section className="xl:col-span-7">
                 {!selectedSessionData ? (
                   <div className="q-panel p-10 text-center text-sm text-[var(--subtle)]">로딩 중</div>
                 ) : (
@@ -261,7 +264,7 @@ export default function SessionHistory() {
                       {selectedSessionData.summary ? (
                         <div>
                           <p className="q-eyebrow mb-2">학습 요약</p>
-                          <div className="q-serif text-[15px] leading-[1.85] text-[var(--ink-soft)]">
+                          <div className="q-serif text-sm text-[var(--ink-soft)]">
                             <Streamdown>{selectedSessionData.summary}</Streamdown>
                           </div>
                         </div>
@@ -274,17 +277,17 @@ export default function SessionHistory() {
                           <h3 className="q-panel-title"><span className="q-tile q-tile-sm q-tile-neutral"><MessagesSquare size={14} /></span>학습 대화 기록</h3>
                           <span className="text-xs text-[var(--subtle)]">{selectedMessages.length}개 메시지</span>
                         </div>
-                        <div className="max-h-[460px] overflow-y-auto px-6 py-5 space-y-5">
+                        <div className="max-h-[640px] overflow-y-auto px-6 py-5 space-y-5">
                           {selectedMessages.map((msg) => {
                             const isAI = msg.role === "ai";
                             const isQ = isAI && msg.messageType === "question";
                             return (
                               <div key={msg.id} className={isAI ? "" : "pl-6"}>
-                                <p className={`text-[11px] font-medium mb-1 ${isQ ? "text-[var(--navy)]" : "text-[var(--subtle)]"}`}>
+                                <p className={`text-micro font-medium mb-1 ${isQ ? "text-[var(--navy)]" : "text-[var(--subtle)]"}`}>
                                   {isAI ? "AI Tutor 질문" : msg.messageType === "user_question" ? "역질문" : "내 답변"}
                                 </p>
                                 {isAI ? (
-                                  <div className={`leading-relaxed prose-swiss ${isQ ? "q-serif text-[15px] text-[var(--ink)]" : "text-sm text-[var(--ink-soft)]"}`}>
+                                  <div className={`leading-relaxed prose-swiss ${isQ ? "q-serif text-sm text-[var(--ink)]" : "text-sm text-[var(--ink-soft)]"}`}>
                                     <Streamdown>{msg.content}</Streamdown>
                                   </div>
                                 ) : (
