@@ -510,6 +510,7 @@ export const learnerMasteryStates = mysqlTable(
     topicStatus: varchar("topicStatus", { length: 24 }).default("in_progress").notNull(),
     resetCount: int("resetCount").default(0).notNull(),
     masteredAt: timestamp("masteredAt"),
+    reviewJson: json("reviewJson"), // 간격 복습 일정과 진행 중인 복습 (server/mastery/review.ts의 ReviewState)
     createdAt: timestamp("createdAt").defaultNow().notNull(),
     updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   },

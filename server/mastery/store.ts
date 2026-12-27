@@ -11,6 +11,7 @@ import { RUBRIC_LEVELS, parseTutorNotes, type Checkpoint, type RubricLevel, type
 import type { UnitSource } from "../../shared/learningUnits";
 import type { MasteryObjective, ObjectiveState, SynthesisState, TopicStatus } from "./rules";
 import { initialObjectiveState } from "./rules";
+import type { ReviewState } from "./review";
 
 export type MasteryOwner = { type: "document" | "group"; id: number };
 
@@ -32,6 +33,8 @@ export type UnitMastery = {
   topicStatus: TopicStatus;
   resetCount: number;
   masteredAt: Date | null;
+  /** 간격 복습 일정 (단원을 마친 뒤부터. 일정이 생기기 전에 마친 단원은 null) */
+  review?: ReviewState | null;
 };
 
 function parseJson<T>(value: unknown): T | null {
@@ -118,6 +121,7 @@ export function resetMastery(m: UnitMastery): UnitMastery {
     topicStatus: "in_progress",
     resetCount: m.resetCount + 1,
     masteredAt: null,
+    review: null,
   };
 }
 
@@ -202,6 +206,7 @@ export function rowToMastery(row: LearnerMasteryState): UnitMastery {
     topicStatus: (row.topicStatus as TopicStatus) ?? "in_progress",
     resetCount: row.resetCount,
     masteredAt: row.masteredAt ?? null,
+    review: parseJson<ReviewState>(row.reviewJson),
   };
 }
 
@@ -222,6 +227,7 @@ export async function saveUnitMastery(userId: number, owner: MasteryOwner, unitI
     topicStatus: m.topicStatus,
     resetCount: m.resetCount,
     masteredAt: m.masteredAt,
+    reviewJson: m.review ?? null,
   };
   await db
     .insert(learnerMasteryStates)

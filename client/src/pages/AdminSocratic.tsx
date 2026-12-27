@@ -44,7 +44,7 @@ function QuestionTypeManager() {
 
   return (
     <div>
-      <p className="pm-label mb-5">질문 유형 관리 <span className="text-[var(--ink)] font-bold">12개</span></p>
+      <p className="pm-label mb-5">질문 유형 관리 <span className="text-[var(--ink)] font-bold">{types ? `${types.length}개` : ""}</span></p>
       <div className="space-y-2.5">
         {(types ?? []).map((t) => {
           const isEditing = editing === t.id;

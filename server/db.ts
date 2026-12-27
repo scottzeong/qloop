@@ -11,6 +11,7 @@ import {
   learningObjectiveJobs,
   learnerMasteryStates,
   learningSessions,
+  questions,
   sessionMessages,
   InsertDocument,
   InsertDocumentGroup,
@@ -140,6 +141,8 @@ export async function runStartupMigrations() {
     `ALTER TABLE \`questionEvaluations\` ADD COLUMN \`coverage\` float NULL`,
     `ALTER TABLE \`questionEvaluations\` ADD COLUMN \`passed\` tinyint NULL`,
     `ALTER TABLE \`questionEvaluations\` ADD COLUMN \`checkpointResultsJson\` json NULL`,
+    // 간격 복습 일정 (설계서 3.12)
+    `ALTER TABLE \`learnerMasteryStates\` ADD COLUMN \`reviewJson\` json NULL`,
     `ALTER TABLE \`documents\` ADD COLUMN \`contextaStatus\` ENUM('pending','analyzing','done','error','skipped') NULL AFTER \`analysisError\``,
     `ALTER TABLE \`documents\` ADD COLUMN \`contextaStep\` ENUM('content','structure','logic','concept','understanding','critical','done','error') NULL AFTER \`contextaStatus\``,
     `ALTER TABLE \`documents\` ADD COLUMN \`contextaAnalysis\` JSON NULL AFTER \`contextaStep\``,
@@ -255,6 +258,14 @@ export async function updateDocumentGroup(
   await db.update(documentGroups).set(data as Record<string, unknown>).where(eq(documentGroups.id, id));
 }
 
+/** 세션에 딸린 대화와 질문 삭제 (세션을 지우는 모든 경로에서 사용) */
+export async function deleteSessionContents(sessionIds: number[]) {
+  const db = await getDb();
+  if (!db || sessionIds.length === 0) return;
+  await db.delete(sessionMessages).where(inArray(sessionMessages.sessionId, sessionIds));
+  await db.delete(questions).where(inArray(questions.sessionId, sessionIds));
+}
+
 export async function deleteDocumentGroup(id: number) {
   const db = await getDb();
   if (!db) return;
@@ -269,9 +280,7 @@ export async function deleteDocumentGroup(id: number) {
       .select({ id: learningSessions.id })
       .from(learningSessions)
       .where(eq(learningSessions.documentId, doc.id));
-    for (const session of sessions) {
-      await db.delete(sessionMessages).where(eq(sessionMessages.sessionId, session.id));
-    }
+    await deleteSessionContents(sessions.map((s) => s.id));
     await db.delete(learningSessions).where(eq(learningSessions.documentId, doc.id));
   }
   // 3) 그룹 세션(그룹으로 시작한 통합 학습 세션) 연쇄 삭제
@@ -279,9 +288,7 @@ export async function deleteDocumentGroup(id: number) {
     .select({ id: learningSessions.id })
     .from(learningSessions)
     .where(eq(learningSessions.groupId, id));
-  for (const session of groupSessions) {
-    await db.delete(sessionMessages).where(eq(sessionMessages.sessionId, session.id));
-  }
+  await deleteSessionContents(groupSessions.map((s) => s.id));
   await db.delete(learningSessions).where(eq(learningSessions.groupId, id));
   // 4) 분석 청크·작업 삭제 후 문서 삭제
   await deleteAnalysisArtifacts(docs.map((d) => d.id));
@@ -371,10 +378,8 @@ export async function deleteDocument(id: number) {
     .select({ id: learningSessions.id })
     .from(learningSessions)
     .where(eq(learningSessions.documentId, id));
-  // 2) 각 세션의 메시지 연쇄 삭제
-  for (const session of sessions) {
-    await db.delete(sessionMessages).where(eq(sessionMessages.sessionId, session.id));
-  }
+  // 2) 각 세션의 메시지·질문 연쇄 삭제
+  await deleteSessionContents(sessions.map((s) => s.id));
   // 3) 세션 삭제
   await db.delete(learningSessions).where(eq(learningSessions.documentId, id));
   // 4) 분석 청크·작업 삭제 (마이그레이션 전이라 테이블이 없으면 무시)

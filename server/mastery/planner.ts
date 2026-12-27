@@ -11,6 +11,8 @@
  *                        한 칸이 gap이 되면 그 목표의 상위 수준은 막히므로 다음 목표로 넘어간다
  *   4. 통합(synthesis) : 스윕이 끝나면 여러 목표를 잇는 L3 질문 1개 (목표 2개 이상)
  *   5. 복습(review)    : gap 칸을 새로운 각도로 1회 더 (정책)
+ *   복습 세션(reviewCells)에서는 3번보다 먼저 복습할 칸을 칸당 최대 2번(처음은 힌트 없이, 못 하면 힌트와 함께) 묻는다.
+ *   막혀 있던 상위 단계가 열리면 3번부터 이어서 심화한다
  *   6. 완료            : mastered | completed_with_gaps
  *   세션 질문 수 상한에 닿으면 완료·실패가 아니라 일시중지(pause)
  */
@@ -49,7 +51,26 @@ export type HistoryItem = {
   level: RubricLevel;
   questionType: string;
   mode: PlanMode;
+  /** 판정 결과 (아직 답하지 않았으면 null) */
+  outcome?: AnswerOutcome | null;
 };
+
+/** 복습 세션에서 다룰 칸 */
+export type ReviewCell = { objectiveId: string; level: RubricLevel };
+
+/** 복습 세션에서 한 칸에 묻는 판정된 질문 수 / 평가 오류까지 포함한 상한 */
+const REVIEW_JUDGED_PER_CELL = 2;
+const REVIEW_ASKED_PER_CELL = 3;
+
+const answeredOn = (cell: ReviewCell, history: HistoryItem[]) =>
+  history.filter((h) => h.objectiveId === cell.objectiveId && h.level === cell.level && h.outcome);
+
+/** 복습 세션에서 이 칸을 다 다뤘는지: 통과했거나, 두 번 판정했거나, 평가 오류까지 세 번 물었으면 끝 */
+export function reviewCellDone(cell: ReviewCell, history: HistoryItem[]): boolean {
+  const asked = answeredOn(cell, history);
+  const judged = asked.filter((h) => h.outcome !== "inconclusive");
+  return judged.some((h) => h.outcome === "passed" || h.outcome === "skipped") || judged.length >= REVIEW_JUDGED_PER_CELL || asked.length >= REVIEW_ASKED_PER_CELL;
+}
 
 export type LastOutcome = {
   objectiveId: string | null;
@@ -73,6 +94,8 @@ export type PlannerInput = {
   policy?: MasteryPolicy;
   /** 정책에서 켠 질문 유형 (없으면 전부) */
   enabledTypes?: string[];
+  /** 복습 세션이면 이번에 다룰 칸 (review.ts) */
+  reviewCells?: ReviewCell[];
 };
 
 export type Plan =
@@ -212,8 +235,11 @@ export function planNext(input: PlannerInput): Plan {
     //  - 세 번 실패한 칸의 복습은 2단계(단계 힌트), 힌트로 통과한 칸의 복습은 힌트 없이 독립 확인
     const stuckHere =
       !!input.lastOutcome?.stuck && input.lastOutcome.objectiveId === cell.objectiveId && input.lastOutcome.level === cell.level;
-    const hintLevel: HintLevel =
-      mode === "review" ? (ls.status === "gap" ? 2 : 0) : ls.attempts > 0 && (stuckHere || ls.attempts >= policy.hintAfterFailures) ? 1 : 0;
+    //  - 복습 세션에서는 시간이 지났으므로 먼저 힌트 없이 묻고, 못 하면 1단계 힌트와 함께 한 번 더
+    const inReviewSession = input.reviewCells?.some((c) => c.objectiveId === cell.objectiveId && c.level === cell.level);
+    const hintLevel: HintLevel = inReviewSession
+      ? answeredOn(cell, history).some((h) => h.outcome !== "inconclusive") ? 1 : 0
+      : mode === "review" ? (ls.status === "gap" ? 2 : 0) : ls.attempts > 0 && (stuckHere || ls.attempts >= policy.hintAfterFailures) ? 1 : 0;
     return {
       hintLevel,
       action: "ask",
@@ -252,6 +278,10 @@ export function planNext(input: PlannerInput): Plan {
         return ask({ objectiveId: lastOutcome.objectiveId, level: lastOutcome.level }, "remediate");
       }
     }
+
+    // 복습 세션: 정해 둔 칸을 먼저 (심화보다 앞)
+    const reviewCell = input.reviewCells?.find((c) => byId.has(c.objectiveId) && !reviewCellDone(c, history));
+    if (reviewCell) return ask(reviewCell, "review");
 
     // 3) 심화: 구조 순서대로 학습목표를 하나씩, 그 목표의 다음 미통과 수준(하위 수준 통과)을 묻는다
     const pick = nextDeepeningCell(objectives, stateOf, policy);

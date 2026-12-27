@@ -162,6 +162,7 @@ export default function MyPage() {
                   <UnitProgressBar progress={u} />
                   <p className="text-xs text-[var(--subtle)] mt-1.5">
                     {u.topicStatus === "mastered" ? "숙달" : u.topicStatus === "completed_with_gaps" ? "학습 마침 · 복습할 부분 있음" : "학습 중"}
+                    {u.reviewDue ? " · 오늘 복습할 차례" : u.reviewDueAt ? ` · 다음 복습 ${new Date(u.reviewDueAt).toLocaleDateString("ko-KR", { month: "long", day: "numeric", timeZone: "Asia/Seoul" })}` : ""}
                   </p>
                 </li>
               ))}

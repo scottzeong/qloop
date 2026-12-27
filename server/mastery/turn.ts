@@ -10,6 +10,7 @@ import { mergeUnitSources, type UnitSource } from "../../shared/learningUnits";
 import { evaluateAnswer, type DimensionScores, type EvalCheckpoint, type JsonInvoke } from "./evaluate";
 import { generateQuestion, type LastExchange, type QuestionTypeGuide } from "./generate";
 import type { ReferenceQuery } from "./reference";
+import { failedRecalls, beginReview, finishReview, scheduleFirstReview, type ReviewState } from "./review";
 import { planNext, type HistoryItem, type LastOutcome, type Plan, type PlanMode } from "./planner";
 import {
   applyAnswer,
@@ -17,6 +18,8 @@ import {
   applySynthesisAnswer,
   computeProgress,
   initialObjectiveState,
+  isAssisted,
+  judgeRecall,
   listGaps,
   type AnswerOutcome,
   type CheckpointResult,
@@ -71,6 +74,10 @@ export type EvaluationRecord = {
 };
 
 export type MasteryTurnDeps = {
+  /** 이 세션 ID — 진행 중인 복습이 이 세션의 것인지 구분 */
+  sessionId?: number;
+  /** 이전 세션까지 포함해 이 학습목표에서 했던 최근 질문 (복습에서 같은 질문을 되풀이하지 않도록) */
+  loadPastQuestions?(objectiveId: string): Promise<string[]>;
   loadObjectives(): Promise<{ version: number; objectives: UnitObjective[] }>;
   loadMastery(): Promise<UnitMastery | null>;
   saveMastery(m: UnitMastery): Promise<void>;
@@ -116,7 +123,7 @@ export type TurnResult = {
 const LEVEL_LABEL: Record<RubricLevel, string> = { L1: "기초 이해", L2: "심화 추론", L3: "응용" };
 
 function toHistory(records: MasteryQuestionRecord[]): HistoryItem[] {
-  return records.map((r) => ({ objectiveId: r.objectiveId, level: r.level, questionType: r.questionType, mode: r.mode }));
+  return records.map((r) => ({ objectiveId: r.objectiveId, level: r.level, questionType: r.questionType, mode: r.mode, outcome: r.outcome }));
 }
 
 /** 통합·진단 질문의 "학습목표ID:체크포인트ID"를 체크포인트로 풀어낸다 */
@@ -155,7 +162,7 @@ async function askPlanned(
   objectives: UnitObjective[],
   plan: Extract<Plan, { action: "ask" }>,
   records: MasteryQuestionRecord[],
-  thread: { lastExchange?: LastExchange; established?: string[] } = {}
+  thread: { lastExchange?: LastExchange; established?: string[]; recall?: boolean } = {}
 ): Promise<{ question: string; questionId: number; hint: string | null }> {
   const involved = involvedObjectives(objectives, plan);
   const checkpoints =
@@ -163,10 +170,9 @@ async function askPlanned(
       ? synthesisCheckpoints(objectives, plan.targetCheckpointIds)
       : (involved[0]?.rubric[plan.level] ?? []).filter((c) => plan.targetCheckpointIds.includes(c.id));
   // 이 학습목표에서 한 질문 전체(수준 무관)를 넘겨 같은 질문을 다른 수준에서 되풀이하지 않게 한다
-  const previousQuestions = records
-    .filter((r) => r.objectiveId === plan.objectiveId)
-    .map((r) => r.questionText)
-    .slice(-5);
+  const asked = records.filter((r) => r.objectiveId === plan.objectiveId).map((r) => r.questionText);
+  const past = plan.mode === "review" && plan.objectiveId && deps.loadPastQuestions ? await deps.loadPastQuestions(plan.objectiveId) : [];
+  const previousQuestions = Array.from(new Set([...past, ...asked])).slice(-8);
   const lastRecord = records[records.length - 1];
   const previousObjectiveTitle =
     plan.objectiveId && lastRecord?.objectiveId && lastRecord.objectiveId !== plan.objectiveId
@@ -203,6 +209,7 @@ async function askPlanned(
       established: thread.established?.filter((e) => !involved.some((o) => e.startsWith(`${o.title} (`))),
       previousObjectiveTitle,
       hintLevel: plan.hintLevel,
+      recall: thread.recall,
     },
     { deadline: ctx.startedAt + GENERATE_RETRY_BUDGET_MS, now: deps.now }
   );
@@ -275,6 +282,32 @@ export function completionMessage(topicStatus: "mastered" | "completed_with_gaps
   return parts.join("\n\n");
 }
 
+/** 복습을 마쳤을 때의 안내: 아직 다듬을 부분과 다음 복습 날짜 */
+export function reviewCompleteMessage(
+  r: { ok: boolean; nextInDays: number | null },
+  topicStatus: "mastered" | "completed_with_gaps",
+  objectives: UnitObjective[],
+  mastery: UnitMastery,
+  forgotten: { objectiveId: string; level: RubricLevel }[]
+): string {
+  const next =
+    r.nextInDays === null
+      ? "이 단원의 복습을 모두 마쳤어요."
+      : `다음 복습은 ${r.nextInDays === 1 ? "내일" : `${r.nextInDays}일 뒤에`} 학습 현황에서 알려 드릴게요.`;
+  if (r.ok) return `복습을 마쳤어요. 이번에 다룬 내용을 모두 혼자 힘으로 설명해 냈습니다.\n\n${next}`;
+  const parts = ["이번 복습을 마쳤어요."];
+  if (topicStatus !== "mastered") {
+    // 완료 안내에서 앞뒤 문장을 뺀 목록만
+    parts.push(...completionMessage(topicStatus, objectives, mastery).split("\n\n").slice(1, -1));
+  }
+  if (forgotten.length) {
+    const lines = forgotten.map((c) => `- ${objectives.find((o) => o.id === c.objectiveId)?.title ?? ""}: ${LEVEL_LABEL[c.level]}`);
+    parts.push(`**이번에 떠올리기 어려웠던 부분** — 통과 기록은 그대로 남아 있어요.\n${lines.join("\n")}`);
+  }
+  parts.push(next);
+  return parts.join("\n\n");
+}
+
 function pauseMessage(progress: Progress): string {
   return `이번 세션의 질문 수 상한(${progress.maxQuestions}개)에 도달해서 여기서 잠시 멈출게요. 지금까지 ${progress.passed}/${progress.total}칸을 통과했어요. 같은 주제로 다시 시작하면 이어서 학습할 수 있어요.`;
 }
@@ -296,42 +329,68 @@ async function proceed(
   lastOutcome: LastOutcome,
   lastExchange?: LastExchange
 ): Promise<Omit<TurnResult, "feedback" | "outcome">> {
+  const history = toHistory(records);
+  // 진행 중인 복습은 그것을 시작한 세션에서만 이어진다
+  const reviewing: ReviewState | null = mastery.review?.active && mastery.review.active.sessionId === deps.sessionId ? mastery.review : null;
   const plan = planNext({
     objectives,
     states: mastery.states,
     synthesis: mastery.synthesis,
-    history: toHistory(records),
+    history,
+    reviewCells: reviewing?.active?.cells,
     lastOutcome,
     questionsAsked: records.length,
     policy: deps.policy,
   });
   if (plan.action === "complete") {
+    const finished = reviewing ? finishReview(reviewing, objectives, mastery.states, history, deps.now(), deps.policy) : null;
     const next: UnitMastery = {
       ...mastery,
+      review: finished?.review ?? mastery.review ?? scheduleFirstReview(deps.now()),
       topicStatus: plan.topicStatus,
       masteredAt: plan.topicStatus === "mastered" ? mastery.masteredAt ?? new Date(deps.now()) : mastery.masteredAt,
     };
     await deps.saveMastery(next);
     return {
-      next: { kind: "complete", topicStatus: plan.topicStatus, message: completionMessage(plan.topicStatus, objectives, next) },
+      next: {
+        kind: "complete",
+        topicStatus: plan.topicStatus,
+        message: finished
+          ? reviewCompleteMessage(finished, plan.topicStatus, objectives, next, failedRecalls(reviewing?.active?.cells ?? [], next.states, history))
+          : completionMessage(plan.topicStatus, objectives, next),
+      },
       progress: computeProgress(objectives, next.states, next.synthesis),
     };
   }
   await deps.saveMastery(mastery);
   const progress = computeProgress(objectives, mastery.states, mastery.synthesis);
   if (plan.action === "pause") return { next: { kind: "pause", message: pauseMessage(progress) }, progress };
-  const asked = await askPlanned(deps, ctx, objectives, plan, records, { lastExchange, established: establishedConcepts(objectives, mastery) });
+  const cell = plan.mode === "review" && plan.objectiveId ? mastery.states[plan.objectiveId]?.levels[plan.level] : undefined;
+  const recall = !!reviewing && cell?.status === "passed" && !isAssisted(cell);
+  const asked = await askPlanned(deps, ctx, objectives, plan, records, { lastExchange, established: establishedConcepts(objectives, mastery), recall });
   return { next: { kind: "question", ...asked, plan }, progress };
 }
 
 /**
- * 세션의 첫 질문. 이미 끝난 단원(숙달·소진)을 다시 시작하면 처음부터 다시 한다(초기화 횟수 증가, 과거 평가 기록은 보존).
+ * 세션의 첫 질문. 이미 끝난 단원(숙달·소진)을 다시 열면 통과 기록을 지우지 않고 복습으로 시작한다.
+ * "처음부터 다시"는 이 함수를 부르기 전에 상태를 초기화한다(restartUnit). 복습할 것이 전혀 없는 단원만 여기서 초기화한다.
  */
 export async function startMasteryTurn(deps: MasteryTurnDeps, ctx: TurnContext): Promise<TurnResult> {
   const loaded = await loadState(deps);
-  const mastery: UnitMastery = loaded.mastery.topicStatus === "in_progress" ? loaded.mastery : resetMastery(loaded.mastery);
+  let mastery: UnitMastery = loaded.mastery;
+  let intro = "";
+  if (mastery.topicStatus !== "in_progress") {
+    const begun = beginReview(mastery, loaded.objectives, deps.now(), deps.sessionId, deps.policy);
+    mastery = begun ? { ...mastery, review: begun.review } : resetMastery(mastery);
+    if (begun) {
+      intro =
+        begun.kind === "weak"
+          ? "복습을 시작할게요. 지난번에 더 다듬기로 한 부분부터 다시 이야기해 봐요."
+          : "복습을 시작할게요. 지난번에 스스로 설명해 낸 내용을 기억에서 다시 꺼내 보는 시간이에요.";
+    }
+  }
   const records = await deps.listSessionQuestions();
-  return { feedback: "", outcome: null, ...(await proceed(deps, ctx, loaded.objectives, mastery, records, null)) };
+  return { feedback: intro, outcome: null, ...(await proceed(deps, ctx, loaded.objectives, mastery, records, null)) };
 }
 
 /** 학습자 답변 한 턴 */
@@ -395,20 +454,28 @@ export async function answerMasteryTurn(deps: MasteryTurnDeps, ctx: TurnContext,
     demoted = r.demoted;
   } else {
     const st = next.states[pending.objectiveId!] ?? initialObjectiveState();
-    const r = applyAnswer({
-      state: st.levels[pending.level],
-      level: pending.level,
-      checkpoints,
-      evaluation: evaluated.output.evaluation,
-      answer,
-      mode: pending.mode,
-      policy: deps.policy,
-      hintLevel: pending.hintLevel ?? 0,
-    });
-    next.states[pending.objectiveId!] = { levels: { ...st.levels, [pending.level]: r.state } };
-    outcome = r.outcome;
-    coverage = r.coverage;
-    demoted = r.demoted;
+    const ls = st.levels[pending.level];
+    if (pending.mode === "review" && ls.status === "passed" && !isAssisted(ls)) {
+      const recall = judgeRecall({ level: pending.level, checkpoints: checkpoints.filter((c) => target.has(c.id)), evaluation: evaluated.output.evaluation, answer, policy: deps.policy });
+      outcome = recall.outcome;
+      coverage = recall.coverage;
+      demoted = recall.demoted;
+    } else {
+      const r = applyAnswer({
+        state: ls,
+        level: pending.level,
+        checkpoints,
+        evaluation: evaluated.output.evaluation,
+        answer,
+        mode: pending.mode,
+        policy: deps.policy,
+        hintLevel: pending.hintLevel ?? 0,
+      });
+      next.states[pending.objectiveId!] = { levels: { ...st.levels, [pending.level]: r.state } };
+      outcome = r.outcome;
+      coverage = r.coverage;
+      demoted = r.demoted;
+    }
   }
 
   await deps.saveEvaluation({

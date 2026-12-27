@@ -46,6 +46,8 @@ import { createObjectiveJobStore } from "./analysis/objectiveStore";
 import { getMasteryInfo, getUnitSourceText, listSessionMasteryQuestions, makeMasteryDeps, masteryEnabled } from "./mastery/runtime";
 import { answerMasteryTurn, formatHinted, startMasteryTurn, type TurnContext, type TurnResult } from "./mastery/turn";
 import { getUnitMastery, loadUnitObjectives, reconcileMastery, resetMastery, saveUnitMastery, type MasteryOwner } from "./mastery/store";
+import { buildActivityStats } from "./activityStats";
+import { koreaDaysBetween } from "../shared/koreaTime";
 import { getLearningOverview, listUnitProgress, summarizeUnitReport } from "./mastery/overview";
 import { buildTutorialReportPrompt } from "./mastery/report";
 import { KOREAN_STYLE_GUIDE, koreanStyleFor } from "./mastery/koreanStyle";
@@ -103,6 +105,7 @@ import {
   getSessionsByDocumentId,
   getSessionsByDocumentIds,
   getSessionsByGroupId,
+  deleteSessionContents,
   updateLearningSession,
   createSessionMessage,
   getSessionMessages,
@@ -1741,7 +1744,7 @@ async function createMasteryFirstQuestion(opts: {
       sessionId: session.id,
       role: "ai",
       messageType: "question",
-      content: result.next.question,
+      content: masteryMessageContent(result),
       topicId: session.startTopicId ?? undefined,
       topicTitle: unitTitle,
       questionIndex: 1,
@@ -3144,6 +3147,15 @@ export const appRouter = router({
           if (session.status !== "active") await updateLearningSession(session.id, { status: "active" });
           return { sessionId: session.id, newSession: false };
         }
+        // 같은 단원을 이미 다른 세션에서 이어 가고 있으면(복습 포함) 새로 만들지 않고 그 세션을 연다
+        if (session.masteryMode === 1 && session.masteryUnitId) {
+          for (const s of await getSessionsByUserId(ctx.user.id)) {
+            const sameUnit = s.id !== session.id && s.masteryMode === 1 && s.masteryUnitId === session.masteryUnitId && s.documentId === session.documentId && (s.groupId ?? null) === (session.groupId ?? null);
+            if (!sameUnit || s.status === "completed" || !(await canContinueSameSession(s))) continue;
+            if (s.status !== "active") await updateLearningSession(s.id, { status: "active" });
+            return { sessionId: s.id, newSession: true };
+          }
+        }
         const newId = await continueInNewSession({ userId: ctx.user.id, session, learnerLevel: input.learnerLevel, reset: false });
         return { sessionId: newId, newSession: true };
       }),
@@ -3319,6 +3331,7 @@ export const appRouter = router({
             unit = summarizeUnitReport(objectives, reconcileMastery(saved, version, objectives.map((o) => o.id)));
           }
         }
+        const nextReviewAt = unit ? (await listUnitProgress(ctx.user.id)).find((u) => u.unitId === session.masteryUnitId && u.ownerType === masteryOwnerOf(session).type && u.ownerId === masteryOwnerOf(session).id)?.reviewDueAt ?? null : null;
         const pct = unit ? Math.round((unit.progress.passed / Math.max(1, unit.progress.total)) * 100) : masteryPct;
 
         return {
@@ -3331,43 +3344,31 @@ export const appRouter = router({
           weakConcepts: unit ? unit.weak : weakConcepts.slice(0, 5),
           strongConcepts: unit ? unit.strong : strongConcepts.slice(0, 5),
           recommendedTopics: unit ? (unit.progress.passed < unit.progress.total || unit.progress.assisted > 0) && session.startTopicTitle ? [session.startTopicTitle] : [] : recommendedTopics,
+          nextReviewAt,
           summary: session.summary ?? "",
           completedAt: session.completedAt?.toISOString() ?? null,
         };
       }),
 
-    // ── ② 망각곡선 기반 복습 알림 ─────────────────────────────────────────────
+    // ── ② 간격 복습 알림: 기한이 된 단원은 복습할 때까지 계속 보여 준다 ─────────
     getReviewReminders: protectedProcedure.query(async ({ ctx }) => {
-      const sessions = await getSessionsByUserId(ctx.user.id);
       const now = Date.now();
-      const WINDOW_MS = 12 * 60 * 60 * 1000;
-      const REVIEW_DAYS = [1, 3, 7];
-
-      const reminders: Array<{
-        sessionId: number;
-        topicTitle: string;
-        daysAgo: number;
-        completedAt: string;
-      }> = [];
-
-      for (const s of sessions) {
-        if (s.status !== "completed" || !(s as any).completedAt) continue;
-        const completedAt = new Date((s as any).completedAt).getTime();
-        const elapsed = now - completedAt;
-        for (const days of REVIEW_DAYS) {
-          const targetMs = days * 24 * 60 * 60 * 1000;
-          if (Math.abs(elapsed - targetMs) <= WINDOW_MS) {
-            reminders.push({
-              sessionId: s.id,
-              topicTitle: s.startTopicTitle ?? "학습 토픽",
-              daysAgo: days,
-              completedAt: new Date((s as any).completedAt).toISOString(),
-            });
-            break;
-          }
-        }
+      const [units, sessions] = await Promise.all([listUnitProgress(ctx.user.id), getSessionsByUserId(ctx.user.id)]);
+      const due = units
+        .filter((u) => u.reviewDue && u.latestSessionId !== null)
+        .sort((a, b) => Date.parse(a.reviewDueAt!) - Date.parse(b.reviewDueAt!))
+        .map((u) => ({ sessionId: u.latestSessionId!, topicTitle: u.title, overdueDays: koreaDaysBetween(u.reviewDueAt!, now), weakCells: u.weakCells as number | null }));
+      // 학습목표 없이 진행한 기존 방식 세션은 일정이 없으므로 마친 뒤 1·3·7일째에만 알린다 (같은 주제는 최근 세션만)
+      const seen = new Set<string>();
+      for (const s of [...sessions].sort((a, b) => b.id - a.id)) {
+        if (s.masteryMode === 1) continue;
+        const key = `${s.groupId ?? 0}:${s.documentId}:${s.startTopicId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        if (s.status !== "completed" || !s.completedAt || ![1, 3, 7].includes(koreaDaysBetween(s.completedAt, now))) continue;
+        due.push({ sessionId: s.id, topicTitle: s.startTopicTitle ?? "학습 토픽", overdueDays: 0, weakCells: null });
       }
-      return reminders;
+      return due;
     }),
 
     // ── ③ 학습자 성취 통계 (마이페이지용) ───────────────────────────────────
@@ -3378,58 +3379,7 @@ export const appRouter = router({
 
       const totalAnswered = visible.reduce((acc, s) => acc + (s.answeredQuestions ?? 0), 0);
 
-      // 연속 학습 기록 (streak) — completedAt 또는 createdAt 기준
-      const activityDates = new Set<string>();
-      for (const s of visible) {
-        const d = (s as any).completedAt ?? s.createdAt;
-        if (d) activityDates.add(new Date(d).toISOString().slice(0, 10));
-      }
-      const today = new Date();
-      let currentStreak = 0;
-      let longestStreak = 0;
-      let streak = 0;
-      for (let i = 0; i < 365; i++) {
-        const dt = new Date(today);
-        dt.setDate(dt.getDate() - i);
-        const key = dt.toISOString().slice(0, 10);
-        if (activityDates.has(key)) {
-          streak++;
-          if (i === 0 || currentStreak > 0) currentStreak = streak;
-        } else {
-          if (i === 0) currentStreak = 0; // 오늘 활동 없으면 streak 0
-          longestStreak = Math.max(longestStreak, streak);
-          streak = 0;
-        }
-      }
-      longestStreak = Math.max(longestStreak, streak);
-
-      // 12주 활동 히트맵 (주별 세션 수)
-      const weeklyActivity: Array<{ date: string; count: number }> = [];
-      for (let w = 11; w >= 0; w--) {
-        const weekStart = new Date(today);
-        weekStart.setDate(weekStart.getDate() - weekStart.getDay() - w * 7);
-        let count = 0;
-        for (let d = 0; d < 7; d++) {
-          const day = new Date(weekStart);
-          day.setDate(day.getDate() + d);
-          const key = day.toISOString().slice(0, 10);
-          if (activityDates.has(key)) count++;
-        }
-        weeklyActivity.push({ date: weekStart.toISOString().slice(0, 10), count });
-      }
-
-      // 84일 일별 히트맵 (GitHub style)
-      const dailyActivity: Array<{ date: string; count: number }> = [];
-      for (let i = 83; i >= 0; i--) {
-        const dt = new Date(today);
-        dt.setDate(dt.getDate() - i);
-        const key = dt.toISOString().slice(0, 10);
-        const dayCount = visible.filter((s) => {
-          const d = (s as any).completedAt ?? s.createdAt;
-          return d && new Date(d).toISOString().slice(0, 10) === key;
-        }).length;
-        dailyActivity.push({ date: key, count: dayCount });
-      }
+      const { currentStreak, longestStreak, weeklyActivity, dailyActivity } = buildActivityStats(visible.map((s) => s.completedAt ?? s.createdAt), new Date());
 
       return {
         totalSessions: visible.length,
@@ -3472,10 +3422,10 @@ export const appRouter = router({
         if (!db) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Database unavailable" });
         const session = await getLearningSessionById(input.sessionId);
         if (!session || session.userId !== ctx.user.id) throw new TRPCError({ code: "NOT_FOUND", message: "세션을 찾을 수 없습니다." });
-        const { sessionMessages, questionEvaluations, moduleEvaluations: meTable, learningSessions } = await import("../drizzle/schema");
+        const { questionEvaluations, moduleEvaluations: meTable, learningSessions } = await import("../drizzle/schema");
         const { eq } = await import("drizzle-orm");
-        // 관련 데이터 삭제 (순서: 메시지 → 평가 → 모듈 평가 → 세션)
-        await db.delete(sessionMessages).where(eq(sessionMessages.sessionId, input.sessionId));
+        // 관련 데이터 삭제 (순서: 메시지·질문 → 평가 → 모듈 평가 → 세션)
+        await deleteSessionContents([input.sessionId]);
         await db.delete(questionEvaluations).where(eq(questionEvaluations.sessionId, input.sessionId));
         await db.delete(meTable).where(eq(meTable.sessionId, input.sessionId));
         await db.delete(learningSessions).where(eq(learningSessions.id, input.sessionId));

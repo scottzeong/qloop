@@ -10,6 +10,7 @@ import { getDb } from "../db";
 import { listLearningUnits, type SelectedStructure } from "../../shared/learningUnits";
 import type { RubricLevel } from "../../shared/objectives";
 import { computeProgress, initialObjectiveState, isAssisted, requiredLevels, type LevelStatus, type MasteryObjective, type ObjectiveState, type TopicStatus } from "./rules";
+import { isReviewDue, reviewScheduleOf, weakCells } from "./review";
 import { loadObjectivesForUnits, reconcileMastery, rowToMastery, unitKeyOf, type UnitMastery, type UnitObjective } from "./store";
 
 export type LevelView = { level: RubricLevel; status: LevelStatus; assisted: boolean };
@@ -81,6 +82,12 @@ export type UnitProgress = {
   updatedAt: Date;
   /** 이 단원을 가장 최근에 학습한 세션. 진도는 단원 단위라 예전 세션에는 붙이지 않는다 */
   latestSessionId: number | null;
+  /** 다음 복습 날짜 (단원을 마치기 전이거나 복습을 모두 마쳤으면 null) */
+  reviewDueAt: string | null;
+  /** 오늘 복습할 단원인지 (기한이 지나면 복습할 때까지 유지) */
+  reviewDue: boolean;
+  /** 복습에서 다시 다룰 칸 수 (0이면 떠올려 보기 확인) */
+  weakCells: number;
 };
 
 type UnitSessionRow = { id: number; documentId: number; groupId: number | null; masteryMode: number; masteryUnitId: string | null; startTopicTitle: string | null };
@@ -88,7 +95,8 @@ type UnitSessionRow = { id: number; documentId: number; groupId: number | null; 
 export function buildUnitProgress(
   rows: LearnerMasteryState[],
   objectivesOf: Map<string, { version: number; objectives: UnitObjective[]; unitTitle: string | null }>,
-  sessions: UnitSessionRow[]
+  sessions: UnitSessionRow[],
+  now: number = Date.now()
 ): UnitProgress[] {
   const latest = new Map<string, UnitSessionRow>();
   for (const s of sessions) {
@@ -105,6 +113,7 @@ export function buildUnitProgress(
       const m = reconcileMastery(rowToMastery(row), loaded.version, loaded.objectives.map((o) => o.id));
       const { passed, total, assisted, gaps } = computeProgress(loaded.objectives, m.states, m.synthesis);
       const session = latest.get(key);
+      const review = reviewScheduleOf(m, row.updatedAt);
       return [
         {
           ownerType: row.ownerType === "group" ? "group" : "document",
@@ -118,6 +127,9 @@ export function buildUnitProgress(
           topicStatus: m.topicStatus,
           updatedAt: row.updatedAt,
           latestSessionId: session?.id ?? null,
+          reviewDueAt: review?.dueAt ?? null,
+          reviewDue: isReviewDue(review, now),
+          weakCells: weakCells(loaded.objectives, m.states).length,
         },
       ];
     })

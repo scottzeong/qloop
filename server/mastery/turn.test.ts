@@ -120,7 +120,7 @@ describe("answerMasteryTurn", () => {
     expect(r.next).toMatchObject({ kind: "question", plan: { objectiveId: "11", level: "L1", mode: "remediate" } });
   });
 
-  it("runs to mastery and restarts a finished unit from the beginning", async () => {
+  it("runs to mastery, and reopening the finished unit in a new session starts a review without erasing progress", async () => {
     const { deps, questions, saved } = makeDeps();
     let r = await startMasteryTurn(deps, ctx);
     for (let i = 0; i < 20 && r.next.kind === "question"; i++) r = await answerMasteryTurn(deps, ctx, GOOD);
@@ -129,9 +129,11 @@ describe("answerMasteryTurn", () => {
     expect(saved()).toMatchObject({ topicStatus: "mastered" });
     expect(saved()?.masteredAt).not.toBeNull();
 
+    questions.length = 0; // 새 세션
     const again = await startMasteryTurn(deps, ctx);
-    expect(again.next.kind).toBe("question");
-    expect(saved()).toMatchObject({ topicStatus: "in_progress", resetCount: 1 });
+    expect(again.next).toMatchObject({ kind: "question", plan: { mode: "review" } });
+    expect(again.progress.passed).toBe(6);
+    expect(saved()).toMatchObject({ topicStatus: "mastered", resetCount: 0 });
   });
 
   it("evaluates a synthesis question against the qualified checkpoints", async () => {

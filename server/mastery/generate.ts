@@ -47,6 +47,10 @@ const MODE_GUIDE: Record<PlanMode, string> = {
     "This is the OPENING question of the unit. Find out what the learner already knows about the topic as a whole. It must be easy to start answering even with everyday knowledge; any answer is welcome (it is not graded as right/wrong).",
 };
 
+/** 복습에서 이미 스스로 통과한 내용을 떠올려 보게 할 때 */
+const RECALL_GUIDE =
+  "The learner explained this point well some days ago. This is a spaced review: check that they can still reconstruct the reasoning from memory. Use a NEW concrete case, never the wording of an earlier question, and do not remind them of what they said or of the conclusion.";
+
 /** 직전 문답 (질문을 이어 가기 위한 맥락). missed·misconceptions는 학습자에게 보이지 않는 진단 */
 export type LastExchange = {
   question: string;
@@ -83,6 +87,8 @@ export type QuestionContext = {
   previousObjectiveTitle?: string;
   /** 튜터가 판단한 힌트 단계 (0 없음, 1 방향 힌트, 2 단계 힌트) */
   hintLevel?: number;
+  /** 복습: 이미 스스로 통과한 내용을 떠올려 보는 질문 */
+  recall?: boolean;
   /** 튜터 노트 (학습목표 생성 시 만든 예상 오개념·핵심 연결 — 숨김) */
   tutorNotes?: { misconceptions: string[]; connections: string[] };
 };
@@ -117,7 +123,7 @@ How a tutor of this calibre asks:
 7. When no previous answer exists for this idea, a good opening is a concrete case in which one of the COMMON MISCONCEPTIONS would lead to a wrong prediction — so that the learner's own reasoning is put to the test.
 8. Ask for exactly what the PRIMARY checkpoint requires — nothing else. If it has several parts and the learner has already shown some of them (see the last answer and its feedback), ask squarely for the part that is still missing (e.g. they explained why the resource is scarce but not why a choice must follow → ask why a choice must follow). Do not ask about theory-vs-practice gaps, uncomfortable conclusions, counter-arguments or how the learner's thinking changed unless the checkpoint itself requires it.
 Level: ${LEVEL_INTENT[ctx.level]}
-Situation: ${MODE_GUIDE[ctx.mode]}${transition}
+Situation: ${ctx.recall ? RECALL_GUIDE : MODE_GUIDE[ctx.mode]}${transition}
 Question type "${ctx.questionType}" — a menu of possible angles. Pick exactly ONE angle that best serves the PRIMARY checkpoint and ignore the rest; never combine angles in one question. The checkpoint decides WHAT you ask; the type only suggests HOW: ${guide}
 ${diagnostic ? "The learner may answer from everyday knowledge; they will later be asked about the specific objectives." : "The question must give the learner a fair chance to demonstrate the HIDDEN CHECKPOINTS below."}
 Rules:
@@ -157,7 +163,7 @@ Learning objective(s):
 ${objs}
 
 HIDDEN CHECKPOINTS (the question targets these; never show them):
-${cps}${primary ? `\nPRIMARY (the learner has not yet shown this — aim the question squarely at it): ${primary.id}` : ""}
+${cps}${primary ? `\nPRIMARY (${ctx.recall ? "check that the learner can still show this" : "the learner has not yet shown this"} — aim the question squarely at it): ${primary.id}` : ""}
 
 SOURCE TEXT:
 ${ctx.sourceText}

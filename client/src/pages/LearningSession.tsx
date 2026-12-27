@@ -365,13 +365,15 @@ export default function LearningSession() {
     }
   };
 
+  const unitFinished = !!masteryInfo && masteryInfo.topicStatus !== "in_progress";
+
   const handleResume = async () => {
     if (lifecycleBusy) return;
     setLifecycleBusy(true);
     try {
       const r = await resumeSession.mutateAsync({ sessionId, learnerLevel });
       if (r.newSession) {
-        toast.info("이전 세션의 질문 수 상한에 도달해 새 세션에서 이어서 학습합니다.");
+        toast.info(unitFinished ? "복습을 시작합니다." : "새 세션에서 이어서 학습합니다.");
         navigate(`/sessions/${r.sessionId}?level=${learnerLevel}`);
       } else {
         await refetchSession();
@@ -565,6 +567,21 @@ export default function LearningSession() {
               </div>
             )}
 
+            {masteryInfo?.review && !isCompleted && (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap bg-[var(--navy-light)] text-[var(--navy)]">
+                복습 {masteryInfo.review.done}/{masteryInfo.review.total}
+              </span>
+            )}
+            {isMasterySession && isCompleted && (
+              <button
+                onClick={handleResume}
+                disabled={lifecycleBusy}
+                title={unitFinished ? "통과 기록은 그대로 두고 더 다듬을 부분부터 다시 확인합니다" : "통과한 칸은 건너뛰고 남은 부분부터 이어서 학습합니다"}
+                className="h-10 px-4 text-label font-semibold whitespace-nowrap rounded-[10px] bg-[var(--navy)] text-white hover:bg-[var(--navy-dark)] transition-colors disabled:opacity-50"
+              >
+                {lifecycleBusy ? "여는 중..." : unitFinished ? "복습하기" : "이어서 학습하기"}
+              </button>
+            )}
             {isMasterySession && !isPreparing && (
               <button
                 onClick={() => setShowRestartConfirm(true)}
@@ -970,7 +987,13 @@ export default function LearningSession() {
               {reportData.recommendedTopics.length > 0 && (
                 <div className="border border-[var(--line)] rounded-xl p-4 bg-[var(--wash-2)]">
                   <p className="q-eyebrow mb-1.5">복습 권장</p>
-                  <p className="text-xs text-[var(--ink-soft)]">1일 · 3일 · 7일 후 대시보드에서 복습 알림을 확인하세요.</p>
+                  <p className="text-xs text-[var(--ink-soft)]">
+                    {!reportData.cells
+                      ? "1일 · 3일 · 7일 뒤 학습 현황에서 복습 알림을 확인하세요."
+                      : reportData.nextReviewAt
+                        ? `${new Date(reportData.nextReviewAt).toLocaleDateString("ko-KR", { month: "long", day: "numeric", timeZone: "Asia/Seoul" })}부터 학습 현황에서 복습을 알려 드립니다.`
+                        : "단원을 끝까지 마치면 복습 날짜를 알려 드립니다. 남은 부분은 이어서 학습할 수 있습니다."}
+                  </p>
                   <p className="text-xs font-medium mt-1 text-[var(--navy)]">
                     → {reportData.recommendedTopics.join(", ")}
                   </p>

@@ -294,6 +294,26 @@ export function applyAnswer(args: {
 }
 
 /**
+ * 이미 스스로 통과한 칸을 복습에서 떠올려 보게 한 답의 판정. 물어본 체크포인트만 보며, 칸의 상태는 바꾸지 않는다
+ * (한 번 떠올리지 못했다고 통과 기록을 지우지 않는다 — 복습 간격만 다시 좁힌다).
+ */
+export function judgeRecall(args: { level: RubricLevel; checkpoints: Checkpoint[]; evaluation: Evaluation; answer: string; policy?: MasteryPolicy }): {
+  outcome: AnswerOutcome;
+  coverage: number;
+  demoted: string[];
+} {
+  const policy = args.policy ?? DEFAULT_MASTERY_POLICY;
+  const ids = new Set(args.checkpoints.map((c) => c.id));
+  const { results, demoted } = demoteUnsupported(args.evaluation.results.filter((r) => ids.has(r.id)), args.answer);
+  const status = new Map(results.filter((r) => r.status !== "invalid").map((r) => [r.id, r.status as CheckpointStatus]));
+  const j = judge(args.checkpoints, (id) => status.get(id), policy.theta[args.level], {
+    invalid: results.filter((r) => r.status === "invalid").map((r) => r.id),
+    openMisconceptions: (args.evaluation.misconceptions ?? []).length,
+  });
+  return { outcome: j.scored === 0 ? "skipped" : j.passed ? "passed" : "failed", coverage: j.coverage, demoted };
+}
+
+/**
  * 통합 질문 답변 반영. 대상 체크포인트는 "학습목표ID:체크포인트ID" 형식이며 기준은 L3 θ.
  * 통합 질문은 한 번만 묻고 결과를 기록한다 (숙달 판정을 막지 않음).
  */

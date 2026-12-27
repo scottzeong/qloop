@@ -1,14 +1,14 @@
 /**
  * 숙달 엔진을 실제 DB·AI에 연결한다 (설계서 2c). 라우터는 여기서 만든 deps로 turn.ts를 호출한다.
  */
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { documentChunks, knowledgeLibrary, questionEvaluations, questionTypes, questions } from "../../drizzle/schema";
 import { getDb } from "../db";
 import { aiInvoke } from "../ai/aiRouter";
 import { buildSourceBundle, mergeUnitSources, type UnitSource } from "../../shared/learningUnits";
 import type { RubricLevel } from "../../shared/objectives";
 import type { JsonInvoke } from "./evaluate";
-import type { PlanMode } from "./planner";
+import { reviewCellDone, type PlanMode } from "./planner";
 import { DEFAULT_MASTERY_POLICY, computeProgress, type AnswerOutcome, type Progress, type TopicStatus } from "./rules";
 import { selectReference, type ReferenceItem } from "./reference";
 import { getUnitMastery, loadUnitObjectives, reconcileMastery, saveUnitMastery, type MasteryOwner } from "./store";
@@ -169,6 +169,17 @@ export function makeMasteryDeps(scope: MasteryScope): MasteryTurnDeps {
     return typeCache.get(name) ?? null;
   };
   return {
+    sessionId: scope.sessionId,
+    loadPastQuestions: async (objectiveId) => {
+      const db = await requireDb();
+      const rows = await db
+        .select({ text: questions.questionText })
+        .from(questions)
+        .where(and(eq(questions.learnerId, scope.userId), eq(questions.objectiveId, objectiveId)))
+        .orderBy(desc(questions.id))
+        .limit(6);
+      return rows.map((r) => r.text).reverse();
+    },
     loadObjectives: () => loadUnitObjectives(scope.owner, scope.unitId),
     loadMastery: () => getUnitMastery(scope.userId, scope.owner, scope.unitId),
     saveMastery: (m) => saveUnitMastery(scope.userId, scope.owner, scope.unitId, m),
@@ -246,6 +257,8 @@ export type MasteryInfo = {
   current: { objectiveId: string; level: RubricLevel } | null;
   /** 지금 다루는 목표에서 튜터가 근거로 인정한 학습자의 말 */
   quotes: Array<{ text: string; status: "met" | "partial" }>;
+  /** 이 세션이 복습 중이면 다룬 칸 / 다룰 칸 */
+  review: { done: number; total: number } | null;
 };
 
 /** 화면 표시용 숙달 진행 정보 */
@@ -254,11 +267,13 @@ export async function getMasteryInfo(scope: MasteryScope, hasQuestion: boolean):
   if (objectives.length === 0) {
     return hasQuestion
       ? null
-      : { unitId: scope.unitId, preparing: true, topicStatus: "in_progress", progress: computeProgress([], {}, { status: "untested" }), objectives: [], current: null, quotes: [] };
+      : { unitId: scope.unitId, preparing: true, topicStatus: "in_progress", progress: computeProgress([], {}, { status: "untested" }), objectives: [], current: null, quotes: [], review: null };
   }
   const m = reconcileMastery(await getUnitMastery(scope.userId, scope.owner, scope.unitId), version, objectives.map((o) => o.id));
   const views = toObjectiveViews(objectives, m.states);
-  const last = hasQuestion ? (await listSessionMasteryQuestions(scope.sessionId)).at(-1) : undefined;
+  const records = hasQuestion ? await listSessionMasteryQuestions(scope.sessionId) : [];
+  const last = records.at(-1);
+  const reviewCells = m.review?.active?.sessionId === scope.sessionId ? m.review.active.cells : null;
   // 아직 답하지 않은 최근 질문이 있으면 그 칸이 "지금 다루는 칸"이다 (통합·진단 질문은 특정 목표가 없음)
   const asked = last && last.outcome === null && views.some((v) => v.id === last.objectiveId) ? { objectiveId: last.objectiveId!, level: last.level } : null;
   const current = asked ?? nextCell(views);
@@ -268,6 +283,7 @@ export async function getMasteryInfo(scope: MasteryScope, hasQuestion: boolean):
     objectives: views,
     current,
     quotes: current ? acknowledgedQuotes(m.states[current.objectiveId]) : [],
+    review: reviewCells?.length ? { done: reviewCells.filter((c) => reviewCellDone(c, records)).length, total: reviewCells.length } : null,
     topicStatus: m.topicStatus,
     progress: computeProgress(objectives, m.states, m.synthesis),
   };

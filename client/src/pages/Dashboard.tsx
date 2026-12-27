@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { toast } from "sonner";
 import { useLocation } from "wouter";
 import { CheckCircle2, ChevronRight, FileText, Plus, Sparkles, Target } from "lucide-react";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -29,6 +30,16 @@ export default function Dashboard() {
     enabled: isAuthenticated,
     refetchInterval: 5 * 60 * 1000,
   });
+  const resumeSession = trpc.session.resume.useMutation();
+  const startReview = async (sessionId: number) => {
+    if (resumeSession.isPending) return;
+    try {
+      const r = await resumeSession.mutateAsync({ sessionId });
+      navigate(`/sessions/${r.sessionId}`);
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : "복습을 시작하지 못했습니다.");
+    }
+  };
 
   if (loading) {
     return (
@@ -178,12 +189,17 @@ export default function Dashboard() {
                       <li key={r.sessionId}>
                         <button
                           type="button"
-                          onClick={() => navigate(`/sessions/${r.sessionId}`)}
-                          className="w-full flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl border border-[var(--line)] text-left hover:border-[var(--navy-mid)] hover:bg-[var(--wash-2)] transition-colors"
+                          disabled={resumeSession.isPending}
+                          onClick={() => startReview(r.sessionId)}
+                          className="w-full flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl border border-[var(--line)] text-left hover:border-[var(--navy-mid)] hover:bg-[var(--wash-2)] transition-colors disabled:opacity-60"
                         >
                           <span className="min-w-0">
                             <span className="block text-sm font-semibold text-[var(--ink)]">{r.topicTitle}</span>
-                            <span className="block text-xs text-[var(--subtle)]">{r.daysAgo}일 전 학습 완료</span>
+                            <span className="block text-xs text-[var(--subtle)]">
+                              {resumeSession.isPending && resumeSession.variables?.sessionId === r.sessionId
+                                ? "튜터가 질문을 준비하고 있습니다"
+                                : `${r.weakCells === null ? "다시 학습하기" : r.weakCells > 0 ? `다시 다듬을 단계 ${r.weakCells}개` : "기억에서 떠올려 보기"}${r.overdueDays > 0 ? ` · ${r.overdueDays}일 지남` : ""}`}
+                            </span>
                           </span>
                           <ChevronRight size={18} className="flex-shrink-0 text-[var(--faint)]" />
                         </button>
@@ -192,7 +208,7 @@ export default function Dashboard() {
                   </ul>
                 </>
               ) : (
-                <p className="text-sm text-[var(--ink-soft)]">오늘 복습할 단원이 없습니다. 학습을 마친 뒤 1일·3일·7일째에 알려 드립니다.</p>
+                <p className="text-sm text-[var(--ink-soft)]">오늘 복습할 단원이 없습니다. 단원을 마치면 다음 날부터 1일·3일·7일 간격으로 알려 드립니다.</p>
               )}
             </section>
 
